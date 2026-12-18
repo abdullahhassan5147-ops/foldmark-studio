@@ -1,5 +1,4 @@
 /target
-.foldmark6/
-*.log
-*.docx
-*.pdf
+/android/build
+*.apk
+.foldmark7/

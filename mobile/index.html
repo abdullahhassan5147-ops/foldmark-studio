@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Foldmark Studio 7.0</title>
+<meta name="description" content="Your files, ready for any AI, in seconds, without leaving your phone.">
+<style>
+:root{
+  --paper:#f7f2e7; --sheet:#fffdf7; --ink:#201c16; --muted:#5c5546;
+  --green:#1f5c40; --green-deep:#17452f; --rust:#a64b1f;
+  --line:#ddd2bd; --line-soft:#e9e0cd;
+  --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:16px;line-height:1.55;padding:0 18px calc(28px + env(safe-area-inset-bottom))}
+header{padding:22px 0 14px;border-bottom:3px double var(--ink)}
+.wordmark{font-family:var(--serif);font-size:26px;font-weight:700;letter-spacing:-.01em}
+.wordmark .fold{color:var(--green)}
+.version{font-family:var(--mono);font-size:11px;border:1px solid var(--line);
+  border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:3px;color:var(--muted)}
+.tagline{font-family:var(--serif);font-style:italic;color:var(--muted);margin-top:2px}
+h1{font-family:var(--serif);font-size:30px;line-height:1.18;letter-spacing:-.015em;margin:26px 0 10px}
+h1 em{color:var(--green)}
+.lede{color:#3d372c;max-width:34em}
+section{margin-top:34px}
+.sec-head{display:flex;align-items:baseline;gap:10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.sec-num{font-family:var(--serif);font-style:italic;color:var(--rust);font-size:18px}
+h2{font-family:var(--serif);font-size:21px;margin:0}
+.sec-note{color:var(--muted);font-size:14px;margin:8px 0 14px}
+button,.file-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:48px;padding:12px 20px;border-radius:10px;border:1px solid var(--green);
+  background:var(--green);color:#fff;font:600 16px var(--sans);cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+button:active{background:var(--green-deep)}
+button.quiet{background:transparent;color:var(--green)}
+button:disabled{opacity:.45}
+button:focus-visible,.file-btn:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible{
+  outline:3px solid var(--rust);outline-offset:2px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+textarea,input[type=number],select{width:100%;background:var(--sheet);border:1px solid var(--line);
+  border-radius:10px;padding:13px 14px;font:16px var(--sans);color:var(--ink)}
+textarea{min-height:104px;resize:vertical}
+label{display:block;font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);margin:18px 0 7px}
+.row{display:flex;gap:12px}.row>*{flex:1}
+.stats{display:flex;gap:26px;margin:16px 0 4px}
+.stat b{font-family:var(--serif);font-size:26px;display:block;line-height:1.1}
+.stat span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.doc{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line-soft)}
+.doc .t{font-weight:600;overflow-wrap:anywhere}
+.doc .m{color:var(--muted);font-size:13px;white-space:nowrap}
+.meter{height:10px;background:var(--line-soft);border-radius:5px;overflow:hidden;margin:10px 0 6px}
+.meter i{display:block;height:100%;background:var(--green);width:0;transition:width .35s ease}
+.meter-note{font-size:13px;color:var(--muted)}
+.evidence{background:var(--sheet);border:1px solid var(--line);border-left:3px solid var(--green);
+  border-radius:8px;padding:14px 16px;margin:12px 0}
+.evidence .cite{font-family:var(--mono);font-size:12.5px;color:var(--green-deep);overflow-wrap:anywhere}
+.evidence .why{font-size:13px;color:var(--muted);margin-top:6px}
+.evidence p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.omitted{border-left:3px solid var(--rust);padding:8px 0 8px 14px;margin:10px 0;color:#3d372c}
+.omitted .cite{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+.omitted .reason{color:var(--rust);font-size:13.5px}
+pre.package{background:var(--sheet);border:1px solid var(--line);border-radius:10px;
+  padding:14px;font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;
+  max-height:46vh;overflow:auto}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.actions button{flex:1 1 140px}
+.warn{border:1px solid var(--rust);border-radius:10px;padding:12px 14px;font-size:14px;
+  background:#fdf6ee}
+.small{font-size:13.5px;color:var(--muted)}
+a{color:var(--green-deep)}
+footer{margin-top:44px;border-top:3px double var(--ink);padding-top:14px;color:var(--muted);font-size:13.5px}
+.hidden{display:none}
+[hidden]{display:none!important}
+#status-line{font-size:14px;color:var(--muted);margin-top:10px;min-height:1.4em}
+</style>
+</head>
+<body>
+<header>
+  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">7.0</span>
+  <div class="tagline">Your files, ready for any AI — without leaving this phone.</div>
+</header>
+
+<h1>State the goal. Get back only what matters, <em>with receipts.</em></h1>
+<p class="lede">Pick files from this phone. Foldmark reads them here, on the device,
+picks the passages that bear on your goal, and assembles one cited package that fits
+the token budget you set. Nothing is uploaded. This app has no internet permission.</p>
+
+<section aria-labelledby="h-files">
+  <div class="sec-head"><span class="sec-num">1.</span><h2 id="h-files">Your files</h2></div>
+  <p class="sec-note">Documents, PDFs, spreadsheets, slides, e-books, code and plain text.
+  Files are read on this phone and never leave it.</p>
+  <label class="file-btn" for="picker" tabindex="0">Choose files</label>
+  <input id="picker" type="file" multiple
+    accept=".md,.txt,.pdf,.docx,.odt,.xlsx,.ods,.pptx,.odp,.epub,.csv,.tsv,.json,.html,.py,.js,.ts,.rs,.java,.c,.cpp,.h,.css,.xml,.log,.eml">
+  <div class="stats" id="stats" hidden>
+    <div class="stat"><b id="st-docs">0</b><span>Documents</span></div>
+    <div class="stat"><b id="st-chunks">0</b><span>Passages</span></div>
+    <div class="stat"><b id="st-tokens">0</b><span>Tokens</span></div>
+  </div>
+  <div id="doc-list"></div>
+  <p id="status-line" role="status"></p>
+</section>
+
+<section aria-labelledby="h-goal">
+  <div class="sec-head"><span class="sec-num">2.</span><h2 id="h-goal">Your goal</h2></div>
+  <label for="goal">What do you want the AI to do?</label>
+  <textarea id="goal" placeholder="e.g. Explain the watering schedule and what to change in winter"></textarea>
+  <div class="row">
+    <div>
+      <label for="budget">Token budget</label>
+      <input id="budget" type="number" value="8000" min="200" step="100" inputmode="numeric">
+    </div>
+    <div>
+      <label for="preset">Preset</label>
+      <select id="preset">
+        <option value="2000">Small — 2,000</option>
+        <option value="8000" selected>Standard — 8,000</option>
+        <option value="32000">Large — 32,000</option>
+        <option value="128000">Huge — 128,000</option>
+      </select>
+    </div>
+  </div>
+  <p class="small">A firm ceiling, not a target. Smaller budgets force harder choices.</p>
+  <div class="actions">
+    <button id="prepare" type="button">Prepare the package</button>
+  </div>
+</section>
+
+<section id="result" class="hidden" aria-labelledby="h-package">
+  <div class="sec-head"><span class="sec-num">3.</span><h2 id="h-package">The package</h2></div>
+  <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
+  <p class="meter-note" id="meter-note"></p>
+  <div class="actions">
+    <button id="copy" type="button">Copy package</button>
+    <button id="share" type="button" class="quiet">Share</button>
+    <button id="download" type="button" class="quiet">Save .md</button>
+  </div>
+  <p class="small" id="manifest"></p>
+  <div id="evidence"></div>
+  <div id="omitted-wrap" class="hidden">
+    <h2 style="font-size:18px;margin-top:26px">Left out, and why</h2>
+    <div id="omitted"></div>
+  </div>
+  <details>
+    <summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600">Read the exact package text</summary>
+    <pre class="package" id="package-text"></pre>
+  </details>
+</section>
+
+<section aria-labelledby="h-support">
+  <div class="sec-head"><span class="sec-num" id="support-num">3.</span><h2 id="h-support">Complaints &amp; support</h2></div>
+  <p class="sec-note">Something wrong, confusing or missing? Tell us. Complaints are
+  checked every few hours, verified, and genuine problems are fixed as soon as
+  possible. Support is the first priority, not an afterthought.</p>
+  <label for="c-type">Kind</label>
+  <select id="c-type">
+    <option>Bug</option><option>Complaint</option><option>Idea</option><option>Question</option>
+  </select>
+  <label for="c-what">What happened?</label>
+  <textarea id="c-what" placeholder="What you did, what you expected, what happened instead"></textarea>
+  <p class="warn"><strong>Please read:</strong> complaints open as a GitHub issue, and
+  GitHub issues are <strong>public</strong> — anyone can read them. Do not include
+  passwords, private documents or personal details.</p>
+  <div class="actions">
+    <button id="c-send" type="button">Send complaint</button>
+    <button id="c-copy" type="button" class="quiet">Copy instead</button>
+  </div>
+  <p class="small" id="c-note"></p>
+</section>
+
+<footer>
+  Foldmark Studio 7.0.0 for Android. One Rust core, compiled to WebAssembly,
+  running entirely on this phone. No account, no cloud, no telemetry.
+</footer>
+
+<script src="foldmark-wasm.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let fm = null, lastPackage = "";
+
+async function initEngine() {
+  const b64 = window.FOLDMARK_WASM_BASE64;
+  if (!b64) { $("status-line").textContent = "Engine file missing — this build is incomplete."; return; }
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  fm = instance.exports;
+}
+const enc = new TextEncoder(), dec = new TextDecoder();
+function writeBytes(data) {
+  const p = fm.fm_alloc(data.length);
+  new Uint8Array(fm.memory.buffer, p, data.length).set(data);
+  return p;
+}
+function readResult() {
+  return JSON.parse(dec.decode(new Uint8Array(
+    fm.memory.buffer, fm.fm_result_ptr(), fm.fm_result_len())));
+}
+function refreshStats() {
+  fm.fm_status();
+  const s = readResult();
+  $("stats").hidden = s.documents === 0;
+  $("st-docs").textContent = s.documents;
+  $("st-chunks").textContent = s.chunks;
+  $("st-tokens").textContent = s.tokens.toLocaleString();
+  $("doc-list").innerHTML = s.document_list.map(d =>
+    `<div class="doc"><span class="t">${escapeHtml(d.title)}</span>` +
+    `<span class="m">${d.chunks} passages · ~${d.tokens.toLocaleString()} tok</span></div>`).join("");
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+$("picker").addEventListener("change", async ev => {
+  if (!fm) await initEngine();
+  const files = [...ev.target.files];
+  let added = 0, skipped = [];
+  for (const file of files) {
+    $("status-line").textContent = `Reading ${file.name}…`;
+    const data = new Uint8Array(await file.arrayBuffer());
+    const name = enc.encode(file.name);
+    fm.fm_add_document(writeBytes(name), name.length, writeBytes(data), data.length);
+    const r = readResult();
+    if (r.added_chunks > 0) added++; else skipped.push(file.name);
+  }
+  refreshStats();
+  $("status-line").textContent =
+    `${added} file${added === 1 ? "" : "s"} indexed on this phone.` +
+    (skipped.length ? ` Could not read: ${skipped.join(", ")}.` : "");
+  ev.target.value = "";
+});
+
+$("preset").addEventListener("change", () => { $("budget").value = $("preset").value; });
+
+$("prepare").addEventListener("click", async () => {
+  if (!fm) await initEngine();
+  const goal = $("goal").value.trim();
+  if (!goal) { $("goal").focus(); return; }
+  fm.fm_status();
+  if (readResult().documents === 0) {
+    $("status-line").textContent = "Choose at least one file first.";
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  const started = performance.now();
+  const q = enc.encode(goal);
+  fm.fm_goal(writeBytes(q), q.length, Math.max(200, +$("budget").value || 8000));
+  const r = readResult();
+  const ms = Math.max(1, Math.round(performance.now() - started));
+  lastPackage = r.package;
+  $("result").classList.remove("hidden");
+  $("support-num").textContent = "4.";
+  $("meter-fill").style.width = Math.min(100, 100 * r.used / r.budget) + "%";
+  $("meter-note").textContent =
+    `~${r.used.toLocaleString()} of ~${r.budget.toLocaleString()} tokens (estimate), ` +
+    `${r.evidence.length} passages, prepared in ${ms} ms on this phone.`;
+  $("manifest").textContent = "Package checksum (SHA-256): " + r.manifest.sha256.slice(0, 16) + "…";
+  $("evidence").innerHTML = r.evidence.map((e, i) =>
+    `<article class="evidence"><div class="cite">${i + 1}. ${escapeHtml(e.citation)}</div>` +
+    (e.why.length ? `<div class="why">Why included: ${escapeHtml(e.why.join("; "))}</div>` : "") +
+    `<p>${escapeHtml(e.text)}</p></article>`).join("");
+  $("omitted-wrap").classList.toggle("hidden", r.omitted.length === 0);
+  $("omitted").innerHTML = r.omitted.map(o =>
+    `<div class="omitted"><div class="cite">${escapeHtml(o.citation)}</div>` +
+    `<div class="reason">${escapeHtml(o.reason)}</div></div>`).join("");
+  $("package-text").textContent = r.package;
+  $("result").scrollIntoView({ behavior: "smooth" });
+});
+
+$("copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(lastPackage);
+  $("copy").textContent = "Copied";
+  setTimeout(() => $("copy").textContent = "Copy package", 1600);
+});
+$("share").addEventListener("click", async () => {
+  if (navigator.share) { await navigator.share({ title: "Foldmark package", text: lastPackage }); }
+  else { await navigator.clipboard.writeText(lastPackage); $("share").textContent = "Copied instead"; }
+});
+$("download").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lastPackage], { type: "text/markdown" }));
+  a.download = "foldmark-package.md";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+function complaintText() {
+  return [
+    `Kind: ${$("c-type").value}`,
+    "Foldmark version: 7.0.0",
+    "Platform: Android",
+    "",
+    "What happened:",
+    $("c-what").value.trim() || "(not described)",
+  ].join("\n");
+}
+$("c-send").addEventListener("click", () => {
+  const title = encodeURIComponent(`[${$("c-type").value}] Android 7.0.0`);
+  const body = encodeURIComponent(complaintText());
+  window.open(
+    `https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml&title=${title}&body=${body}`,
+    "_blank");
+  $("c-note").textContent = "Opened GitHub with your complaint filled in. Press “Submit new issue” there to send it.";
+});
+$("c-copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(complaintText());
+  $("c-note").textContent = "Copied. Paste it wherever you reach us.";
+});
+
+initEngine().then(() => { if (fm) refreshStats(); });
+</script>
+</body>
+</html>

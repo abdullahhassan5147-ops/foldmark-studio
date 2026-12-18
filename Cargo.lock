@@ -4,11 +4,18 @@ version = 4
 
 [[package]]
 name = "foldmark"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "foldmark-core",
 ]
 
 [[package]]
 name = "foldmark-core"
-version = "6.0.0"
+version = "7.0.0"
+
+[[package]]
+name = "foldmark-wasm"
+version = "7.0.0"
+dependencies = [
+ "foldmark-core",
+]

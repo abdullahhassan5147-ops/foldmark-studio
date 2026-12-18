@@ -1,0 +1,12 @@
+[package]
+name = "foldmark-wasm"
+version = "7.0.0"
+edition = "2021"
+description = "Foldmark core compiled to WebAssembly for Android and the browser. Manual C ABI, no wasm-bindgen."
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+foldmark-core = { path = "../foldmark-core" }

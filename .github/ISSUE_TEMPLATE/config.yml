@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Support and complaints guide
+    url: https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/SUPPORT.md
+    about: How support works, what to include, and the privacy warning.

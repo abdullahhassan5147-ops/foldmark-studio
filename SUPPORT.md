@@ -1,0 +1,49 @@
+# Support
+
+Customer support is the number one priority for Foldmark Studio. If
+something is wrong, confusing or missing, we want to hear about it, verify
+it, fix genuine problems as soon as possible, and reply helpfully.
+
+## How to get help or complain
+
+1. **In the app or on the website** — use the *Complaints & support*
+   section. It fills in your Foldmark version and platform for you and
+   opens a ready-made GitHub issue. Press "Submit new issue" there to send.
+2. **Directly on GitHub** —
+   <https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml>
+3. **No GitHub account?** Use "Copy instead" in the complaints form and
+   paste the text wherever you reach us.
+
+## Privacy warning — please read
+
+GitHub issues are **public**. Anyone can read what you write there. Do not
+include passwords, private documents, or personal details. If your problem
+involves a private file, describe the file type and the behaviour in
+general terms; that is almost always enough to reproduce it.
+
+Why GitHub? The website is static and the apps are local-first, so neither
+can write to the maintainer's laptop directly. GitHub Issues is the
+reachable inbox; every complaint is then mirrored to the maintainer's
+laptop (`D:\FoldMark\complaints`) by `tools/complaints-sync.py`, checked
+every few hours, verified for whether it is genuine and reproducible, and
+answered on the issue. A private route may be added later if a suitable
+free endpoint is approved; until then, the public warning above stands.
+
+## What to include
+
+- Foldmark version (app header, or `foldmark version`)
+- Platform (Windows / Android / Web / Linux / macOS) and device if relevant
+- What you did, what you expected, what happened instead
+- The smallest steps that reproduce it, if you can
+- Error messages and file types involved — never private file contents
+
+## What happens next
+
+- Complaints are checked every few hours.
+- Each one is verified: is it genuine, and can it be reproduced?
+- Genuine issues are fixed as soon as possible and the fix is noted in the
+  changelog; the issue gets a reply explaining the outcome either way.
+- Spam and abuse are closed without ceremony, so real complaints get the
+  attention.
+
+Thank you for telling us. A complaint we can reproduce is a gift.

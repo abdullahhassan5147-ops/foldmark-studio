@@ -1,14 +1,38 @@
-# Benchmarks (measured 2026-12-18, build VM, 4 cores)
+# Benchmarks: 7.0 vs 6.0
 
-Corpus: Foldmark 5.0 source tree — 79 files, 79 documents, 779 chunks, ~209,847 tokens.
+Method: `foldmark bench <folder>` on the same corpus used for the 6.0
+numbers (the Foldmark 5.0 source tree: 78 files, 651 chunks, ~163,320
+tokens in 7.0's chunking), on the same VM, release build, three runs.
+Search is 1,200 queries (6 queries x 200 rounds); goal is 50 packages at
+an 8,000-token budget. The 6.0 figures are the recorded 6.0 completion
+numbers; the 6.0 binary was not re-run for this table.
 
-| Operation | Result |
-|---|---|
-| Index 79 files | 436–628 ms |
-| Search query | 0.005–0.093 ms |
-| Goal package (8000-token budget, 27 evidence chunks, ~7983 tokens used) | 1.07–2.32 ms |
-| Sample corpus index (7 files incl. PDF + DOCX) | 21 ms |
-| Binary size | 758,936 B Linux · ~710 KB Windows EXE |
-| Peak RSS (goal run) | ~24.5 MB |
+| Measure | 6.0 (recorded) | 7.0 (3 runs) | Verdict |
+|---|---|---|---|
+| Cold index | 436-628 ms | 58-106 ms | **~5-8x faster** |
+| Re-index unchanged folder | full re-index | 13-54 ms, 0 files reprocessed | **new: incremental** |
+| Search | 0.005-0.093 ms/query | 0.198-0.252 ms/query | slower — see below |
+| Goal package (8k budget) | ~1-2 ms | 1.22-1.64 ms | comparable, low end |
+| Index save / load | — | ~4 ms / ~21 ms (1,390 KB file) | new binary format |
+| Binary size | ~740 KB | 997 KB | larger — see below |
+| Android APK | — | 180 KB, zero permissions | new |
+| WebAssembly core | — | ~320 KB | new |
 
-Reproduce: `foldmark bench <folder>`.
+## The honest trade-offs
+
+- **Search is slower than 6.0's** because 6.0 search was BM25 only,
+  while 7.0 search is hybrid: stemming, identifier splitting,
+  synonym/concept expansion, concept-vector cosine, phrase, freshness
+  and quality signals, plus a human-readable reason for every hit.
+  0.2 ms is still far below human perception, and the result quality is
+  the point of 7.0. We report the number rather than hide it.
+- **The binary is larger** because 7.0 extracts spreadsheets, slides,
+  e-books and images, masks PII, keeps sessions/audit, and embeds the
+  redesigned UI. It remains a single dependency-free binary under 1 MB.
+- **Indexing is where users feel speed**, and there 7.0 is several times
+  faster cold and near-instant warm: unchanged files are reused, and the
+  daemon re-indexes only what changed, about a second after a save.
+
+Golden-question check: `foldmark eval sample-corpus
+documentation/queries.tsv` passes 4/4 (expected text in top 5).
+Unit tests: 17/17 pass (`cargo test --release`).

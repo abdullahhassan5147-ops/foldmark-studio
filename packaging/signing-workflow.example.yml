@@ -1,0 +1,130 @@
+# ============================================================================
+# EXAMPLE ONLY - NOT ACTIVE. Do not move into .github/workflows/ until the
+# SignPath Foundation application is approved (see packaging/SIGNING.md).
+# It lives in packaging/ precisely so GitHub never runs it.
+#
+# What it shows: the two-request signing flow an NSIS installer needs.
+#   1. Build foldmark.exe in CI, upload as an artifact, submit to SignPath,
+#      a human approver approves in SignPath (a Foundation condition).
+#   2. Build the NSIS installer around the SIGNED exe, upload, submit again.
+# Only CI-built artifacts can be signed this way; never locally built ones.
+#
+# Before activating, the maintainer must personally:
+#   - be approved by SignPath Foundation and create the organisation,
+#     project, signing policy and artifact configurations there
+#     (artifact configuration root element must be <zip-file>, because
+#     actions/upload-artifact packages artifacts as ZIP);
+#   - install the SignPath GitHub app on the repository and enable the
+#     GitHub Actions trusted build system for the project;
+#   - add the API token of a least-privilege SignPath CI user as the
+#     repository secret SIGNPATH_API_TOKEN (never commit it);
+#   - fill in the four vars below (Settings -> Secrets and variables ->
+#     Actions -> Variables): SIGNPATH_ORGANIZATION_ID,
+#     SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG,
+#     SIGNPATH_ARTIFACT_CONFIGURATION_SLUG (and a second configuration
+#     slug for the installer if they differ);
+#   - pin the SignPath action to a reviewed commit SHA instead of a tag;
+#   - publish the "Code signing policy" section (see SIGNING.md).
+# ============================================================================
+
+name: Release (signed, example)
+
+on:
+  workflow_dispatch: # example only; real releases would trigger on tag push
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign-exe:
+    runs-on: ubuntu-latest
+    outputs:
+      signed-exe-artifact: signed-foldmark-exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW + NSIS
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
+
+      - name: Add Windows target
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: Build foldmark.exe (static CRT, version resource embedded)
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release -p foldmark --target x86_64-pc-windows-gnu
+
+      - name: Upload unsigned exe
+        id: upload-unsigned-exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-foldmark-exe
+          path: target/x86_64-pc-windows-gnu/release/foldmark.exe
+
+      # A named approver must approve this request in SignPath before it
+      # completes; wait-for-completion blocks the job until then.
+      - name: Submit exe for signing (SignPath Foundation)
+        uses: signpath/github-action-submit-signing-request@v3 # TODO: pin to reviewed SHA
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-exe
+
+      - name: Upload signed exe for the installer job
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-foldmark-exe
+          path: signed-exe/foldmark.exe
+
+  build-and-sign-installer:
+    needs: build-and-sign-exe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - name: Download signed exe
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-foldmark-exe
+          path: signed-exe
+
+      - name: Build installer around the signed exe
+        run: |
+          mkdir -p dist
+          makensis -DEXE_PATH=signed-exe/foldmark.exe \
+                   -DOUTFILE=dist/Foldmark-Studio-7.0.0-Setup.exe \
+                   packaging/windows/foldmark.nsi
+
+      - name: Upload unsigned installer
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: dist/Foldmark-Studio-7.0.0-Setup.exe
+
+      - name: Submit installer for signing (SignPath Foundation)
+        uses: signpath/github-action-submit-signing-request@v3 # TODO: pin to reviewed SHA
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      # From here the normal release steps take over: collect the signed
+      # installer + signed exe + APK + source zip, write SHA256SUMS, and
+      # create the GitHub release with gh. (Omitted: identical to the
+      # unsigned release workflow, just with signed inputs.)
+      - name: Show signed artifacts
+        run: ls -la signed-installer signed-exe

@@ -1,203 +1,234 @@
-# Foldmark Studio 6.0
+# Foldmark Studio 7.0
 
-**Verifiable, private, offline, token-budgeted evidence for AI — as a Rust core, a background daemon, an MCP server, a CLI, and a thin beautiful UI.**
+**Your files, ready for any AI, in seconds, without leaving your computer.**
 
-Foldmark indexes your local documents (notes, PDFs, DOCX, code, HTML, email, tables) and answers one question extremely well:
+Foldmark is a living local context layer that sits underneath whatever AI you
+already use. Point it at your folders. State a goal and a token budget. It
+hands back one package of the passages that actually bear on that goal — each
+with a citation, a note on why it was included, and a list of what was left
+out and why. Paste that package into ChatGPT, Claude, Gemini or a local
+model, or hand it to an agent over MCP. Your files themselves never move.
 
-> *"Give me the evidence for this goal, in N tokens, with citations — and tell me what you left out."*
+It is not a chatbot. It is not a cloud drive. There is no account, no cloud,
+and no telemetry.
 
-Nothing leaves your machine. No accounts, no cloud, no telemetry. One binary, ~740 KB, zero runtime dependencies.
+**New here? Start with the [tutorial](documentation/tutorial.md)** — install,
+first index, first package, every command, MCP setup, privacy, and support,
+step by step.
 
-## Why 6.0 exists
+## What is new in 7.0
 
-Foldmark 5.0 was a powerful single-file HTML app, but its workflow — manually building context packages and pasting them into a chat — is exactly what AI agents are eliminating. 6.0 subtracts the feature sprawl and becomes **agent-native**:
+- **Faster.** Cold indexing is several times faster than 6.0 on the same
+  corpus, re-indexing unchanged folders reuses the existing index, and goal
+  packages are prepared in about a millisecond. See
+  [documentation/benchmarks.md](documentation/benchmarks.md) for honest
+  numbers and method, including where 7.0 is slower.
+- **Living index.** The daemon watches your folders with an adaptive
+  metadata scan (500 ms) and re-indexes only what changed, usually within a
+  second of saving a file. Git branch and recent commits are read from
+  `.git` directly, without invoking Git.
+- **Richer extraction.** Text, Markdown, code (with function/class symbol
+  headings), HTML, email, PDF text, DOCX/ODT, XLSX/ODS spreadsheets,
+  PPTX/ODP slides, EPUB, CSV/TSV and structured data, plus image metadata.
+  Optional local OCR through Tesseract when `FOLDMARK_OCR=1` is set — never
+  an upload.
+- **Intelligent retrieval.** BM25 over an inverted index, light stemming,
+  identifier splitting (`snake_case`, `camelCase`), synonym/concept
+  expansion, a 128-dimension hashed concept vector, phrase bonus, freshness
+  and source-quality nudges, pinned sources, MMR diversification,
+  near-duplicate removal, and a hard token budget that is never exceeded.
+  Every hit explains itself: *why included*, and what was omitted.
+- **Stateful sessions.** Agents can open a session and receive *delta*
+  packages — only material not already sent — through MCP, the CLI or the
+  local API.
+- **Trust.** Local-first, secret and PII masking before anything is
+  packaged, per-folder `.foldmarkignore` privacy rules, an audit log of
+  what context was given to which tool, and a SHA-256 manifest on every
+  package so it is reproducible and checkable.
+- **Android app.** The same Rust core compiled to WebAssembly inside a
+  roughly 180 KB APK with *no internet permission*. Built for low-end
+  phones; see [documentation/android.md](documentation/android.md).
+- **Complaints and support.** A complaints section in the app, the Android
+  app and the website, routed to GitHub Issues and mirrored to the
+  maintainer's laptop. Support is the first priority — see
+  [SUPPORT.md](SUPPORT.md).
 
-- A **Rust core library** does extraction, chunking, BM25 indexing and goal retrieval.
-- A **daemon** watches your folders, keeps the index fresh, and serves the human UI.
-- An **MCP server** lets AI agents (Claude, ChatGPT, any MCP client) query your documents directly.
-- A **CLI** does everything from the terminal.
-- A **thin UI** (Google Docs calm × dark studio command bar) for humans who want to see and steer the evidence.
+## Install
 
-5.0 still works and is untouched; 6.0 prototypes alongside it.
+### Windows installer
+
+Download **`Foldmark-Studio-7.0.0-Setup.exe`** from the
+[7.0.0 release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+and run it. If the installer is unsigned, Windows SmartScreen may show
+"Windows protected your PC" — that means the publisher is not yet
+recognised, not that the file is known to be harmful. From the official
+release page, **More info → Run anyway** proceeds; building from source
+below avoids the question entirely.
+
+### Build from source (Windows, Linux, macOS)
+
+You need Rust (stable). Zero external crates, so nothing is fetched:
+
+```sh
+git clone https://github.com/abdullahhassan5147-ops/foldmark-studio.git
+cd foldmark-studio
+cargo build --release
+./target/release/foldmark index ~/notes
+./target/release/foldmark goal "explain the token budget design" --budget 8000
+./target/release/foldmark serve          # UI at http://127.0.0.1:8765
+```
+
+On Windows, after extracting the source zip:
+
+```bat
+cargo build --release
+target\release\foldmark.exe index D:\Notes
+target\release\foldmark.exe serve
+```
+
+Then open <http://127.0.0.1:8765>. The binary is a single file under 1 MB
+with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
+
+### Android
+
+Download **`foldmark-studio-7.0.0.apk`** from the
+[releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+(Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
+prompt, and install. Tap **Choose files**, state a goal, and copy or share
+the package into any AI app. Everything runs on the phone. The APK is
+debug-signed for sideloading; it is not on the Play Store. To build it
+yourself:
+
+```sh
+rustup target add wasm32-unknown-unknown
+./android/build-apk.sh
+```
+
+Details and honest limits: [documentation/android.md](documentation/android.md).
 
 ## Quick start
 
-### Windows
-
-Download `foldmark.exe`, put it somewhere on your PATH (or just run it from its folder), then:
-
-```bat
-foldmark.exe index D:\Notes
-foldmark.exe goal "Explain TCP congestion control" --budget 8000
-foldmark.exe serve
-```
-
-Then open <http://127.0.0.1:8765> in your browser.
-
-### Linux / macOS
-
 ```sh
-./foldmark index ~/notes
-./foldmark goal "Explain TCP congestion control" --budget 8000
-./foldmark serve          # UI at http://127.0.0.1:8765
+foldmark index ~/notes                                   # once; incremental after that
+foldmark goal "what did we decide about pricing?" --budget 8000
+foldmark search "pricing decision"                       # ranked hits, with reasons
+foldmark serve                                           # app at http://127.0.0.1:8765
 ```
 
-### Build from source
+Paste the goal package — header, evidence, citations and all — into any AI
+chat. The instruction line at the top tells the model to answer only from
+the evidence, cite inline, and admit gaps instead of guessing. The full
+walkthrough, with real output, is the
+[tutorial](documentation/tutorial.md).
 
-Requires a stable Rust toolchain (no other dependencies — the crate tree has **zero external crates**):
-
-```sh
-cargo build --release
-./target/release/foldmark --help
-cargo test --release
-```
-
-Cross-compile the Windows binary from Linux:
-
-```sh
-rustup target add x86_64-pc-windows-gnu   # plus a MinGW-w64 toolchain
-cargo build --release --target x86_64-pc-windows-gnu
-```
-
-## The CLI, command by command
-
-### `foldmark index <folder-or-file>`
-
-Recursively indexes a folder (or one file). Supported: `.txt .md .rst .adoc .pdf .docx .html .csv .tsv .json .jsonl .eml .mbox` and source code (`.rs .py .js .ts .c .cpp .java .go .rb .php .sh .toml .yaml .sql .css .xml …`). Skips `.git`, `node_modules`, `target`, virtualenvs and other noise directories, files over 64 MB, and empty files. Re-indexing the same path replaces its old documents. The index persists in `~/.foldmark6/index.json` (override with the `FOLDMARK_HOME` environment variable).
-
-```sh
-foldmark index D:\University\Semester5
-# Indexed 214 files (9 skipped) — 214 documents, 3912 chunks, ~612340 tokens in 1830 ms
-```
-
-PDF text extraction inflates FlateDecode streams and reads text-showing operators — good for born-digital PDFs; scanned PDFs need OCR (not in 6.0 yet) and are reported as skipped. DOCX is read from `word/document.xml`. Obvious secrets (API keys, `password = …`, bearer tokens, `sk-…`, `AKIA…`, private-key markers) are masked **before** anything is stored or shown.
-
-### `foldmark goal "<goal>" [--budget N] [--model NAME] [--out FILE]`
-
-The heart of Foldmark. Ranks every chunk against your goal (BM25 with heading/title boosting and a phrase bonus), then greedily fits the best evidence into the token budget with:
-
-- a **citation** on every chunk — `[Title · Heading · line N]`
-- **near-duplicate removal** and a per-source diversity cap
-- an **omitted-material review**: relevant chunks that didn't fit, each with the reason (over budget / duplicate / diversity cap / excluded)
-- a hard guarantee that the rendered package's estimated size fits the budget
-
-Output is a Markdown evidence package you can paste into any AI chat, or save with `--out`. `--budget` defaults to 8000, `--model` to `claude-sonnet` (the name is recorded in the package; token counts are honest estimates, ~4 chars/token adjusted for words and symbols — they are labelled as estimates everywhere).
-
-```sh
-foldmark goal "Prepare me for the database normalization viva" --budget 6000 --out viva.md
-```
-
-### `foldmark search "<query>" [--limit N]`
-
-Raw ranked search over the index — score, source, heading and a snippet per hit, with query latency printed. Default limit 10.
-
-### `foldmark status`
-
-Documents, chunks, indexed tokens and watched roots.
-
-### `foldmark serve [--port 8765] [--root FOLDER]`
-
-Starts the daemon: HTTP API + human UI on `127.0.0.1` only (never exposed to the network). `--root` indexes a folder at startup. The daemon polls watched roots every 5 seconds and re-indexes automatically when files change. `Ctrl+C` stops it.
-
-### `foldmark mcp`
-
-Runs the MCP server over stdio (see below). This is what you point an AI agent at.
-
-### `foldmark bench <folder>`
-
-Indexes a folder in memory and prints honest numbers: index time, per-query search latency, goal latency, binary size.
-
-### `foldmark version` / `foldmark --help`
-
-## MCP server (for AI agents)
-
-Foldmark speaks the Model Context Protocol over stdio JSON-RPC (`initialize`, `ping`, `tools/list`, `tools/call`). Configure any MCP client to launch:
+For AI agents over MCP, point your MCP client at the binary (use the full
+path if `foldmark` is not on its `PATH`):
 
 ```json
 {
   "mcpServers": {
-    "foldmark": {
-      "command": "foldmark",
-      "args": ["mcp"]
-    }
+    "foldmark": { "command": "foldmark", "args": ["mcp"] }
   }
 }
 ```
 
-Tools exposed:
+## Commands
 
-| Tool | Arguments | Returns |
-|---|---|---|
-| `foldmark_goal` | `goal` (required), `budget_tokens`, `model` | Cited evidence package + omitted review, fitted to the budget |
-| `foldmark_search` | `query` (required), `limit` | Ranked hits with citations and snippets (JSON) |
-| `foldmark_status` | — | Documents/chunks/tokens/roots (JSON) |
-| `foldmark_index` | `path` (required) | Indexes a folder/file, reports counts |
+| Command | What it does |
+|---|---|
+| `foldmark index <folder-or-file>` | Index, incrementally; unchanged files are reused. |
+| `foldmark goal "<goal>" [options]` | Cited evidence package within a token budget. Options: `--budget N` (default 8000), `--model NAME`, `--session ID`, `--new-session`, `--pin CHUNK_ID`, `--exclude CHUNK_ID`, `--out FILE`, `--json`. |
+| `foldmark search "<query>"` | Ranked search with citations and match reasons. |
+| `foldmark status` | Documents, chunks, tokens, roots, sessions, audit count. |
+| `foldmark serve [--port 8765] [--root FOLDER]` | Local daemon + app UI at <http://127.0.0.1:8765>. Binds 127.0.0.1 only. |
+| `foldmark mcp` | MCP server over stdio for AI agents (5 tools, protocol 2024-11-05). |
+| `foldmark bench <folder>` | Honest speed numbers on your own corpus. |
+| `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
+| `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
+| `foldmark sessions` | Agent sessions and delta state. |
+| `foldmark version` | Prints `foldmark 7.0.0` (`--version`, `-V` also work). |
+| `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
-An agent can now ask your own documents for evidence mid-task instead of you copy-pasting context packages by hand.
+Reference: [documentation/cli.md](documentation/cli.md) ·
+[documentation/mcp.md](documentation/mcp.md) ·
+[documentation/api.md](documentation/api.md)
 
-## Human UI
+Data lives in `~/.foldmark7` (`%USERPROFILE%\.foldmark7` on Windows;
+override with `FOLDMARK_HOME`). A 6.0 index in `~/.foldmark6` is migrated
+read-only on first run; 6.0 itself is never modified. Put patterns in
+`.foldmarkignore` inside a folder and matching files are never indexed.
 
-`foldmark serve`, then <http://127.0.0.1:8765>. Design: Google-Docs calm (quiet paper sheet, toolbar, one blue reserved for interactive elements, progressive disclosure) crossed with a dark studio (Ctrl+K command palette, live agent/MCP status, dark variant).
+## Benchmarks, briefly
 
-- **Library panel** — indexed documents, add-folder + index, chunk search with pin-from-search.
-- **Goal composer** — title-like goal input, model selector with context sizes, budget slider + meter (used/budget, % of model context).
-- **Evidence cards** — citation, score bar, token count, expandable text, **pin** / **exclude** (re-runs the goal instantly).
-- **Omitted panel** — everything left out, why, with one-click include.
-- **Package preview** — the exact Markdown, copy or download.
-- **Keyboard** — `Ctrl+K` palette, `Ctrl+Enter` build, `Ctrl+E` export, `1`/`2` tabs, `/` search, `?` shortcuts.
-- Light/dark themes, persisted preferences, offline banner with recovery if the daemon stops.
+Same corpus as the 6.0 numbers (78 files, 651 chunks, ~163k tokens), same
+machine, release build, three runs. Full method and trade-offs:
+[documentation/benchmarks.md](documentation/benchmarks.md).
 
-Every control is wired to the real backend; there are no fake buttons.
+| Measure | 6.0 (recorded) | 7.0 | Verdict |
+|---|---|---|---|
+| Cold index | 436–628 ms | 58–106 ms | **~5–8× faster** |
+| Re-index unchanged | full re-index | 13–54 ms, 0 reprocessed | new, incremental |
+| Search | 0.005–0.093 ms/query | 0.198–0.252 ms/query | slower (hybrid + reasons vs BM25-only) |
+| Goal package (8k) | ~1–2 ms | 1.22–1.64 ms | comparable |
+| Binary | ~740 KB | 997 KB | larger (more extraction/UI) |
+| Android APK | — | ~180 KB, zero permissions | new |
 
-## HTTP API
+Tests: `cargo test --release` 17/17; golden questions
+(`foldmark eval sample-corpus documentation/queries.tsv`) 4/4.
 
-The daemon's API (all JSON, localhost only):
+## Support and complaints
 
-| Route | Body / params | Returns |
-|---|---|---|
-| `GET /api/status` | — | version, documents, chunks, tokens, roots, MCP tools, uptime |
-| `GET /api/documents` | — | document list with kind/size/chunks/tokens |
-| `GET /api/search?q=&limit=` | query | ranked hits |
-| `POST /api/index` | `{path}` | indexed/skipped/documents/chunks/ms |
-| `POST /api/goal` | `{goal, budget_tokens, model, pinned[], excluded[]}` | evidence, omitted, package_markdown, warnings |
-| `POST /api/export` | same as goal | `{filename, markdown}` |
+Support is the number one priority. Complaints are checked every few
+hours, verified, genuine problems fixed as soon as possible, and every
+complaint answered. Use the *Complaints & support* section in the app,
+Android app or website, or go straight to
+[GitHub Issues](https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml).
+No GitHub account? The form's **Copy instead** button gives you the text
+to send another way.
 
-## Architecture
+**Please read:** GitHub issues are **public** — anyone can read them. Do
+not include passwords, private documents, or personal details. Full guide:
+[SUPPORT.md](SUPPORT.md).
 
-```
-crates/
-  foldmark-core/   extraction · chunking · secret masking · BM25 index
-                   goal retrieval · token budgeting · citations · omitted review
-                   (own JSON + DEFLATE implementations — zero dependencies)
-  foldmark/        one binary: CLI + daemon (HTTP/UI/watcher) + MCP stdio server
-ui/index.html      single-file UI, embedded into the binary at compile time
-sample-corpus/     small demo corpus (Markdown notes)
-```
+## Documentation
 
-Data flow: files → extraction → heading-aware chunks (~1100 chars, line numbers kept) → inverted index → BM25 ranking → budget fitting with dedupe/diversity/omitted accounting → cited Markdown package.
+| Topic | File |
+|---|---|
+| **Tutorial (start here)** | [documentation/tutorial.md](documentation/tutorial.md) |
+| CLI reference | [documentation/cli.md](documentation/cli.md) |
+| MCP reference | [documentation/mcp.md](documentation/mcp.md) |
+| Local HTTP API | [documentation/api.md](documentation/api.md) |
+| Architecture | [documentation/architecture.md](documentation/architecture.md) |
+| Privacy and trust model | [documentation/privacy.md](documentation/privacy.md) |
+| Android app | [documentation/android.md](documentation/android.md) |
+| Complaints architecture | [documentation/complaints.md](documentation/complaints.md) |
+| Benchmarks vs 6.0 | [documentation/benchmarks.md](documentation/benchmarks.md) |
+| Design notes and colour theory | [documentation/design-notes.md](documentation/design-notes.md) |
+| Changelog and migration from 6.0 | [documentation/changelog.md](documentation/changelog.md) |
+| Support | [SUPPORT.md](SUPPORT.md) |
 
-Design choices, honestly:
+## Honest limits
 
-- **Zero external crates.** JSON, DEFLATE (for PDF/DOCX), HTTP and MCP are implemented in-tree. Builds offline, tiny binary, no supply-chain surface. The trade-off is fewer formats than 5.0 (no OCR, no spreadsheets, no images yet).
-- **Token counts are estimates**, labelled as such. A real tokenizer per model is future work.
-- **Index is a single JSON file** in `~/.foldmark6`. Simple and inspectable; a binary format can come when corpora get huge.
-- **Polling watcher** (5 s) instead of OS file events — portable and good enough; native events are future work.
-
-## Performance (measured, not promised)
-
-On the build VM (4 cores), indexing the Foldmark 5.0 source tree (79 files, 779 chunks, ~210k tokens): **~0.45 s**. Search: **0.005–0.09 ms/query**. Goal package (8000-token budget): **~1–2 ms**. Binary: **~740 KB** Linux, **~710 KB** Windows. Peak memory for a goal run: **~25 MB**. Reproduce with `foldmark bench <folder>`. Target hardware is a Dell Latitude 7480 (i7-6600U, 8 GB) — this is comfortably inside it.
-
-## Privacy & security
-
-- Binds `127.0.0.1` only. No network calls, no telemetry, no accounts.
-- Secrets are masked at index time, before storage.
-- The index lives in your home directory; delete `~/.foldmark6` to erase everything.
-- Evidence packages state they were generated locally.
-
-## Status & limits (honest)
-
-6.0 is a working prototype that runs end-to-end (CLI, daemon, UI, MCP all verified), built alongside 5.0. Known limits: no OCR/scanned-PDF support, no spreadsheet/image extraction, token estimates not exact tokenizers, polling watcher, single-user, unsigned binaries. The 5.0 feature set (visual packs, encrypted library, writer, conversations) was deliberately subtracted; what returns will return because it earns its place.
+- Token counts are estimates, and are labelled as such everywhere. Leave a
+  small margin for tight context windows.
+- The "semantic" signal is an offline hashed concept vector with synonym
+  and trigram features — not a neural embedding model. It is fast and
+  private; it is not magic. Ranking needs some shared vocabulary with your
+  goal; pinning exists for exactly that case.
+- Scanned PDFs with no text layer need the optional local OCR path
+  (`FOLDMARK_OCR=1`, desktop only).
+- The watcher is adaptive metadata polling with incremental re-indexing,
+  not native OS filesystem events. In practice changes land in about a
+  second; we say so plainly rather than claim otherwise.
+- Files with under ~30 characters of extractable text are skipped as too
+  small to cite.
+- Masking is pattern-based, not a guarantee. Read a package before pasting
+  it anywhere, and remember a cloud chat's terms apply to what you paste.
+- The Android APK is debug-signed for sideloading, not a Play Store
+  release, and its index is in-memory per session. There is no iOS app.
+- Complaints are public on GitHub until a private route exists; every
+  form says so before the send button.
 
 ## Licence
 
-MIT for the 6.0 code in this repository. Note: Foldmark 5.0 bundled third-party components with their own licensing/provenance questions that blocked its public release; 6.0's zero-dependency rewrite avoids bundling those components, but a full provenance review is still recommended before wide distribution.
+MIT. See [LICENSE](LICENSE).

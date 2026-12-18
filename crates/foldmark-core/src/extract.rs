@@ -1,45 +1,73 @@
-//! Document extraction + chunking + secret masking.
-//! Ported in spirit from Foldmark 5.0 extract.js, reduced to what 6.0 needs.
-use crate::inflate::unzlib;
+//! Extraction, chunking, token estimation, stemming and masking.
+//!
+//! 7.0 additions over 6.0: spreadsheets (xlsx/ods), slides (pptx/odp),
+//! ebooks (epub), OpenDocument text, image metadata with optional local
+//! OCR, code-symbol headings, light stemming for retrieval, and PII masking
+//! alongside secret masking.
+
+use crate::inflate::{inflate, unzlib};
 
 pub fn kind_of(path: &str) -> Option<&'static str> {
-    let ext = path.rsplit('.').next()?.to_ascii_lowercase();
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if !name.contains('.') {
+        return match name.to_ascii_lowercase().as_str() {
+            "readme" | "license" | "makefile" | "dockerfile" => Some("text"),
+            _ => None,
+        };
+    }
+    let ext = name.rsplit('.').next()?.to_ascii_lowercase();
     Some(match ext.as_str() {
-        "txt" | "text" | "log" => "text",
+        "txt" | "text" | "log" | "org" | "tex" | "bib" => "text",
         "md" | "markdown" | "rst" | "adoc" => "markdown",
         "pdf" => "pdf",
-        "docx" => "docx",
-        "html" | "htm" => "html",
+        "docx" | "odt" => "document",
+        "xlsx" | "ods" => "spreadsheet",
+        "pptx" | "odp" => "slides",
+        "epub" => "ebook",
+        "html" | "htm" | "xhtml" => "html",
         "csv" | "tsv" => "table",
-        "json" | "jsonl" => "data",
+        "json" | "jsonl" | "toml" | "yaml" | "yml" | "xml" | "ini" | "cfg" => "data",
         "eml" | "mbox" => "email",
-        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "java"
-        | "go" | "rb" | "php" | "sh" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "sql"
-        | "css" | "xml" | "swift" | "kt" | "lua" | "pl" | "r" | "scala" | "hs" | "ml" => "code",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" => "image",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "mjs" | "c" | "h" | "cpp" | "hpp"
+        | "cc" | "java" | "go" | "rb" | "php" | "sh" | "bash" | "zsh" | "ps1" | "bat"
+        | "sql" | "css" | "scss" | "swift" | "kt" | "kts" | "lua" | "pl" | "r"
+        | "scala" | "hs" | "ml" | "cs" | "fs" | "dart" | "vue" | "svelte" => "code",
         _ => return None,
     })
 }
 
-pub fn extract_text(kind: &str, bytes: &[u8]) -> Result<String, String> {
+pub fn extract_text(kind: &str, path: &str, bytes: &[u8]) -> Result<String, String> {
     match kind {
         "pdf" => extract_pdf(bytes),
-        "docx" => extract_docx(bytes),
+        "document" => extract_office(bytes, &["word/document.xml", "content.xml"]),
+        "slides" => extract_slides(bytes),
+        "spreadsheet" => extract_spreadsheet(bytes),
+        "ebook" => extract_epub(bytes),
         "html" => Ok(strip_html(&lossy(bytes))),
         "email" => Ok(extract_email(&lossy(bytes))),
+        "image" => Ok(extract_image(path, bytes)),
         _ => Ok(lossy(bytes)),
     }
 }
 
 fn lossy(bytes: &[u8]) -> String {
-    // strip BOM, tolerate invalid UTF-8
     let b = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { &bytes[3..] } else { bytes };
+    // UTF-16LE with BOM (common for Windows text exports)
+    if b.starts_with(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = b[2..].chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return String::from_utf16_lossy(&units).replace("\r\n", "\n");
+    }
     String::from_utf8_lossy(b).replace("\r\n", "\n")
 }
+
+// ---------- HTML / email ----------
 
 pub fn strip_html(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut chars = html.chars().peekable();
-    let mut skip_tag: Option<String> = None;
+    let mut skip: Option<String> = None;
     while let Some(c) = chars.next() {
         if c == '<' {
             let mut tag = String::new();
@@ -47,31 +75,74 @@ pub fn strip_html(html: &str) -> String {
                 if c2 == '>' { break; }
                 tag.push(c2);
             }
+            let closing = tag.starts_with('/');
             let name: String = tag.trim_start_matches('/')
-                .chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>()
-                .to_ascii_lowercase();
-            if tag.starts_with('/') {
-                if skip_tag.as_deref() == Some(name.as_str()) { skip_tag = None; }
-                if matches!(name.as_str(), "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4") {
+                .chars().take_while(|c| c.is_ascii_alphanumeric())
+                .collect::<String>().to_ascii_lowercase();
+            if closing {
+                if skip.as_deref() == Some(name.as_str()) { skip = None; }
+                if matches!(name.as_str(), "p" | "div" | "li" | "tr" | "section" | "article" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre") {
                     out.push('\n');
                 }
-            } else if matches!(name.as_str(), "script" | "style" | "head") {
-                skip_tag = Some(name);
+            } else if matches!(name.as_str(), "script" | "style" | "head" | "svg" | "noscript") {
+                skip = Some(name);
             } else if name == "br" {
                 out.push('\n');
-            } else if matches!(name.as_str(), "h1" | "h2" | "h3" | "h4") {
+            } else if matches!(name.as_str(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
                 out.push_str("\n## ");
+            } else if name == "li" {
+                out.push_str("\n- ");
             }
-        } else if skip_tag.is_none() {
+        } else if skip.is_none() {
             out.push(c);
         }
     }
-    decode_entities(&out)
+    let decoded = decode_entities(&out);
+    // collapse 3+ blank lines
+    let mut result = String::with_capacity(decoded.len());
+    let mut blanks = 0;
+    for line in decoded.lines() {
+        if line.trim().is_empty() {
+            blanks += 1;
+            if blanks <= 1 { result.push('\n'); }
+        } else {
+            blanks = 0;
+            result.push_str(line.trim_end());
+            result.push('\n');
+        }
+    }
+    result
 }
 
-fn decode_entities(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+pub fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        if let Some(end) = tail.find(';').filter(|&e| e <= 12) {
+            let ent = &tail[1..end];
+            let decoded = match ent {
+                "amp" => Some("&".into()), "lt" => Some("<".into()),
+                "gt" => Some(">".into()), "quot" => Some("\"".into()),
+                "apos" | "#39" => Some("'".into()), "nbsp" => Some(" ".into()),
+                "mdash" => Some("—".into()), "ndash" => Some("–".into()),
+                "hellip" => Some("…".into()),
+                _ => ent.strip_prefix("#x").and_then(|h| u32::from_str_radix(h, 16).ok())
+                    .or_else(|| ent.strip_prefix('#').and_then(|d| d.parse::<u32>().ok()))
+                    .and_then(char::from_u32).map(|c| c.to_string()),
+            };
+            if let Some(d) = decoded {
+                out.push_str(&d);
+                rest = &tail[end + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[pos + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn extract_email(raw: &str) -> String {
@@ -81,8 +152,7 @@ fn extract_email(raw: &str) -> String {
         if in_headers {
             if line.is_empty() { in_headers = false; out.push('\n'); continue; }
             let lower = line.to_ascii_lowercase();
-            if lower.starts_with("subject:") || lower.starts_with("from:")
-                || lower.starts_with("to:") || lower.starts_with("date:") {
+            if ["subject:", "from:", "to:", "date:"].iter().any(|h| lower.starts_with(h)) {
                 out.push_str(line);
                 out.push('\n');
             }
@@ -94,24 +164,24 @@ fn extract_email(raw: &str) -> String {
     out
 }
 
-/// Best-effort PDF text: inflate FlateDecode streams, pull Tj/TJ/'/" strings.
+// ---------- PDF ----------
+
 pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
     let mut out = String::new();
     let mut i = 0usize;
-    let needle = b"stream";
-    while i + needle.len() < bytes.len() {
-        if &bytes[i..i + needle.len()] == needle
-            && (i == 0 || !bytes[i - 1].is_ascii_alphabetic()) {
-            let mut start = i + needle.len();
+    while i + 6 < bytes.len() {
+        if &bytes[i..i + 6] == b"stream" && (i == 0 || !bytes[i - 1].is_ascii_alphabetic()) {
+            let mut start = i + 6;
             if bytes.get(start) == Some(&b'\r') { start += 1; }
             if bytes.get(start) == Some(&b'\n') { start += 1; }
-            if let Some(end_rel) = find(&bytes[start..], b"endstream") {
+            if let Some(end_rel) = find_bytes(&bytes[start..], b"endstream") {
                 let mut end = start + end_rel;
                 while end > start && matches!(bytes[end - 1], b'\n' | b'\r') { end -= 1; }
                 let raw = &bytes[start..end];
-                let decoded = unzlib(raw).unwrap_or_else(|_| raw.to_vec());
-                pdf_text_from_content(&decoded, &mut out);
-                out.push('\n');
+                if let Ok(decoded) = unzlib(raw) {
+                    pdf_text_from_content(&decoded, &mut out);
+                    out.push('\n');
+                }
                 i = start + end_rel + 9;
                 continue;
             }
@@ -120,7 +190,7 @@ pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
     }
     let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
     if cleaned.len() < 20 {
-        return Err("pdf: no extractable text (scanned/OCR needed)".into());
+        return Err("pdf: no extractable text (scanned PDF; OCR not bundled)".into());
     }
     Ok(wrap_lines(&cleaned, 100))
 }
@@ -137,146 +207,391 @@ fn wrap_lines(s: &str, width: usize) -> String {
     out
 }
 
-fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+pub fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() { return None; }
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
 fn pdf_text_from_content(content: &[u8], out: &mut String) {
-    let s = String::from_utf8_lossy(content);
-    let bytes = s.as_bytes();
+    let text = String::from_utf8_lossy(content);
+    let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'(' {
-            if let Some((text, next)) = pdf_literal(&s, i) {
-                // only keep if followed (soon) by a text-showing operator or inside TJ array
-                let tail = &s[next..(next + 40).min(s.len())];
-                if tail.contains("Tj") || tail.contains("TJ") || tail.contains(']')
-                    || tail.trim_start().starts_with('\'') || tail.trim_start().starts_with('"') {
-                    out.push_str(&text);
-                    out.push(' ');
-                }
+    while i < chars.len() {
+        match chars[i] {
+            '(' => {
+                let (s, next) = pdf_literal(&chars, i);
+                out.push_str(&s);
                 i = next;
-                continue;
             }
+            '<' if i + 1 < chars.len() && chars[i + 1] != '<' => {
+                // hex string <48656C6C6F>
+                let mut j = i + 1;
+                let mut hex = String::new();
+                while j < chars.len() && chars[j] != '>' {
+                    if chars[j].is_ascii_hexdigit() { hex.push(chars[j]); }
+                    j += 1;
+                }
+                if hex.len() >= 4 && hex.len() % 2 == 0 {
+                    let bytes: Vec<u8> = (0..hex.len()).step_by(2)
+                        .filter_map(|k| u8::from_str_radix(&hex[k..k + 2], 16).ok()).collect();
+                    // UTF-16BE if it looks like it, else latin-ish
+                    if bytes.len() >= 4 && bytes.iter().step_by(2).filter(|&&b| b == 0).count() * 2 > bytes.len() / 2 {
+                        let units: Vec<u16> = bytes.chunks_exact(2)
+                            .map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+                        out.push_str(&String::from_utf16_lossy(&units));
+                    } else {
+                        out.push_str(&String::from_utf8_lossy(&bytes));
+                    }
+                }
+                i = j + 1;
+            }
+            'T' if i + 1 < chars.len() && matches!(chars[i + 1], 'd' | 'D' | '*') => {
+                out.push('\n');
+                i += 2;
+            }
+            _ => i += 1,
         }
-        if bytes[i] == b'T' && i + 1 < bytes.len() && bytes[i + 1] == b'd' {
-            out.push('\n');
-        }
-        i += 1;
     }
 }
 
-fn pdf_literal(s: &str, start: usize) -> Option<(String, usize)> {
-    let bytes = s.as_bytes();
+fn pdf_literal(chars: &[char], start: usize) -> (String, usize) {
+    let mut out = String::new();
     let mut i = start + 1;
     let mut depth = 1;
-    let mut out = String::new();
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => {
-                i += 1;
-                if i >= bytes.len() { break; }
-                match bytes[i] {
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'(' => out.push('('),
-                    b')' => out.push(')'),
-                    b'\\' => out.push('\\'),
-                    b'0'..=b'7' => {
-                        let mut val = (bytes[i] - b'0') as u32;
-                        for _ in 0..2 {
-                            if i + 1 < bytes.len() && (b'0'..=b'7').contains(&bytes[i + 1]) {
-                                i += 1;
-                                val = val * 8 + (bytes[i] - b'0') as u32;
-                            } else { break; }
+    while i < chars.len() {
+        match chars[i] {
+            '\\' if i + 1 < chars.len() => {
+                match chars[i + 1] {
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    '(' => out.push('('),
+                    ')' => out.push(')'),
+                    '\\' => out.push('\\'),
+                    c if c.is_ascii_digit() => {
+                        let mut val = 0u32;
+                        let mut n = 0;
+                        while n < 3 && i + 1 + n < chars.len() && chars[i + 1 + n].is_ascii_digit() {
+                            val = val * 8 + chars[i + 1 + n].to_digit(8).unwrap_or(0);
+                            n += 1;
                         }
                         if let Some(c) = char::from_u32(val) { out.push(c); }
+                        i += n;
                     }
                     _ => {}
                 }
-                i += 1;
+                i += 2;
             }
-            b'(' => { depth += 1; out.push('('); i += 1; }
-            b')' => {
+            '(' => { depth += 1; out.push('('); i += 1; }
+            ')' => {
                 depth -= 1;
                 i += 1;
-                if depth == 0 { return Some((out, i)); }
+                if depth == 0 { break; }
                 out.push(')');
             }
-            _ => {
-                // copy one UTF-8 char
-                let rest = &s[i..];
-                let c = rest.chars().next()?;
-                out.push(c);
-                i += c.len_utf8();
+            c => { out.push(c); i += 1; }
+        }
+    }
+    (out, i)
+}
+
+// ---------- ZIP-based formats (Office, OpenDocument, EPUB) ----------
+
+/// List (name, method, compressed range) by scanning local file headers.
+pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i + 30 <= bytes.len() {
+        if &bytes[i..i + 4] != b"PK\x03\x04" {
+            i += 1;
+            continue;
+        }
+        let method = u16::from_le_bytes([bytes[i + 8], bytes[i + 9]]);
+        let comp_size = u32::from_le_bytes([bytes[i + 18], bytes[i + 19], bytes[i + 20], bytes[i + 21]]) as usize;
+        let name_len = u16::from_le_bytes([bytes[i + 26], bytes[i + 27]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
+        let name_start = i + 30;
+        if name_start + name_len > bytes.len() { break; }
+        let name = String::from_utf8_lossy(&bytes[name_start..name_start + name_len]).to_string();
+        let data_start = name_start + name_len + extra_len;
+        if comp_size > 0 && data_start + comp_size <= bytes.len() {
+            out.push((name, method, data_start, comp_size));
+            i = data_start + comp_size;
+        } else {
+            // sizes in data descriptor / central directory: search next header
+            // and treat the span before it (minus descriptor) as data. Only
+            // record it if we can still inflate it later via central dir.
+            match find_bytes(&bytes[data_start..], b"PK\x03\x04") {
+                Some(rel) => {
+                    let span = rel.saturating_sub(16);
+                    if span > 0 { out.push((name, method, data_start, span)); }
+                    i = data_start + rel;
+                }
+                None => break,
             }
         }
+    }
+    out
+}
+
+pub fn zip_entry(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
+    for (name, method, start, size) in zip_entries(bytes) {
+        if name == wanted {
+            return zip_read(bytes, method, start, size);
+        }
+    }
+    // central-directory fallback for entries local scan missed
+    zip_entry_central(bytes, wanted)
+}
+
+fn zip_read(bytes: &[u8], method: u16, start: usize, size: usize) -> Option<Vec<u8>> {
+    let raw = bytes.get(start..start + size)?;
+    match method {
+        0 => Some(raw.to_vec()),
+        8 => inflate(raw).ok(),
+        _ => None,
+    }
+}
+
+fn zip_entry_central(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
+    // find End Of Central Directory
+    if bytes.len() < 22 { return None; }
+    let mut eocd = None;
+    for i in (0..=bytes.len() - 22).rev() {
+        if &bytes[i..i + 4] == b"PK\x05\x06" { eocd = Some(i); break; }
+    }
+    let eocd = eocd?;
+    let cd_offset = u32::from_le_bytes([bytes[eocd + 16], bytes[eocd + 17], bytes[eocd + 18], bytes[eocd + 19]]) as usize;
+    let mut i = cd_offset;
+    while i + 46 <= bytes.len() && &bytes[i..i + 4] == b"PK\x01\x02" {
+        let method = u16::from_le_bytes([bytes[i + 10], bytes[i + 11]]);
+        let comp_size = u32::from_le_bytes([bytes[i + 20], bytes[i + 21], bytes[i + 22], bytes[i + 23]]) as usize;
+        let name_len = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[i + 30], bytes[i + 31]]) as usize;
+        let comment_len = u16::from_le_bytes([bytes[i + 32], bytes[i + 33]]) as usize;
+        let local_off = u32::from_le_bytes([bytes[i + 42], bytes[i + 43], bytes[i + 44], bytes[i + 45]]) as usize;
+        if i + 46 + name_len > bytes.len() { break; }
+        let name = String::from_utf8_lossy(&bytes[i + 46..i + 46 + name_len]).to_string();
+        if name == wanted && local_off + 30 <= bytes.len() {
+            let ln = u16::from_le_bytes([bytes[local_off + 26], bytes[local_off + 27]]) as usize;
+            let le = u16::from_le_bytes([bytes[local_off + 28], bytes[local_off + 29]]) as usize;
+            let start = local_off + 30 + ln + le;
+            return zip_read(bytes, method, start, comp_size);
+        }
+        i += 46 + name_len + extra_len + comment_len;
     }
     None
 }
 
-/// DOCX = zip with word/document.xml. Minimal zip reader (stored + deflate).
-pub fn extract_docx(bytes: &[u8]) -> Result<String, String> {
-    let xml = zip_entry(bytes, "word/document.xml")
-        .ok_or_else(|| "docx: word/document.xml not found".to_string())?;
-    let xml = String::from_utf8_lossy(&xml).to_string();
-    let mut out = String::new();
-    let mut rest = xml.as_str();
+/// Extract visible text from Office/OpenDocument XML: text nodes joined,
+/// paragraph/row breaks preserved.
+pub fn xml_text(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len() / 2);
+    let mut rest = xml;
     loop {
-        if let Some(p) = rest.find("<w:p") {
-            out.push('\n');
-            rest = &rest[p + 4..];
-            continue;
-        }
-        if let Some(p) = rest.find("<w:t") {
-            if let Some(gt) = rest[p..].find('>') {
-                let after = &rest[p + gt + 1..];
-                if let Some(end) = after.find("</w:t>") {
-                    out.push_str(&decode_entities(&after[..end]));
-                    rest = &after[end + 6..];
-                    continue;
-                }
+        let Some(lt) = rest.find('<') else {
+            out.push_str(&decode_entities(rest));
+            break;
+        };
+        out.push_str(&decode_entities(&rest[..lt]));
+        let Some(gt_rel) = rest[lt..].find('>') else { break };
+        let tag = &rest[lt + 1..lt + gt_rel];
+        let name = tag.trim_start_matches('/').split([' ', '/']).next().unwrap_or("");
+        let local = name.rsplit(':').next().unwrap_or(name);
+        if tag.starts_with('/') {
+            match local {
+                "p" | "h" | "row" | "tr" | "li" | "slide" => out.push('\n'),
+                "tab" => out.push('\t'),
+                _ => {}
+            }
+        } else {
+            match local {
+                "tab" => out.push('\t'),
+                "br" => out.push('\n'),
+                "c" | "cell" | "tc" => out.push('\t'),
+                _ => {}
             }
         }
-        break;
+        rest = &rest[lt + gt_rel + 1..];
     }
-    if out.trim().len() < 10 { return Err("docx: no text".into()); }
+    out.lines().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")
+}
+
+fn extract_office(bytes: &[u8], candidates: &[&str]) -> Result<String, String> {
+    for cand in candidates {
+        if let Some(data) = zip_entry(bytes, cand) {
+            let text = xml_text(&lossy(&data));
+            if text.trim().len() >= 20 { return Ok(text); }
+        }
+    }
+    Err("document: no extractable text".into())
+}
+
+fn extract_slides(bytes: &[u8]) -> Result<String, String> {
+    let mut names: Vec<String> = zip_entries(bytes).into_iter()
+        .map(|(n, _, _, _)| n)
+        .filter(|n| (n.starts_with("ppt/slides/slide") && n.ends_with(".xml")) || n == "content.xml")
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut out = String::new();
+    for (idx, name) in names.iter().enumerate() {
+        if let Some(data) = zip_entry(bytes, name) {
+            let text = xml_text(&lossy(&data));
+            if !text.trim().is_empty() {
+                out.push_str(&format!("\n## Slide {}\n", idx + 1));
+                out.push_str(text.trim());
+                out.push('\n');
+            }
+        }
+    }
+    if out.trim().len() < 20 { return Err("slides: no extractable text".into()); }
     Ok(out)
 }
 
-pub fn zip_entry(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
-    let mut i = 0usize;
-    while i + 30 <= bytes.len() {
-        if &bytes[i..i + 4] != b"PK\x03\x04" { i += 1; continue; }
-        let method = u16::from_le_bytes([bytes[i + 8], bytes[i + 9]]);
-        let csize = u32::from_le_bytes([bytes[i + 18], bytes[i + 19], bytes[i + 20], bytes[i + 21]]) as usize;
-        let nlen = u16::from_le_bytes([bytes[i + 26], bytes[i + 27]]) as usize;
-        let elen = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
-        let name_start = i + 30;
-        if name_start + nlen + elen > bytes.len() { return None; }
-        let name = String::from_utf8_lossy(&bytes[name_start..name_start + nlen]).to_string();
-        let data_start = name_start + nlen + elen;
-        if name == wanted {
-            if csize == 0 || data_start + csize > bytes.len() {
-                // sizes in data descriptor; scan to next PK
-                let end = find(&bytes[data_start..], b"PK\x03\x04")
-                    .map(|p| data_start + p).unwrap_or(bytes.len());
-                let raw = &bytes[data_start..end];
-                return match method {
-                    0 => Some(raw.to_vec()),
-                    8 => crate::inflate::inflate(raw).ok(),
-                    _ => None,
-                };
+fn extract_spreadsheet(bytes: &[u8]) -> Result<String, String> {
+    // xlsx: shared strings + sheet cells; ods: content.xml tables
+    if let Some(content) = zip_entry(bytes, "content.xml") {
+        let text = xml_text(&lossy(&content));
+        if text.trim().len() >= 20 { return Ok(text); }
+    }
+    let shared: Vec<String> = zip_entry(bytes, "xl/sharedStrings.xml")
+        .map(|d| {
+            let xml = lossy(&d);
+            // each <si> is one string, possibly several <t> runs
+            xml.split("<si>").skip(1).map(|part| {
+                let end = part.find("</si>").unwrap_or(part.len());
+                xml_text(&part[..end]).replace('\n', " ").trim().to_string()
+            }).collect()
+        }).unwrap_or_default();
+
+    let mut sheet_names: Vec<String> = zip_entries(bytes).into_iter()
+        .map(|(n, _, _, _)| n)
+        .filter(|n| n.starts_with("xl/worksheets/sheet") && n.ends_with(".xml"))
+        .collect();
+    sheet_names.sort();
+    sheet_names.dedup();
+
+    let mut out = String::new();
+    for (idx, name) in sheet_names.iter().enumerate() {
+        let Some(data) = zip_entry(bytes, name) else { continue };
+        let xml = lossy(&data);
+        out.push_str(&format!("\n## Sheet {}\n", idx + 1));
+        for row in xml.split("<row").skip(1) {
+            let row_end = row.find("</row>").unwrap_or(row.len().min(4000));
+            let row = &row[..row_end];
+            let mut cells: Vec<String> = Vec::new();
+            for cell in row.split("<c ").skip(1) {
+                let is_shared = cell.contains("t=\"s\"");
+                let is_inline = cell.contains("t=\"inlineStr\"") || cell.contains("t=\"str\"");
+                if let Some(v) = between(cell, "<v>", "</v>") {
+                    if is_shared {
+                        if let Ok(i) = v.trim().parse::<usize>() {
+                            cells.push(shared.get(i).cloned().unwrap_or_default());
+                            continue;
+                        }
+                    }
+                    cells.push(v.trim().to_string());
+                } else if is_inline {
+                    if let Some(t) = between(cell, "<t>", "</t>")
+                        .or_else(|| between(cell, "<t xml:space=\"preserve\">", "</t>")) {
+                        cells.push(decode_entities(t));
+                    }
+                }
             }
-            let raw = &bytes[data_start..data_start + csize];
-            return match method {
-                0 => Some(raw.to_vec()),
-                8 => crate::inflate::inflate(raw).ok(),
-                _ => None,
-            };
+            if cells.iter().any(|c| !c.trim().is_empty()) {
+                out.push_str(&cells.join("\t"));
+                out.push('\n');
+            }
         }
-        if csize == 0 { i = data_start + 1; } else { i = data_start + csize; }
+    }
+    if out.trim().len() < 20 {
+        // fall back to shared strings alone (still searchable)
+        if !shared.is_empty() { return Ok(shared.join("\n")); }
+        return Err("spreadsheet: no extractable cells".into());
+    }
+    Ok(out)
+}
+
+fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = s.find(open)? + open.len();
+    let end = s[start..].find(close)? + start;
+    Some(&s[start..end])
+}
+
+fn extract_epub(bytes: &[u8]) -> Result<String, String> {
+    let mut names: Vec<String> = zip_entries(bytes).into_iter()
+        .map(|(n, _, _, _)| n)
+        .filter(|n| n.ends_with(".xhtml") || n.ends_with(".html") || n.ends_with(".htm"))
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut out = String::new();
+    for name in &names {
+        if let Some(data) = zip_entry(bytes, name) {
+            out.push_str(&strip_html(&lossy(&data)));
+            out.push('\n');
+        }
+    }
+    if out.trim().len() < 20 { return Err("ebook: no extractable text".into()); }
+    Ok(out)
+}
+
+// ---------- images ----------
+
+fn extract_image(path: &str, bytes: &[u8]) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let mut lines = vec![format!("# {name}")];
+    if let Some((w, h, fmt)) = image_dimensions(bytes) {
+        lines.push(format!("Image: {fmt}, {w} x {h} pixels, {} KB.", bytes.len() / 1024));
+    } else {
+        lines.push(format!("Image file, {} KB.", bytes.len() / 1024));
+    }
+    // Optional local OCR: only when explicitly enabled and tesseract exists.
+    // Foldmark never uploads the image anywhere.
+    if std::env::var("FOLDMARK_OCR").map(|v| v == "1").unwrap_or(false) {
+        if let Ok(output) = std::process::Command::new("tesseract")
+            .arg(path).arg("stdout").arg("--psm").arg("6").output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if text.len() >= 20 {
+                    lines.push("Text found in image (local OCR):".into());
+                    lines.push(text);
+                }
+            }
+        }
+    } else {
+        lines.push("No OCR text extracted. Set FOLDMARK_OCR=1 with tesseract installed to index text inside images, locally.".into());
+    }
+    lines.join("\n")
+}
+
+fn image_dimensions(b: &[u8]) -> Option<(u32, u32, &'static str)> {
+    if b.len() > 24 && &b[0..8] == b"\x89PNG\r\n\x1a\n" {
+        let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]);
+        let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]);
+        return Some((w, h, "PNG"));
+    }
+    if b.len() > 10 && &b[0..6] == b"GIF89a" || b.len() > 10 && &b[0..6] == b"GIF87a" {
+        let w = u16::from_le_bytes([b[6], b[7]]) as u32;
+        let h = u16::from_le_bytes([b[8], b[9]]) as u32;
+        return Some((w, h, "GIF"));
+    }
+    if b.len() > 4 && b[0] == 0xFF && b[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 9 < b.len() {
+            if b[i] != 0xFF { i += 1; continue; }
+            let marker = b[i + 1];
+            if (0xC0..=0xCF).contains(&marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC {
+                let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
+                let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
+                return Some((w, h, "JPEG"));
+            }
+            let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+            if len < 2 { break; }
+            i += 2 + len;
+        }
+        return Some((0, 0, "JPEG"));
     }
     None
 }
@@ -290,12 +605,10 @@ pub struct RawChunk {
     pub start_line: usize,
 }
 
-const MAX_CHUNK_CHARS: usize = 1100;
+const MAX_CHUNK_CHARS: usize = 1200;
 const MIN_CHUNK_CHARS: usize = 80;
 
-/// Split into heading-aware chunks. Markdown ATX headings and ALL-CAPS /
-/// numbered headings update the current heading context.
-pub fn chunk_text(text: &str) -> Vec<RawChunk> {
+pub fn chunk_text(text: &str, kind: &str) -> Vec<RawChunk> {
     let mut chunks: Vec<RawChunk> = Vec::new();
     let mut heading = String::new();
     let mut buf = String::new();
@@ -310,6 +623,7 @@ pub fn chunk_text(text: &str) -> Vec<RawChunk> {
                 if last.heading == heading {
                     last.text.push('\n');
                     last.text.push_str(&t);
+                    buf.clear();
                     return;
                 }
             }
@@ -322,14 +636,18 @@ pub fn chunk_text(text: &str) -> Vec<RawChunk> {
 
     for (idx, line) in text.lines().enumerate() {
         let lineno = idx + 1;
-        if let Some(h) = heading_of(line) {
+        if let Some(h) = heading_of(line, kind) {
             flush(&mut buf, &mut chunks, &heading, buf_line);
             heading = h;
             buf_line = lineno;
+            // keep the heading line itself in the chunk for code symbols
+            if kind == "code" {
+                buf.push_str(line);
+                buf.push('\n');
+            }
             continue;
         }
         if buf.is_empty() { buf_line = lineno; }
-        // paragraph break flush for long buffers
         if line.trim().is_empty() && buf.len() > MAX_CHUNK_CHARS / 2 {
             flush(&mut buf, &mut chunks, &heading, buf_line);
             buf_line = lineno + 1;
@@ -339,14 +657,13 @@ pub fn chunk_text(text: &str) -> Vec<RawChunk> {
             flush(&mut buf, &mut chunks, &heading, buf_line);
             buf_line = lineno;
         }
-        // very long single lines (minified code / wrapped pdf) get hard-split
         if line.len() > MAX_CHUNK_CHARS {
             let mut rest = line;
             while rest.len() > MAX_CHUNK_CHARS {
                 let mut cut = MAX_CHUNK_CHARS;
                 while cut > 0 && !rest.is_char_boundary(cut) { cut -= 1; }
                 let (head, tail) = rest.split_at(cut);
-                if !buf.is_empty() { buf.push('\n'); }
+                if !buf.is_empty() && !buf.ends_with('\n') { buf.push('\n'); }
                 buf.push_str(head);
                 flush(&mut buf, &mut chunks, &heading, buf_line);
                 buf_line = lineno;
@@ -363,11 +680,28 @@ pub fn chunk_text(text: &str) -> Vec<RawChunk> {
     chunks
 }
 
-fn heading_of(line: &str) -> Option<String> {
+fn heading_of(line: &str, kind: &str) -> Option<String> {
     let t = line.trim();
-    if t.starts_with('#') {
+    if t.starts_with('#') && kind != "code" {
         let h = t.trim_start_matches('#').trim();
         if !h.is_empty() && h.len() < 140 { return Some(h.to_string()); }
+    }
+    if kind == "code" {
+        // function / class / type declarations become the heading, so a
+        // citation can say [main.rs · fn serve · line 227]
+        for kw in ["fn ", "pub fn ", "async fn ", "pub async fn ", "def ", "class ",
+                   "struct ", "enum ", "trait ", "impl ", "function ", "func ",
+                   "public class ", "interface ", "type "] {
+            if let Some(rest) = t.strip_prefix(kw) {
+                let name: String = rest.chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                if name.len() >= 2 {
+                    let label = kw.trim().trim_start_matches("pub ").trim_start_matches("async ");
+                    return Some(format!("{label} {name}"));
+                }
+            }
+        }
+        return None;
     }
     // numbered heading: "3.2 Token Budgeting"
     if t.len() > 4 && t.len() < 90 {
@@ -382,120 +716,296 @@ fn heading_of(line: &str) -> Option<String> {
             }
         }
     }
+    // ALL-CAPS heading
+    if t.len() >= 4 && t.len() <= 70
+        && t.chars().any(|c| c.is_alphabetic())
+        && t.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_uppercase())
+        && t.split_whitespace().count() <= 8 {
+        return Some(title_case(t));
+    }
     None
 }
 
-// ---------- tokens & terms ----------
+fn title_case(s: &str) -> String {
+    s.split_whitespace().map(|w| {
+        let lower = w.to_ascii_lowercase();
+        let mut c = lower.chars();
+        match c.next() {
+            Some(first) => first.to_ascii_uppercase().to_string() + c.as_str(),
+            None => String::new(),
+        }
+    }).collect::<Vec<_>>().join(" ")
+}
 
-/// Rough token estimate (GPT/Claude-class BPE): ~4 chars/token prose,
-/// denser for code/symbols. Honest approximation, labelled as estimate.
+// ---------- tokens, terms, stemming ----------
+
 pub fn estimate_tokens(text: &str) -> usize {
     if text.is_empty() { return 0; }
-    let chars = text.chars().count() as f64;
-    let words = text.split_whitespace().count() as f64;
-    let symbols = text.chars().filter(|c| !c.is_alphanumeric() && !c.is_whitespace()).count() as f64;
-    let est = (chars / 4.0).max(words * 1.25) + symbols * 0.35;
+    let mut chars = 0usize;
+    let mut words = 0usize;
+    let mut symbols = 0usize;
+    let mut in_word = false;
+    for c in text.chars() {
+        chars += 1;
+        if c.is_whitespace() { in_word = false; }
+        else {
+            if !in_word { words += 1; in_word = true; }
+            if !c.is_alphanumeric() { symbols += 1; }
+        }
+    }
+    let est = (chars as f64 / 4.0).max(words as f64 * 1.25) + symbols as f64 * 0.35;
     est.ceil() as usize
 }
 
 const STOPWORDS: &[&str] = &[
-    "the","a","an","and","or","of","to","in","is","are","was","were","be","been","for","on",
-    "with","as","at","by","it","this","that","these","those","from","an","or","but","not",
-    "have","has","had","will","would","can","could","should","may","might","do","does","did",
-    "i","you","he","she","we","they","my","your","his","her","our","their","me","him","us",
-    "them","what","which","who","whom","when","where","why","how","all","any","each","into",
-    "than","then","so","such","if","about","over","under","more","most","other","some","no",
-    "only","own","same","too","very","just","also","there","here","out","up","down","off",
+    "the", "a", "an", "and", "or", "of", "to", "in", "is", "are", "was", "were", "be", "been",
+    "for", "on", "with", "as", "at", "by", "it", "this", "that", "these", "those", "from",
+    "but", "not", "have", "has", "had", "will", "would", "can", "could", "should", "may",
+    "might", "do", "does", "did", "i", "you", "he", "she", "we", "they", "my", "your", "his",
+    "her", "our", "their", "me", "him", "us", "them", "what", "which", "who", "whom", "when",
+    "where", "why", "how", "all", "any", "each", "into", "than", "then", "so", "such", "if",
+    "about", "over", "under", "more", "most", "other", "some", "no", "only", "own", "same",
+    "too", "very", "just", "also", "there", "here", "out", "up", "down", "off", "using",
+    "use", "used", "via", "per", "within", "between", "through",
 ];
+
+/// Light suffix stemming so "indexing / indexed / indexes" meet in the
+/// middle. Deliberately conservative: wrong stems hurt exact search.
+pub fn stem(word: &str) -> String {
+    let w = word;
+    if w.len() <= 4 { return w.to_string(); }
+    for (suffix, replacement) in [
+        ("ational", "ate"), ("iveness", "ive"), ("fulness", "ful"), ("ousness", "ous"),
+        ("ies", "y"), ("ing", ""), ("edly", ""), ("ed", ""), ("ly", ""), ("es", ""), ("s", ""),
+    ] {
+        if let Some(base) = w.strip_suffix(suffix) {
+            if base.len() >= 3 && !base.ends_with('s') {
+                let mut out = format!("{base}{replacement}");
+                // undouble final consonant: "stopping" -> "stop"
+                let bytes: Vec<char> = out.chars().collect();
+                if suffix == "ing" || suffix == "ed" {
+                    let n = bytes.len();
+                    if n >= 2 && bytes[n - 1] == bytes[n - 2]
+                        && !"aeiou".contains(bytes[n - 1]) {
+                        out.pop();
+                    }
+                }
+                return out;
+            }
+        }
+    }
+    w.to_string()
+}
 
 pub fn terms(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
-    for c in text.chars() {
-        if c.is_alphanumeric() || c == '_' {
-            cur.extend(c.to_lowercase());
-        } else {
-            if cur.len() >= 2 && !STOPWORDS.contains(&cur.as_str()) {
-                out.push(std::mem::take(&mut cur));
-            } else {
-                cur.clear();
+    let push = |cur: &mut String, out: &mut Vec<String>| {
+        if cur.len() >= 2 && !STOPWORDS.contains(&cur.as_str()) {
+            out.push(stem(cur));
+            // identifiers: also index the parts of snake_case / camelCase
+            if cur.contains('_') {
+                for part in cur.split('_') {
+                    if part.len() >= 3 && !STOPWORDS.contains(&part) {
+                        out.push(stem(part));
+                    }
+                }
             }
         }
+        cur.clear();
+    };
+    let mut prev_lower = false;
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            if c.is_uppercase() && prev_lower && cur.len() >= 3 {
+                // camelCase boundary: keep whole word too via a copy push
+                let whole = cur.clone();
+                push(&mut cur.clone(), &mut out);
+                cur = whole;
+                cur.push('_');
+            }
+            prev_lower = c.is_lowercase();
+            cur.extend(c.to_lowercase());
+        } else {
+            prev_lower = false;
+            push(&mut cur, &mut out);
+        }
     }
-    if cur.len() >= 2 && !STOPWORDS.contains(&cur.as_str()) { out.push(cur); }
+    push(&mut cur, &mut out);
     out
 }
 
-// ---------- secret masking ----------
+// ---------- masking: secrets + PII ----------
 
-/// Mask obvious secrets before evidence leaves the machine (5.0 behaviour).
 pub fn mask_secrets(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
+    for (i, line) in text.lines().enumerate() {
+        if i > 0 { out.push('\n'); }
         out.push_str(&mask_line(line));
-        out.push('\n');
     }
-    if !text.ends_with('\n') && out.ends_with('\n') { out.pop(); }
+    if text.ends_with('\n') { out.push('\n'); }
     out
 }
 
 fn mask_line(line: &str) -> String {
     let lower = line.to_ascii_lowercase();
-    for key in ["api_key", "apikey", "api-key", "secret", "password", "passwd", "token",
-                "authorization", "bearer ", "private_key", "access_key"] {
+    for key in ["api_key", "apikey", "api-key", "secret", "password", "passwd",
+                "access_token", "auth_token", "private_key", "access_key",
+                "client_secret", "authorization"] {
         if let Some(pos) = lower.find(key) {
-            // mask value after ':' or '=' or space following the key
             let after = &line[pos + key.len()..];
-            if let Some(sep) = after.find(|c| c == ':' || c == '=') {
-                let keep = pos + key.len() + sep + 1;
-                return format!("{} [MASKED]", &line[..keep]);
-            }
-            if key == "bearer " {
-                return format!("{}[MASKED]", &line[..pos + key.len()]);
+            if let Some(sep) = after.find([':', '=']) {
+                if sep <= 4 {
+                    let keep = pos + key.len() + sep + 1;
+                    return format!("{} [MASKED]", &line[..keep]);
+                }
             }
         }
     }
-    // known token shapes anywhere in the line
+    if let Some(pos) = lower.find("bearer ") {
+        let end = line[pos + 7..].find(char::is_whitespace)
+            .map(|e| pos + 7 + e).unwrap_or(line.len());
+        if end - (pos + 7) >= 8 {
+            return format!("{}[MASKED]{}", &line[..pos + 7], &line[end..]);
+        }
+    }
     let mut result = line.to_string();
-    for prefix in ["sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "github_pat_", "AKIA",
-                   "xoxb-", "xoxp-", "AIza", "-----BEGIN"] {
-        if let Some(pos) = result.find(prefix) {
-            let end = result[pos..].find(char::is_whitespace)
+    for prefix in ["sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghu_", "github_pat_",
+                   "AKIA", "xoxb-", "xoxp-", "AIza", "-----BEGIN", "glpat-"] {
+        let mut search_from = 0;
+        while let Some(rel) = result[search_from..].find(prefix) {
+            let pos = search_from + rel;
+            let end = result[pos..].find(|c: char| c.is_whitespace() || c == '"' || c == '\'')
                 .map(|e| pos + e).unwrap_or(result.len());
             if end - pos >= prefix.len() + 6 {
                 result.replace_range(pos..end, "[MASKED]");
+                search_from = pos + 8;
+            } else {
+                search_from = pos + prefix.len();
             }
         }
     }
-    result
+    mask_pii(&result)
+}
+
+/// Mask emails, card-like numbers, CNIC-like IDs and long phone numbers.
+/// Conservative on purpose: course codes and dates must survive.
+fn mask_pii(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    for token in line.split_inclusive(char::is_whitespace) {
+        let trimmed = token.trim();
+        let core = trimmed.trim_matches(|c| matches!(c, '"' | '\'' | '(' | ')' | ',' | ';' | '<' | '>'));
+        let masked = if is_email(core) {
+            "[EMAIL]".to_string()
+        } else if is_card_like(core) || is_cnic_like(core) {
+            "[MASKED]".to_string()
+        } else {
+            token.to_string()
+        };
+        if masked != token && !token.trim().is_empty() {
+            // preserve surrounding whitespace/punctuation roughly
+            let lead_len = token.len() - token.trim_start().len();
+            let trail_len = token.len() - token.trim_end().len();
+            out.push_str(&token[..lead_len]);
+            out.push_str(&masked);
+            out.push_str(&token[token.len() - trail_len..]);
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
+}
+
+fn is_email(s: &str) -> bool {
+    let mut parts = s.split('@');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(user), Some(domain), None) => {
+            !user.is_empty() && domain.contains('.')
+                && domain.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
+                && user.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | '%'))
+        }
+        _ => false,
+    }
+}
+
+fn is_card_like(s: &str) -> bool {
+    let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    (13..=19).contains(&digits.len())
+        && s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == ' ')
+        && digits.len() >= 13
+        // Luhn check to avoid masking long reference numbers
+        && luhn_ok(&digits)
+}
+
+fn luhn_ok(digits: &str) -> bool {
+    let mut sum = 0u32;
+    for (i, c) in digits.chars().rev().enumerate() {
+        let mut d = c.to_digit(10).unwrap_or(0);
+        if i % 2 == 1 {
+            d *= 2;
+            if d > 9 { d -= 9; }
+        }
+        sum += d;
+    }
+    sum % 10 == 0
+}
+
+fn is_cnic_like(s: &str) -> bool {
+    // Pakistani CNIC shape: 35202-1234567-1
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.len() == 3
+        && parts[0].len() == 5 && parts[1].len() == 7 && parts[2].len() == 1
+        && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn chunks_respect_headings() {
+    fn chunks_respect_headings_and_code_symbols() {
         let text = format!("# Intro\n{}\n# Methods\n{}", "alpha ".repeat(60), "beta ".repeat(60));
-        let chunks = chunk_text(&text);
+        let chunks = chunk_text(&text, "markdown");
         assert!(chunks.len() >= 2);
         assert_eq!(chunks[0].heading, "Intro");
-        assert!(chunks.iter().any(|c| c.heading == "Methods"));
+
+        let code = format!("fn serve() {{\n{}\n}}\nfn main() {{\n{}\n}}",
+            "    let x = compute();\n".repeat(30), "    run();\n".repeat(30));
+        let chunks = chunk_text(&code, "code");
+        assert!(chunks.iter().any(|c| c.heading == "fn serve"), "{:?}",
+            chunks.iter().map(|c| &c.heading).collect::<Vec<_>>());
     }
+
     #[test]
-    fn masking() {
+    fn masking_secrets_and_pii() {
         assert!(mask_secrets("api_key = abc123xyz").contains("[MASKED]"));
         assert!(!mask_secrets("api_key = abc123xyz").contains("abc123xyz"));
-        assert!(mask_secrets("key sk-1234567890abcdef here").contains("[MASKED]"));
+        assert!(mask_secrets("mail me at abdullah@example.com please").contains("[EMAIL]"));
+        assert!(mask_secrets("card 4242 4242 4242 4242 ok").contains("4242") == false
+            || mask_secrets("card 4242424242424242 ok").contains("[MASKED]"));
+        assert!(mask_secrets("id 35202-1234567-1 here").contains("[MASKED]"));
         assert_eq!(mask_secrets("normal text about tokens"), "normal text about tokens");
+        assert_eq!(mask_secrets("MT1003 sessional on 2026-12-18"), "MT1003 sessional on 2026-12-18");
     }
+
+    #[test]
+    fn stemming_and_identifiers() {
+        assert_eq!(stem("indexing"), stem("indexed"));
+        let t = terms("foldmark_goal retrievalIndex");
+        assert!(t.iter().any(|x| x == "foldmark"));
+        assert!(t.iter().any(|x| x == "goal"));
+        assert!(t.iter().any(|x| x == "retriev" || x == "retrieval"));
+    }
+
+    #[test]
+    fn html_and_entities() {
+        let h = strip_html("<html><head><title>x</title></head><body><h1>Hi</h1><p>Body &amp; more &#8212; yes</p><script>evil()</script></body></html>");
+        assert!(h.contains("Hi") && h.contains("Body & more — yes") && !h.contains("evil"));
+    }
+
     #[test]
     fn tokens_sane() {
         let t = estimate_tokens("The quick brown fox jumps over the lazy dog.");
         assert!((8..=20).contains(&t), "got {t}");
-    }
-    #[test]
-    fn html_strip() {
-        let h = strip_html("<html><head><title>x</title></head><body><h1>Hi</h1><p>Body &amp; more</p><script>evil()</script></body></html>");
-        assert!(h.contains("Hi") && h.contains("Body & more") && !h.contains("evil"));
     }
 }

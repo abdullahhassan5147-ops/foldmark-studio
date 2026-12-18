@@ -1,6 +1,7 @@
-//! Minimal JSON value, parser and serializer (zero-dependency).
+//! Minimal JSON value, parser and serializer. Enough for Foldmark's own
+//! API, MCP and session storage; no external crates.
+
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -13,11 +14,11 @@ pub enum Value {
 }
 
 impl Value {
+    pub fn s(v: impl Into<String>) -> Value { Value::Str(v.into()) }
+    pub fn n(v: f64) -> Value { Value::Num(v) }
     pub fn obj(pairs: Vec<(&str, Value)>) -> Value {
         Value::Obj(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
-    pub fn s(v: impl Into<String>) -> Value { Value::Str(v.into()) }
-    pub fn n(v: f64) -> Value { Value::Num(v) }
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self { Value::Obj(m) => m.get(key), _ => None }
     }
@@ -45,15 +46,13 @@ impl Value {
             Value::Null => out.push_str("null"),
             Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Value::Num(n) => {
-                if n.fract() == 0.0 && n.abs() < 9e15 {
-                    let _ = write!(out, "{}", *n as i64);
-                } else {
-                    let _ = write!(out, "{:.6}", n);
-                    while out.ends_with('0') { out.pop(); }
-                    if out.ends_with('.') { out.pop(); }
-                }
+                if n.is_finite() && n.fract() == 0.0 && n.abs() < 9.0e15 {
+                    out.push_str(&format!("{}", *n as i64));
+                } else if n.is_finite() {
+                    out.push_str(&format!("{n:.6}").trim_end_matches('0').trim_end_matches('.'));
+                } else { out.push_str("0"); }
             }
-            Value::Str(s) => write_json_string(s, out),
+            Value::Str(s) => write_escaped(s, out),
             Value::Arr(a) => {
                 out.push('[');
                 for (i, v) in a.iter().enumerate() {
@@ -66,7 +65,7 @@ impl Value {
                 out.push('{');
                 for (i, (k, v)) in m.iter().enumerate() {
                     if i > 0 { out.push(','); }
-                    write_json_string(k, out);
+                    write_escaped(k, out);
                     out.push(':');
                     v.write(out);
                 }
@@ -76,7 +75,7 @@ impl Value {
     }
 }
 
-pub fn write_json_string(s: &str, out: &mut String) {
+fn write_escaped(s: &str, out: &mut String) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -85,15 +84,15 @@ pub fn write_json_string(s: &str, out: &mut String) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => { let _ = write!(out, "\\u{:04x}", c as u32); }
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
     }
     out.push('"');
 }
 
-pub fn parse(input: &str) -> Result<Value, String> {
-    let bytes = input.as_bytes();
+pub fn parse(text: &str) -> Result<Value, String> {
+    let bytes = text.as_bytes();
     let mut p = Parser { b: bytes, i: 0 };
     p.ws();
     let v = p.value()?;
@@ -159,17 +158,17 @@ impl<'a> Parser<'a> {
                 Ok(Value::Arr(arr))
             }
             b'"' => Ok(Value::Str(self.string()?)),
-            b't' => { self.lit("true")?; Ok(Value::Bool(true)) }
-            b'f' => { self.lit("false")?; Ok(Value::Bool(false)) }
-            b'n' => { self.lit("null")?; Ok(Value::Null) }
+            b't' => self.lit("true", Value::Bool(true)),
+            b'f' => self.lit("false", Value::Bool(false)),
+            b'n' => self.lit("null", Value::Null),
             _ => self.number(),
         }
     }
-    fn lit(&mut self, s: &str) -> Result<(), String> {
-        if self.b.len() >= self.i + s.len() && &self.b[self.i..self.i + s.len()] == s.as_bytes() {
-            self.i += s.len();
-            Ok(())
-        } else { Err(format!("bad literal, expected {s}")) }
+    fn lit(&mut self, word: &str, v: Value) -> Result<Value, String> {
+        if self.b[self.i..].starts_with(word.as_bytes()) {
+            self.i += word.len();
+            Ok(v)
+        } else { Err(format!("bad literal, expected {word}")) }
     }
     fn number(&mut self) -> Result<Value, String> {
         let start = self.i;
@@ -177,11 +176,12 @@ impl<'a> Parser<'a> {
             && matches!(self.b[self.i], b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E') {
             self.i += 1;
         }
-        let text = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| "bad number")?;
-        text.parse::<f64>().map(Value::Num).map_err(|_| format!("bad number {text}"))
+        if start == self.i { return Err(format!("unexpected byte at {}", self.i)); }
+        std::str::from_utf8(&self.b[start..self.i]).unwrap_or("")
+            .parse::<f64>().map(Value::Num).map_err(|e| e.to_string())
     }
     fn string(&mut self) -> Result<String, String> {
-        // assumes current char is '"'
+        // assumes current byte is opening quote
         self.i += 1;
         let mut out = String::new();
         loop {
@@ -205,30 +205,25 @@ impl<'a> Parser<'a> {
                             let cp = self.hex4()?;
                             if (0xD800..0xDC00).contains(&cp) {
                                 // surrogate pair
-                                if self.i + 1 < self.b.len() && self.b[self.i] == b'\\' && self.b[self.i + 1] == b'u' {
+                                if self.b[self.i..].starts_with(b"\\u") {
                                     self.i += 2;
                                     let lo = self.hex4()?;
                                     let c = 0x10000 + ((cp - 0xD800) << 10) + (lo.wrapping_sub(0xDC00));
-                                    out.push(char::from_u32(c).unwrap_or('\u{fffd}'));
-                                } else {
-                                    out.push('\u{fffd}');
-                                }
+                                    out.push(char::from_u32(c).unwrap_or('\u{FFFD}'));
+                                } else { out.push('\u{FFFD}'); }
                             } else {
-                                out.push(char::from_u32(cp).unwrap_or('\u{fffd}'));
+                                out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
                             }
                         }
                         _ => return Err("bad escape".into()),
                     }
                 }
                 _ => {
-                    // copy full UTF-8 char
+                    // copy full UTF-8 sequence
                     let start = self.i - 1;
                     let mut end = self.i;
                     while end < self.b.len() && (self.b[end] & 0xC0) == 0x80 { end += 1; }
-                    match std::str::from_utf8(&self.b[start..end]) {
-                        Ok(s) => out.push_str(s),
-                        Err(_) => out.push('\u{fffd}'),
-                    }
+                    out.push_str(std::str::from_utf8(&self.b[start..end]).unwrap_or("\u{FFFD}"));
                     self.i = end;
                 }
             }
@@ -236,10 +231,10 @@ impl<'a> Parser<'a> {
         Ok(out)
     }
     fn hex4(&mut self) -> Result<u32, String> {
-        if self.i + 4 > self.b.len() { return Err("bad \\u".into()); }
-        let text = std::str::from_utf8(&self.b[self.i..self.i + 4]).map_err(|_| "bad \\u")?;
+        if self.i + 4 > self.b.len() { return Err("bad \\u escape".into()); }
+        let s = std::str::from_utf8(&self.b[self.i..self.i + 4]).map_err(|e| e.to_string())?;
         self.i += 4;
-        u32::from_str_radix(text, 16).map_err(|_| "bad \\u".into())
+        u32::from_str_radix(s, 16).map_err(|e| e.to_string())
     }
 }
 
@@ -247,14 +242,15 @@ impl<'a> Parser<'a> {
 mod tests {
     use super::*;
     #[test]
-    fn roundtrip() {
-        let v = parse(r#"{"a":[1,2.5,"x\ny","é😀",true,null],"b":{"c":-3e2}}"#).unwrap();
+    fn round_trip() {
+        let v = parse(r#"{"a":[1,2.5,"x\né","😀"],"b":{"c":true,"d":null}}"#).unwrap();
         let s = v.to_string_compact();
         assert_eq!(parse(&s).unwrap(), v);
+        assert_eq!(v.get("a").unwrap().as_arr().unwrap().len(), 4);
     }
     #[test]
-    fn errors() {
-        assert!(parse("{").is_err());
-        assert!(parse("[1,]").is_err());
+    fn rejects_garbage() {
+        assert!(parse("{nope}").is_err());
+        assert!(parse("[1,").is_err());
     }
 }

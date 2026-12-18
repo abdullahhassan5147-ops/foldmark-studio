@@ -1,0 +1,221 @@
+//! Foldmark for Android and the browser: the same Rust core, compiled to
+//! WebAssembly, behind a tiny manual C ABI (no wasm-bindgen, no JS deps).
+//!
+//! JS side protocol:
+//!   const ptr = fm_alloc(len); write bytes into memory; call a function;
+//!   read the JSON result from fm_result_ptr()/fm_result_len().
+//!
+//! Everything runs on-device. Nothing is uploaded anywhere.
+
+use foldmark_core::json::Value;
+use foldmark_core::{citation, GoalOptions, Index};
+use std::sync::Mutex;
+
+static INDEX: Mutex<Option<Index>> = Mutex::new(None);
+static RESULT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+fn with_index<R>(f: impl FnOnce(&mut Index) -> R) -> R {
+    let mut guard = INDEX.lock().unwrap();
+    let index = guard.get_or_insert_with(Index::new);
+    f(index)
+}
+
+fn set_result(text: String) -> i32 {
+    let mut guard = RESULT.lock().unwrap();
+    *guard = text.into_bytes();
+    guard.len() as i32
+}
+
+unsafe fn read_str(ptr: *const u8, len: usize) -> String {
+    if ptr.is_null() || len == 0 {
+        return String::new();
+    }
+    let bytes = std::slice::from_raw_parts(ptr, len);
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+unsafe fn read_bytes(ptr: *const u8, len: usize) -> Vec<u8> {
+    if ptr.is_null() || len == 0 {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(ptr, len).to_vec()
+}
+
+/// Allocate `len` bytes in WASM memory for JS to write into.
+#[no_mangle]
+pub extern "C" fn fm_alloc(len: usize) -> *mut u8 {
+    let mut buf = Vec::<u8>::with_capacity(len.max(1));
+    let ptr = buf.as_mut_ptr();
+    std::mem::forget(buf);
+    ptr
+}
+
+/// Free a buffer from fm_alloc.
+#[no_mangle]
+pub unsafe extern "C" fn fm_dealloc(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+    }
+}
+
+/// Pointer to the last JSON result.
+#[no_mangle]
+pub extern "C" fn fm_result_ptr() -> *const u8 {
+    RESULT.lock().unwrap().as_ptr()
+}
+
+/// Length of the last JSON result.
+#[no_mangle]
+pub extern "C" fn fm_result_len() -> usize {
+    RESULT.lock().unwrap().len()
+}
+
+/// Clear the whole index.
+#[no_mangle]
+pub extern "C" fn fm_reset() {
+    *INDEX.lock().unwrap() = Some(Index::new());
+}
+
+/// Add a document from raw file bytes (PDF/DOCX/XLSX/text/code/...).
+/// Returns chunks indexed; result JSON has the running totals.
+#[no_mangle]
+pub unsafe extern "C" fn fm_add_document(
+    name_ptr: *const u8,
+    name_len: usize,
+    data_ptr: *const u8,
+    data_len: usize,
+) -> i32 {
+    let name = read_str(name_ptr, name_len);
+    let bytes = read_bytes(data_ptr, data_len);
+    let (chunks, documents, total_chunks, tokens) = with_index(|index| {
+        let added = index.add_document_bytes(&name, &bytes);
+        (added, index.documents.len(), index.chunks.len(), index.total_tokens())
+    });
+    set_result(
+        Value::obj(vec![
+            ("added_chunks", Value::n(chunks as f64)),
+            ("documents", Value::n(documents as f64)),
+            ("chunks", Value::n(total_chunks as f64)),
+            ("tokens", Value::n(tokens as f64)),
+        ])
+        .to_string_compact(),
+    )
+}
+
+/// Index status as JSON.
+#[no_mangle]
+pub extern "C" fn fm_status() -> i32 {
+    let json = with_index(|index| {
+        let docs: Vec<Value> = index
+            .documents
+            .iter()
+            .map(|d| {
+                Value::obj(vec![
+                    ("title", Value::s(d.title.clone())),
+                    ("path", Value::s(d.path.clone())),
+                    ("kind", Value::s(d.kind.clone())),
+                    ("chunks", Value::n(d.chunk_ids.len() as f64)),
+                    ("tokens", Value::n(d.tokens as f64)),
+                ])
+            })
+            .collect();
+        Value::obj(vec![
+            ("version", Value::s(foldmark_core::VERSION)),
+            ("documents", Value::n(index.documents.len() as f64)),
+            ("chunks", Value::n(index.chunks.len() as f64)),
+            ("tokens", Value::n(index.total_tokens() as f64)),
+            ("document_list", Value::Arr(docs)),
+        ])
+        .to_string_compact()
+    });
+    set_result(json)
+}
+
+/// Hybrid search. Result JSON: {hits:[{score,citation,heading,line,snippet,why[]}]}
+#[no_mangle]
+pub unsafe extern "C" fn fm_search(ptr: *const u8, len: usize, limit: usize) -> i32 {
+    let query = read_str(ptr, len);
+    let json = with_index(|index| {
+        let hits: Vec<Value> = index
+            .search_hits(&query)
+            .iter()
+            .take(limit.max(1))
+            .map(|hit| {
+                let chunk = &index.chunks[hit.chunk_index];
+                let (cite, title) = match index.doc_of(chunk) {
+                    Some(doc) => (citation(doc, chunk), doc.title.clone()),
+                    None => (String::new(), String::new()),
+                };
+                let snippet: String = chunk.text.chars().take(280).collect();
+                Value::obj(vec![
+                    ("score", Value::n((hit.score * 100.0).round() / 100.0)),
+                    ("citation", Value::s(cite)),
+                    ("title", Value::s(title)),
+                    ("heading", Value::s(chunk.heading.clone())),
+                    ("line", Value::n(chunk.start_line as f64)),
+                    ("snippet", Value::s(snippet)),
+                    (
+                        "why",
+                        Value::Arr(hit.why.iter().map(|w| Value::s(w.clone())).collect()),
+                    ),
+                ])
+            })
+            .collect();
+        Value::obj(vec![("hits", Value::Arr(hits))]).to_string_compact()
+    });
+    set_result(json)
+}
+
+/// Goal package. Result JSON mirrors the desktop /api/goal response:
+/// {package, used, budget, evidence[], omitted[], manifest{sha256}}
+#[no_mangle]
+pub unsafe extern "C" fn fm_goal(ptr: *const u8, len: usize, budget: usize) -> i32 {
+    let goal = read_str(ptr, len);
+    let json = with_index(|index| {
+        let opts = GoalOptions {
+            budget: budget.max(200),
+            ..GoalOptions::default()
+        };
+        let result = index.goal_with(&goal, &opts);
+        let evidence: Vec<Value> = result
+            .evidence
+            .iter()
+            .map(|e| {
+                Value::obj(vec![
+                    ("citation", Value::s(e.citation.clone())),
+                    ("score", Value::n((e.score * 100.0).round() / 100.0)),
+                    ("tokens", Value::n(e.tokens as f64)),
+                    (
+                        "why",
+                        Value::Arr(e.why.iter().map(|w| Value::s(w.clone())).collect()),
+                    ),
+                    ("text", Value::s(e.text.clone())),
+                ])
+            })
+            .collect();
+        let omitted: Vec<Value> = result
+            .omitted
+            .iter()
+            .map(|o| {
+                Value::obj(vec![
+                    ("citation", Value::s(o.citation.clone())),
+                    ("reason", Value::s(o.reason.clone())),
+                    ("score", Value::n((o.score * 100.0).round() / 100.0)),
+                ])
+            })
+            .collect();
+        Value::obj(vec![
+            ("package", Value::s(result.package_markdown.clone())),
+            ("used", Value::n(result.used_tokens as f64)),
+            ("budget", Value::n(result.budget_tokens as f64)),
+            ("evidence", Value::Arr(evidence)),
+            ("omitted", Value::Arr(omitted)),
+            (
+                "manifest",
+                Value::obj(vec![("sha256", Value::s(result.manifest_sha256.clone()))]),
+            ),
+        ])
+        .to_string_compact()
+    });
+    set_result(json)
+}

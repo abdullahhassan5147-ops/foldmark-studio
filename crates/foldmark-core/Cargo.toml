@@ -1,6 +1,6 @@
 [package]
 name = "foldmark-core"
-version = "6.0.0"
+version = "7.0.0"
 edition = "2021"
-description = "Foldmark 6.0 core: extraction, indexing, BM25 search, token-budgeted goal evidence"
 license = "MIT"
+description = "Foldmark 7.0 core: living local index, hybrid retrieval, sessions, audit"

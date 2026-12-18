@@ -1,1631 +1,983 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="light">
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 6.0</title>
-<meta name="description" content="Foldmark Studio — offline-first, token-budgeted evidence packages for AI chats.">
+<title>Foldmark Studio 7.0</title>
+<meta name="description" content="Your files, ready for any AI, in seconds, without leaving your computer.">
 <style>
-/* ============================================================
-   Foldmark Studio 6.0 — Docs Calm × Dark Studio
-   Light: quiet white paper, one blue (#1a73e8) reserved for
-   interactive elements. Dark: amber signal + cyan system
-   colour on deep blue-black. No external assets.
-   ============================================================ */
-*{box-sizing:border-box;margin:0;padding:0}
+/* Foldmark 7.0 — a paper notebook that happens to be software.
+   Paper #f7f2e7, ink #201c16, clothbound green #1f5c40, pencil rust #a64b1f.
+   Rules and whitespace do the separating; boxes are kept for the sheet itself. */
 :root{
-  --blue:#1a73e8; --blue-dark:#1765cc; --blue-soft:#e8f0fe; --blue-line:#aecbfa;
-  --ink:#202124; --mut:#5f6368; --faint:#80868b; --line:#dadce0; --line-soft:#eef0f2;
-  --canvas:#f8f9fa; --paper:#ffffff; --surface:#ffffff; --hover:#f1f3f4;
-  --toolbar:#edf2fa; --toolbar-chip-on:#c2e7ff; --toolbar-chip-on-ink:#001d35;
-  --green:#188038; --green-dot:#34a853; --red:#d93025; --amber:#b06000;
-  --warn-bg:#fef7e0; --warn-line:#feefc3; --warn-ink:#7a5c00;
-  --err-bg:#fce8e6; --err-line:#f5c6c2; --err-ink:#a50e0e;
-  --cite:var(--blue); --goal-label:var(--blue);
-  --meter-track:#e8eaed; --score-track:#e8eaed;
-  --shadow-paper:0 1px 3px rgba(60,64,67,.18),0 8px 28px rgba(60,64,67,.10);
-  --shadow-pop:0 4px 8px rgba(60,64,67,.16),0 12px 36px rgba(60,64,67,.22);
-  --shadow-card:0 1px 2px rgba(60,64,67,.12),0 4px 14px rgba(60,64,67,.08);
-  --radius:12px; --radius-lg:16px;
-  --font:"Google Sans","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
-  --mono:ui-monospace,"Cascadia Code","SF Mono",Consolas,"Liberation Mono",monospace;
-  --ease:cubic-bezier(.2,0,0,1);
+  --paper:#f7f2e7; --sheet:#fffdf7; --sheet-2:#fbf7ec;
+  --ink:#201c16; --ink-2:#4d463c; --muted:#6f6455;
+  --rule:#ded3bd; --rule-soft:#e9e0cd;
+  --green:#1f5c40; --green-deep:#17452f; --green-wash:#e6efe7;
+  --rust:#a64b1f; --rust-wash:#f7e9dd;
+  --focus:#1f5c40;
+  --serif:Georgia,"Iowan Old Style","Palatino Linotype","Book Antiqua",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
+  --shadow:0 1px 2px rgba(60,48,28,.06),0 12px 32px -18px rgba(60,48,28,.28);
 }
 html[data-theme="dark"]{
-  --blue:#8ab4f8; --blue-dark:#aecbfa; --blue-soft:rgba(138,180,248,.14); --blue-line:#3d5a8a;
-  --ink:#e6eaf2; --mut:#9aa4b5; --faint:#7c8698; --line:#232b3d; --line-soft:#1b2233;
-  --canvas:#0b0e14; --paper:#12172a; --surface:#11151f; --hover:#1a2133;
-  --toolbar:#11151f; --toolbar-chip-on:rgba(76,201,216,.16); --toolbar-chip-on-ink:#4cc9d8;
-  --green:#81c995; --green-dot:#34a853; --red:#f28b82; --amber:#f5b544;
-  --warn-bg:rgba(245,181,68,.09); --warn-line:rgba(245,181,68,.4); --warn-ink:#f8cf8a;
-  --err-bg:rgba(242,139,130,.12); --err-line:rgba(242,139,130,.4); --err-ink:#f2b8b5;
-  --cite:#4cc9d8; --goal-label:#f5b544;
-  --meter-track:#1c2436; --score-track:#1c2436;
-  --shadow-paper:0 18px 44px rgba(0,0,0,.5);
-  --shadow-pop:0 12px 40px rgba(0,0,0,.65);
-  --shadow-card:0 6px 20px rgba(0,0,0,.35);
+  --paper:#1b1712; --sheet:#241e17; --sheet-2:#2a231b;
+  --ink:#ede4d3; --ink-2:#cfc3ac; --muted:#a2947d;
+  --rule:#453a2c; --rule-soft:#372e23;
+  --green:#8fc3a5; --green-deep:#a9d4ba; --green-wash:#26362b;
+  --rust:#e0a071; --rust-wash:#3d2c1e;
+  --focus:#8fc3a5;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 14px 34px -18px rgba(0,0,0,.7);
 }
-html,body{height:100%}
-body{
-  font-family:var(--font); color:var(--ink); background:var(--canvas);
-  font-size:14px; line-height:1.45; display:flex; flex-direction:column; overflow:hidden;
-  -webkit-font-smoothing:antialiased; transition:background .25s var(--ease),color .25s var(--ease);
-}
-html[data-theme="dark"] body{background:radial-gradient(1100px 520px at 72% -10%,#16203a 0%,var(--canvas) 56%)}
-button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
-input,select,textarea{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:6px}
-::selection{background:var(--blue-soft)}
-.hidden{display:none!important}
-kbd{
-  font:11px var(--mono); background:var(--surface); border:1px solid var(--line);
-  border-bottom-width:2px; border-radius:5px; padding:1px 6px; color:var(--mut); white-space:nowrap;
-}
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:rgba(128,134,139,.45);border-radius:99px;border:2px solid transparent;background-clip:content-box}
-::-webkit-scrollbar-track{background:transparent}
-svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-svg.ic.sm{width:15px;height:15px}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--sans);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:clip}
+pre,table{max-width:100%}
+::selection{background:var(--green-wash)}
+a{color:var(--green);text-underline-offset:3px}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:3px}
+.mono{font-family:var(--mono);font-size:.86em}
+.small{font-size:13px;color:var(--muted)}
+.label{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 
-/* ---------- top bar ---------- */
-.topbar{
-  flex:none; display:flex; align-items:center; gap:14px; padding:9px 18px;
-  background:var(--surface); border-bottom:1px solid var(--line); z-index:40;
-}
-.logo{display:flex;align-items:center;gap:11px;min-width:max-content}
-.logo .mark{
-  width:38px;height:38px;border-radius:50%;background:var(--blue-soft);color:var(--blue);
-  display:grid;place-items:center;font-weight:700;font-size:18px;transition:all .25s var(--ease);
-}
-html[data-theme="dark"] .logo .mark{
-  border-radius:10px;background:linear-gradient(135deg,#f5b544,#e8710a);color:#1a1205;
-  box-shadow:0 0 22px rgba(245,181,68,.35);
-}
-.logo b{font-size:16.5px;font-weight:500;display:block;line-height:1.15;letter-spacing:.1px}
-.logo small{color:var(--mut);font-size:11.5px;display:block}
-.menus{display:flex;gap:2px;margin-left:8px;position:relative}
-.menu-btn{padding:6px 11px;border-radius:7px;color:var(--mut);font-size:13.5px;transition:all .15s}
-.menu-btn:hover,.menu-btn[aria-expanded="true"]{background:var(--hover);color:var(--ink)}
-.menu-pop{
-  position:absolute;top:calc(100% + 8px);left:0;min-width:248px;padding:7px;
-  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
-  box-shadow:var(--shadow-pop);z-index:60;animation:pop .16s var(--ease);
-}
-@keyframes pop{from{opacity:0;transform:translateY(-4px) scale(.99)}to{opacity:1;transform:none}}
-.menu-item{
-  display:flex;align-items:center;gap:10px;width:100%;text-align:left;
-  padding:8px 11px;border-radius:8px;font-size:13.5px;color:var(--ink);transition:background .12s;
-}
-.menu-item:hover:not(:disabled){background:var(--hover)}
-.menu-item:disabled{opacity:.45;cursor:default}
-.menu-item .hint{margin-left:auto}
-.menu-item .check{width:16px;color:var(--blue);font-weight:700;text-align:center}
-.menu-sep{height:1px;background:var(--line-soft);margin:6px 4px}
-.cmd-pill{
-  flex:1;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:10px;
-  background:var(--canvas);border:1px solid var(--line);border-radius:999px;
-  padding:9px 16px;color:var(--mut);font-size:13.5px;text-align:left;transition:all .18s var(--ease);
-}
-html[data-theme="dark"] .cmd-pill{background:#161c29;border-radius:12px}
-.cmd-pill:hover{border-color:var(--blue-line);color:var(--ink);box-shadow:var(--shadow-card)}
-.cmd-pill .sp{flex:1}
-.agent-pill{
-  display:flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;
-  border:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:.4px;
-  color:var(--mut);white-space:nowrap;transition:all .2s;
-}
-.agent-pill.live{color:var(--cite);border-color:var(--blue-line)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
-.dot.on{background:var(--green-dot);box-shadow:0 0 0 3px rgba(52,168,83,.22);animation:pulse 2.4s infinite}
-.dot.off{background:var(--red);box-shadow:0 0 0 3px rgba(217,48,37,.18)}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 3px rgba(52,168,83,.22)}50%{box-shadow:0 0 0 6px rgba(52,168,83,.05)}}
-.icon-btn{
-  width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--mut);
-  transition:all .15s;flex:none;
-}
-.icon-btn:hover{background:var(--hover);color:var(--ink)}
-.btn{
-  display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  padding:9px 20px;border-radius:999px;font-weight:600;font-size:13.5px;
-  transition:all .18s var(--ease);white-space:nowrap;
-}
-.btn.primary{background:var(--blue);color:#fff;box-shadow:0 1px 3px rgba(26,115,232,.4)}
-.btn.primary:hover:not(:disabled){background:var(--blue-dark);box-shadow:0 4px 14px rgba(26,115,232,.45);transform:translateY(-1px)}
-html[data-theme="dark"] .btn.primary{
-  background:linear-gradient(135deg,#f5b544,#e8710a);color:#1a1205;
-  box-shadow:0 8px 24px rgba(232,113,10,.35);
-}
-html[data-theme="dark"] .btn.primary:hover:not(:disabled){box-shadow:0 12px 30px rgba(232,113,10,.5)}
-.btn.ghost{border:1px solid var(--line);color:var(--blue);background:var(--surface)}
-.btn.ghost:hover:not(:disabled){background:var(--blue-soft);border-color:var(--blue-line)}
-.btn:disabled{opacity:.5;cursor:default;transform:none!important}
-.btn .spin{
-  width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;
-  animation:rot .7s linear infinite;flex:none;
-}
-@keyframes rot{to{transform:rotate(360deg)}}
+/* ---------- masthead ---------- */
+header{border-bottom:3px double var(--rule)}
+.masthead{max-width:1240px;margin:0 auto;padding:18px 28px 14px;display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+.wordmark{font:600 26px/1 var(--serif);letter-spacing:-.01em;margin:0}
+.wordmark .fold{color:var(--green)}
+.version{font:12px var(--mono);color:var(--muted);border:1px solid var(--rule);border-radius:99px;padding:2px 9px}
+.tagline{font:italic 15px var(--serif);color:var(--ink-2)}
+.masthead .spacer{flex:1}
+.daemon{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
+.dot.off{background:var(--rust)}
+.theme-btn{background:none;border:1px solid var(--rule);border-radius:99px;padding:5px 13px;font-size:13px;cursor:pointer;color:var(--ink-2);min-height:36px}
+.theme-btn:hover{border-color:var(--muted);color:var(--ink)}
 
-/* ---------- toolbar ---------- */
-.toolbar{
-  flex:none;display:flex;align-items:center;gap:4px;flex-wrap:wrap;
-  padding:6px 18px;background:var(--toolbar);border-bottom:1px solid var(--line);
-  color:var(--mut);font-size:13px;z-index:30;
-}
-.tchip{
-  display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:8px;
-  font-weight:500;color:var(--mut);transition:all .15s;
-}
-.tchip:hover:not(:disabled){background:var(--surface);color:var(--ink)}
-.tchip.on{background:var(--toolbar-chip-on);color:var(--toolbar-chip-on-ink);font-weight:600}
-.tchip:disabled{opacity:.45;cursor:default}
-.toolbar .sep{width:1px;height:20px;background:var(--line);margin:0 8px;flex:none}
-.toolbar .lbl{font-size:12px;color:var(--faint);margin-right:2px}
-.toolbar .sp{flex:1}
-.toolbar .budget-read{font-variant-numeric:tabular-nums;color:var(--mut)}
-.toolbar .budget-read b{color:var(--ink);font-weight:600}
+.demo-banner{display:none;border-bottom:1px solid var(--rule);background:var(--rust-wash)}
+.demo-banner.on{display:block}
+.demo-banner .inner{max-width:1240px;margin:0 auto;padding:10px 28px;font-size:13.5px;color:var(--ink-2)}
+.demo-banner strong{color:var(--rust);letter-spacing:.06em;text-transform:uppercase;font-size:11.5px;margin-right:8px}
+.demo-banner code{font-family:var(--mono);font-size:12.5px}
 
-/* ---------- offline banner ---------- */
-.offline{
-  flex:none;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
-  padding:12px 20px;background:var(--warn-bg);border-bottom:1px solid var(--warn-line);
-  color:var(--warn-ink);font-size:13.5px;line-height:1.55;
-}
-.offline b{font-weight:700}
-.offline code{
-  font:12.5px var(--mono);background:rgba(0,0,0,.07);border:1px solid var(--warn-line);
-  padding:2px 8px;border-radius:6px;white-space:nowrap;
-}
-html[data-theme="dark"] .offline code{background:rgba(255,255,255,.08)}
-.offline .btn{margin-left:auto;padding:7px 16px}
+/* ---------- layout ---------- */
+.layout{max-width:1240px;margin:0 auto;padding:30px 28px 70px;display:grid;
+  grid-template-columns:308px minmax(0,1fr);gap:52px;align-items:start}
+aside{min-width:0}
+main{min-width:0}
 
-/* ---------- work area ---------- */
-.work{flex:1;min-height:0;display:grid;grid-template-columns:308px minmax(0,1fr)}
-.library{
-  overflow-y:auto;scrollbar-width:thin;padding:18px 14px 24px;
-  background:var(--surface);border-right:1px solid var(--line);
-}
-.library h3,.paper h3{
-  font-size:11px;letter-spacing:1.3px;text-transform:uppercase;color:var(--mut);
-  font-weight:700;margin:18px 6px 10px;display:flex;align-items:center;gap:8px;
-}
-.library h3:first-child{margin-top:2px}
-.library h3 .count{
-  margin-left:auto;background:var(--hover);color:var(--mut);border-radius:99px;
-  padding:1px 8px;font-size:11px;letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums;
-}
-.field{
-  display:flex;align-items:center;gap:9px;background:var(--canvas);
-  border:1px solid var(--line);border-radius:999px;padding:9px 15px;color:var(--mut);
-  transition:all .18s var(--ease);
-}
-.field:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft);color:var(--blue)}
-.field input{flex:1;min-width:0;border:0;background:transparent;outline:none;color:var(--ink);font-size:13.5px}
-.field input::placeholder{color:var(--faint)}
-.field .clear{color:var(--faint);display:grid;place-items:center;border-radius:50%;padding:2px}
-.field .clear:hover{color:var(--ink);background:var(--hover)}
-.index-row{display:flex;gap:8px}
-.index-row .field{flex:1;border-radius:10px;padding:8px 12px}
-.index-row .field input{font-family:var(--mono);font-size:12.5px}
-.index-row .btn{padding:8px 16px;border-radius:10px}
-.lib-note{font-size:12px;color:var(--faint);line-height:1.55;margin:9px 6px 0}
-.roots{display:flex;flex-direction:column;gap:3px;margin:0 2px}
-.root{
-  display:flex;align-items:center;gap:8px;font:12px var(--mono);color:var(--mut);
-  padding:5px 9px;border-radius:8px;background:var(--canvas);border:1px solid var(--line-soft);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.root .ic{width:14px;height:14px;color:var(--faint)}
-.doc{
-  display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;
-  padding:9px;border-radius:10px;transition:background .15s;
-}
-.doc:hover{background:var(--hover)}
-.doc .ic-badge{
-  flex:none;width:32px;height:32px;border-radius:8px;color:#fff;font-size:9.5px;
-  font-weight:700;display:grid;place-items:center;letter-spacing:.3px;
-}
-.doc .meta{min-width:0;flex:1}
-.doc b{display:block;font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.doc small{display:block;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-.doc .tk{margin-left:auto;flex:none;color:var(--mut);font-size:11.5px;font-variant-numeric:tabular-nums;text-align:right}
-.doc .tk small{font-size:10.5px;color:var(--faint)}
-.hit{
-  border:1px solid var(--line-soft);border-radius:var(--radius);padding:12px 13px;
-  margin:0 2px 9px;background:var(--surface);transition:all .18s var(--ease);
-}
-.hit:hover{border-color:var(--blue-line);box-shadow:var(--shadow-card)}
-.hit b{font-size:13px;font-weight:600;display:block}
-.hit .cite{color:var(--cite);font-size:11.5px;margin:2px 0 6px;word-break:break-all}
-.hit p{color:var(--mut);font-size:12.5px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.hit .hit-foot{display:flex;align-items:center;gap:10px;margin-top:9px}
-.empty-lib{
-  border:1.5px dashed var(--line);border-radius:var(--radius-lg);padding:22px 18px;
-  margin:4px 2px;text-align:left;color:var(--mut);font-size:13px;line-height:1.65;
-}
-.empty-lib b{color:var(--ink);display:block;font-size:14px;margin-bottom:5px}
-.empty-lib code{font:12px var(--mono);background:var(--canvas);border:1px solid var(--line-soft);padding:1px 6px;border-radius:5px}
-.lib-loading{color:var(--faint);font-size:12.5px;padding:8px 8px;display:flex;gap:9px;align-items:center}
-.lib-loading .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--blue);animation:rot .7s linear infinite}
+/* ---------- sidebar: the ledger ---------- */
+.ledger{border-top:3px double var(--ink);padding-top:12px;margin-bottom:34px}
+.ledger h2,.rail h2{font:600 17px var(--serif);margin:0 0 2px}
+.ledger .sub{font-size:12.5px;color:var(--muted);margin:0 0 14px}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--rule-soft)}
+.stat{padding:10px 8px 8px 0;border-bottom:1px solid var(--rule-soft)}
+.stat b{display:block;font:600 21px/1.15 var(--serif);font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px dotted var(--rule);font-size:13.5px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;word-break:break-all}
+dl{margin:0}
+.roots{list-style:none;margin:10px 0 0;padding:0}
+.roots li{font:12.5px var(--mono);color:var(--ink-2);padding:4px 0 4px 16px;position:relative;word-break:break-all}
+.roots li::before{content:"—";position:absolute;left:0;color:var(--muted)}
 
-/* ---------- paper sheet ---------- */
-.main{overflow-y:auto;scrollbar-width:thin;padding:30px 34px 56px;min-width:0}
-.paper{
-  max-width:820px;margin:0 auto;background:var(--paper);border:1px solid var(--line);
-  border-radius:6px;box-shadow:var(--shadow-paper);padding:46px 56px 52px;
-  transition:background .25s var(--ease);
-}
-html[data-theme="dark"] .paper{border-radius:20px;border-color:#2b3a5c}
-.goal-label{
-  font-size:11.5px;letter-spacing:1.4px;text-transform:uppercase;
-  color:var(--goal-label);font-weight:700;display:flex;align-items:center;gap:10px;
-}
-.goal-label .sp{flex:1}
-.goal-label .kbd-hint{letter-spacing:0;text-transform:none;color:var(--faint);font-weight:400;font-size:12px}
-#goal{
-  width:100%;border:0;resize:none;background:transparent;outline:none;color:var(--ink);
-  font-size:26px;line-height:1.32;font-weight:500;letter-spacing:-.3px;
-  margin-top:10px;padding-bottom:14px;border-bottom:2px solid var(--blue);
-  transition:border-color .2s;
-}
-#goal::placeholder{color:var(--faint)}
-#goal:focus{border-bottom-color:var(--goal-label)}
-.composer{
-  display:grid;grid-template-columns:minmax(190px,1fr) minmax(220px,1.4fr) auto;
-  gap:20px;align-items:end;margin-top:22px;
-}
-.composer label{display:block;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--mut);font-weight:700;margin-bottom:8px}
-select.model{
-  width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
-  background:var(--surface);color:var(--ink);cursor:pointer;font-size:13.5px;transition:border-color .15s;
-}
-select.model:hover{border-color:var(--blue-line)}
+.rail{margin-bottom:34px}
+.rail .head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.field{margin-top:12px}
+.field label{display:block;margin-bottom:5px}
+input[type="text"],input[type="number"],input[type="search"],textarea,select{
+  width:100%;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;
+  padding:9px 11px;font-size:14px;min-height:44px}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+input:hover,textarea:hover{border-color:var(--muted)}
+.row{display:flex;gap:8px}.row>*{min-width:0}
+.btn{appearance:none;border:1px solid var(--green);background:var(--green);color:#fffdf7;
+  border-radius:6px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;
+  min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+html[data-theme="dark"] .btn{color:#16211a}
+html[data-theme="dark"] .btn.quiet{color:var(--green)}
+.btn{transition:background .15s ease,transform .05s ease}
+.btn:hover{background:var(--green-deep);border-color:var(--green-deep)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.quiet{background:none;color:var(--green);border-color:var(--rule)}
+.btn.quiet:hover{border-color:var(--green);background:var(--green-wash)}
+.btn.small-btn{padding:6px 12px;font-size:13px}
+.note{font-size:12.5px;color:var(--muted);margin:8px 0 0}
+.note.err{color:var(--rust)}
+.note.ok{color:var(--green)}
+
+/* document list */
+.docs{list-style:none;margin:6px 0 0;padding:0;max-height:430px;overflow:auto;scrollbar-width:thin}
+.doc{padding:10px 2px 10px 10px;margin-left:-10px;border-bottom:1px solid var(--rule-soft);border-left:2px solid transparent;transition:border-color .15s ease}
+.doc:hover{border-left-color:var(--green)}
+.doc:hover .t{color:var(--green)}
+.doc .t{font-weight:600;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.doc .p{font:11.5px var(--mono);color:var(--muted);overflow-wrap:anywhere;margin-top:1px}
+.doc .meta{display:flex;align-items:center;gap:12px;margin-top:5px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.doc .meta .kind{letter-spacing:.08em;text-transform:uppercase;font-size:10.5px;border:1px solid var(--rule);border-radius:3px;padding:0 5px}
+.toggles{display:flex;gap:4px;width:100%;margin-top:2px}
+.tog{background:none;border:1px solid transparent;border-radius:99px;padding:2px 9px;font-size:12px;cursor:pointer;color:var(--muted);min-height:32px}
+.tog:hover{border-color:var(--rule);color:var(--ink)}
+.tog[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
+.tog.exclude[aria-pressed="true"]{background:var(--rust-wash);color:var(--rust);border-color:var(--rust)}
+.doc.is-excluded .t,.doc.is-excluded .p{opacity:.45;text-decoration:line-through;text-decoration-thickness:1px}
+
+/* search hits */
+.hits{list-style:none;margin:10px 0 0;padding:0}
+.hit{padding:9px 0;border-bottom:1px solid var(--rule-soft)}
+.hit .cite{font:11.5px var(--mono);color:var(--green);overflow-wrap:anywhere}
+.hit .snip{font-size:13px;color:var(--ink-2);margin:2px 0}
+.hit .why{font-size:11.5px;color:var(--muted);font-style:italic}
+
+/* ---------- main sheet ---------- */
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;box-shadow:var(--shadow);
+  padding:38px 44px 42px;position:relative}
+.sheet::before{content:"";position:absolute;inset:0 auto 0 30px;width:1px;background:var(--rust-wash);pointer-events:none}
+section.block{position:relative;padding-left:34px;margin-bottom:40px}
+section.block:last-child{margin-bottom:0}
+.sec-no{position:absolute;left:-6px;top:3px;font:italic 600 15px var(--serif);color:var(--rust)}
+h1.page{font:600 32px/1.18 var(--serif);letter-spacing:-.015em;margin:0 0 8px;max-width:22ch}
+.lede{color:var(--ink-2);margin:0 0 6px;max-width:62ch}
+h2.sec{font:600 21px var(--serif);margin:0 0 4px}
+.sec-sub{color:var(--muted);font-size:13.5px;margin:0 0 16px;max-width:64ch}
+hr.rule{border:0;border-top:1px solid var(--rule-soft);margin:0 0 40px 34px}
+
+textarea#goal{font:17px/1.6 var(--serif);min-height:104px;resize:vertical;background:var(--sheet-2);
+  border-color:var(--rule-soft);padding:14px 16px}
+textarea#goal:hover{border-color:var(--rule)}
+textarea#goal:focus{border-color:var(--green);box-shadow:0 0 0 3px var(--green-wash)}
+.controls{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:18px}
 .budget-row{display:flex;align-items:center;gap:12px}
-.budget-row input[type=range]{flex:1;accent-color:var(--blue);cursor:pointer;min-width:0}
-html[data-theme="dark"] .budget-row input[type=range]{accent-color:#f5b544}
-.budget-num{
-  width:92px;border:1px solid var(--line);border-radius:10px;padding:9px 10px;
-  background:var(--surface);color:var(--ink);font-variant-numeric:tabular-nums;text-align:right;font-size:13.5px;
-}
-.budget-num:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
-.meter-wrap{margin-top:16px}
-.meter{height:10px;border-radius:99px;background:var(--meter-track);overflow:hidden}
-.meter i{
-  display:block;height:100%;width:0;border-radius:99px;background:var(--blue);
-  transition:width .5s var(--ease),background .3s;
-}
-html[data-theme="dark"] .meter i{background:linear-gradient(90deg,#4cc9d8,#f5b544)}
-.meter.over i{background:var(--red)}
-.meter-meta{display:flex;gap:14px;flex-wrap:wrap;margin-top:7px;font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums}
-.meter-meta b{color:var(--ink);font-weight:600}
-.meter-meta .over-txt{color:var(--red);font-weight:600}
-.meter-meta .sp{flex:1}
-#buildBtn{padding:12px 26px;font-size:14px}
-.warnings{margin-top:18px;display:flex;flex-direction:column;gap:8px}
-.warning{
-  display:flex;gap:10px;align-items:flex-start;background:var(--warn-bg);
-  border:1px solid var(--warn-line);color:var(--warn-ink);border-radius:10px;
-  padding:11px 15px;font-size:13px;line-height:1.55;
-}
-.error-box{
-  display:flex;gap:10px;align-items:flex-start;background:var(--err-bg);
-  border:1px solid var(--err-line);color:var(--err-ink);border-radius:10px;
-  padding:12px 15px;font-size:13.5px;line-height:1.55;margin-top:18px;
-}
-.error-box .btn{margin-left:auto;padding:6px 15px;flex:none}
+input[type="range"]{flex:1;accent-color:var(--green);min-width:0}
+.budget-num{width:96px;flex:none}
+.budget-num input{text-align:right;font-variant-numeric:tabular-nums}
+.actions{display:flex;align-items:center;gap:14px;margin-top:24px;flex-wrap:wrap}
+.actions .hint{font-size:12.5px;color:var(--muted)}
+kbd{font:11px var(--mono);border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--sheet-2)}
 
-/* ---------- tabs ---------- */
-.tabs{display:flex;gap:28px;border-bottom:1px solid var(--line);margin:28px 0 4px}
-.tab{padding:10px 2px;color:var(--mut);font-weight:500;position:relative;transition:color .15s;font-size:14px}
-.tab:hover{color:var(--ink)}
-.tab[aria-selected="true"]{color:var(--blue)}
-html[data-theme="dark"] .tab[aria-selected="true"]{color:#f5b544}
-.tab[aria-selected="true"]::after{
-  content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;
-  border-radius:3px 3px 0 0;background:var(--blue);
-}
-html[data-theme="dark"] .tab[aria-selected="true"]::after{background:#f5b544;box-shadow:0 0 12px rgba(245,181,68,.8)}
-.tab .n{font-variant-numeric:tabular-nums;color:var(--faint);font-weight:400}
-.tab .tab-kbd{margin-left:7px}
+/* result */
+.result{display:none}
+.result.on{display:block}
+.meter-wrap{margin:4px 0 18px}
+.meter-top{display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap}
+.meter-top .used{font:600 20px var(--serif);font-variant-numeric:tabular-nums}
+.meter{height:6px;background:var(--rule-soft);border-radius:99px;overflow:hidden;margin-top:7px}
+.meter{position:relative}
+.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--sheet) calc(10% - 1px) 10%)}
+.meter i{display:block;height:100%;background:var(--green);border-radius:99px;transition:width .5s ease}
+.meter.over i{background:var(--rust)}
+.manifest{display:flex;gap:22px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+.manifest b{color:var(--ink-2);font-weight:600}
+.delta{color:var(--green);font-weight:650}
+.package{white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.65 var(--mono);
+  background:var(--sheet-2);border:1px solid var(--rule-soft);border-radius:4px;
+  padding:18px 20px;max-height:480px;overflow:auto;scrollbar-width:thin}
+.evidence{list-style:none;counter-reset:ev;margin:0;padding:0}
+.evidence li{counter-increment:ev;padding:13px 0 13px 38px;position:relative;border-bottom:1px solid var(--rule-soft)}
+.evidence li::before{content:counter(ev);position:absolute;left:2px;top:14px;
+  font:italic 600 14px var(--serif);color:var(--muted)}
+.evidence .cite{font:12px var(--mono);color:var(--green);overflow-wrap:anywhere}
+.evidence .facts{font-size:12px;color:var(--muted);margin-left:8px;white-space:nowrap}
+.scorebar{display:inline-block;width:44px;height:4px;background:var(--rule-soft);border-radius:99px;vertical-align:middle;overflow:hidden}
+.scorebar i{display:block;height:100%;background:var(--green)}
+.evidence .why{font-size:13px;color:var(--ink-2);margin:3px 0 0}
+.evidence .why::before{content:"Why it is in: ";font-style:italic;color:var(--muted)}
+.evidence details{margin-top:5px}
+.evidence summary{cursor:pointer;font-size:12.5px;color:var(--muted)}
+.evidence summary:hover{color:var(--ink)}
+.evidence .text{white-space:pre-wrap;font-size:13px;color:var(--ink-2);border-left:2px solid var(--rule);
+  padding:4px 0 4px 14px;margin:8px 0 2px;overflow-wrap:anywhere}
+.omitted{list-style:none;margin:0;padding:0}
+.omitted li{padding:8px 0;border-bottom:1px dotted var(--rule);font-size:13.5px}
+.omitted .cite{font:12px var(--mono);color:var(--rust);overflow-wrap:anywhere}
+.omitted .reason{color:var(--ink-2)}
+.empty{font:italic 15px var(--serif);color:var(--muted);padding:8px 0}
 
-/* ---------- evidence ---------- */
-.ev{padding:20px 4px;border-bottom:1px solid var(--line-soft);animation:rise .35s var(--ease)}
-@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.ev-head{display:flex;align-items:flex-start;gap:12px}
-.ev-head h4{font-size:16px;font-weight:600;line-height:1.35;flex:1;min-width:0}
-.pin-badge{
-  flex:none;display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;
-  letter-spacing:.5px;text-transform:uppercase;color:var(--blue);background:var(--blue-soft);
-  border:1px solid var(--blue-line);padding:3px 10px;border-radius:99px;
-}
-html[data-theme="dark"] .pin-badge{color:#f5b544;background:rgba(245,181,68,.12);border-color:rgba(245,181,68,.45)}
-.ev .cite{color:var(--cite);font-size:12.5px;margin:4px 0 8px;word-break:break-all;line-height:1.5}
-html[data-theme="dark"] .ev .cite{font-family:var(--mono);font-size:11.5px}
-.ev .text{color:var(--mut);line-height:1.68;font-size:14px;white-space:pre-wrap;word-break:break-word}
-.ev .text.clamped{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
-.ev .more{color:var(--blue);font-size:13px;font-weight:500;margin-top:6px;padding:2px 0}
-.ev .more:hover{text-decoration:underline}
-.ev-foot{display:flex;align-items:center;gap:14px;margin-top:13px;flex-wrap:wrap}
-.score{display:flex;align-items:center;gap:9px}
-.score .bar{width:110px;height:5px;border-radius:99px;background:var(--score-track);overflow:hidden}
-.score .bar i{display:block;height:100%;border-radius:99px;background:var(--blue);transition:width .5s var(--ease)}
-html[data-theme="dark"] .score .bar i{background:linear-gradient(90deg,#4cc9d8,#f5b544)}
-.score .val{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
-.tkn{font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
-.acts{margin-left:auto;display:flex;gap:6px}
-.act{
-  display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;
-  color:var(--blue);font-size:13px;font-weight:500;transition:all .15s;border:1px solid transparent;
-}
-.act:hover{background:var(--blue-soft)}
-.act[aria-pressed="true"]{background:var(--blue-soft);border-color:var(--blue-line);font-weight:700}
-.act.exclude{color:var(--mut)}
-.act.exclude:hover{background:var(--err-bg);color:var(--red)}
-.act.exclude[aria-pressed="true"]{background:var(--err-bg);border-color:var(--err-line);color:var(--red)}
-.act:disabled{opacity:.45;cursor:default}
-.empty-state{padding:44px 20px;text-align:center;color:var(--mut);line-height:1.7}
-.empty-state .big-ic{
-  width:58px;height:58px;margin:0 auto 16px;border-radius:50%;background:var(--blue-soft);
-  color:var(--blue);display:grid;place-items:center;
-}
-.empty-state .big-ic svg{width:27px;height:27px}
-.empty-state b{color:var(--ink);font-size:16px;display:block;margin-bottom:6px;font-weight:600}
-.empty-state code{font:12.5px var(--mono);background:var(--canvas);border:1px solid var(--line);padding:2px 8px;border-radius:6px}
-.empty-state .btn{margin-top:18px}
-.skel{padding:20px 4px;border-bottom:1px solid var(--line-soft)}
-.skel i{display:block;height:14px;border-radius:6px;margin-bottom:11px;
-  background:linear-gradient(90deg,var(--line-soft) 25%,var(--hover) 50%,var(--line-soft) 75%);
-  background-size:200% 100%;animation:shimmer 1.3s infinite}
-@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+/* audit */
+.audit{width:100%;border-collapse:collapse;font-size:13px}
+.audit th{text-align:left;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+  font-weight:650;padding:0 12px 8px 0;border-bottom:1px solid var(--rule)}
+.audit td{padding:9px 12px 9px 0;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+.audit td.num,.audit th.num{text-align:right;font-variant-numeric:tabular-nums}
+.audit .goal-cell{max-width:300px;overflow-wrap:anywhere}
+.audit .sha{font:11.5px var(--mono);color:var(--muted)}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 
-/* ---------- omitted ---------- */
-.omitted{margin-top:22px;border:1px solid var(--warn-line);background:var(--warn-bg);border-radius:var(--radius);overflow:hidden}
-.omitted-head{
-  display:flex;align-items:center;gap:10px;width:100%;text-align:left;
-  padding:13px 17px;color:var(--warn-ink);font-size:13.5px;line-height:1.5;
-}
-.omitted-head b{font-weight:700}
-.omitted-head .chev{margin-left:auto;transition:transform .25s var(--ease);flex:none}
-.omitted.open .omitted-head .chev{transform:rotate(180deg)}
-.omitted-body{display:none;border-top:1px solid var(--warn-line);background:var(--paper)}
-.omitted.open .omitted-body{display:block}
-.omit-item{display:flex;gap:12px;align-items:flex-start;padding:13px 17px;border-bottom:1px solid var(--line-soft);font-size:13.5px}
-.omit-item:last-child{border-bottom:0}
-.omit-item .meta{flex:1;min-width:0}
-.omit-item b{font-weight:600;display:block}
-.omit-item small{color:var(--mut);line-height:1.55;display:block;margin-top:2px;word-break:break-all}
-.omit-item .tkn{padding-top:2px}
+/* complaints & feedback — a letter at the back of the notebook */
+.write-form{max-width:640px}
+.write-form fieldset{border:0;margin:0 0 18px;padding:0;min-width:0}
+.write-form legend,.write-form .flabel{display:block;font-size:11px;font-weight:650;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 8px;padding:0}
+.write-form .field{margin:0 0 18px}
+.write-form textarea{min-height:96px;resize:vertical;background:var(--sheet-2)}
+.write-form textarea:focus{border-color:var(--green);box-shadow:0 0 0 3px var(--green-wash)}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.choices label{display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;
+  border:1px solid var(--rule);border-radius:99px;padding:8px 15px 8px 12px;background:var(--sheet-2);
+  font-size:14px;color:var(--ink-2)}
+.choices input{accent-color:var(--green);width:17px;height:17px;margin:0;flex:none}
+.choices label:has(input:checked){border-color:var(--green);background:var(--green-wash);
+  color:var(--green);font-weight:650}
+.public-warning{border-left:2px solid var(--rust);padding:2px 0 2px 16px;margin:22px 0;
+  max-width:60ch;color:var(--ink-2);font-size:14.5px}
+.public-warning strong{color:var(--rust)}
 
-/* ---------- package preview ---------- */
-.preview-actions{display:flex;align-items:center;gap:9px;margin:18px 0 12px;flex-wrap:wrap}
-.preview-actions .info{color:var(--mut);font-size:12.5px;font-variant-numeric:tabular-nums}
-.preview-actions .sp{flex:1}
-pre.package{
-  white-space:pre-wrap;word-break:break-word;font:13px/1.68 var(--mono);color:var(--ink);
-  background:var(--canvas);border:1px solid var(--line-soft);border-radius:var(--radius);
-  padding:20px 22px;max-height:62vh;overflow:auto;
-}
-html[data-theme="dark"] pre.package{background:#0d1119;border-color:var(--line)}
+footer{max-width:1240px;margin:0 auto;padding:0 28px 44px;display:flex;gap:20px;flex-wrap:wrap;
+  font-size:12.5px;color:var(--muted)}
+footer .spacer{flex:1}
+footer a{display:inline-flex;align-items:center;min-height:32px}
+.palette{display:inline-flex;align-items:center;gap:5px;font-style:italic;font-family:var(--serif)}
+.palette i{width:11px;height:11px;border-radius:50%;border:1px solid var(--rule);display:inline-block}
 
-/* ---------- status bar ---------- */
-.statusbar{
-  flex:none;display:flex;align-items:center;gap:20px;flex-wrap:wrap;
-  padding:8px 20px;background:var(--surface);border-top:1px solid var(--line);
-  color:var(--mut);font-size:12.5px;font-variant-numeric:tabular-nums;z-index:30;
+@media (max-width:960px){
+  .layout{grid-template-columns:1fr;gap:36px;padding-top:24px}
+  aside{position:static;order:2}
+  .sheet{padding:28px 24px 32px}
+  .sheet::before{left:18px}
+  section.block{padding-left:26px}
+  hr.rule{margin-left:26px}
+  .controls{grid-template-columns:1fr}
+  h1.page{font-size:27px}
 }
-html[data-theme="dark"] .statusbar{font-family:var(--mono);font-size:11.5px}
-.statusbar .item{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
-.statusbar b{color:var(--ink);font-weight:600}
-.statusbar .sp{flex:1}
-.statusbar button.item{color:var(--mut);border-radius:6px;padding:2px 6px;margin:-2px -6px}
-.statusbar button.item:hover{background:var(--hover);color:var(--ink)}
-
-/* ---------- overlays: palette + dialogs ---------- */
-.overlay{
-  position:fixed;inset:0;background:rgba(32,33,36,.45);backdrop-filter:blur(3px);
-  display:flex;align-items:flex-start;justify-content:center;padding:12vh 18px 18px;z-index:100;
-  animation:fadein .18s var(--ease);
+/* Phone: the sheet becomes the page. Full-width actions, 44px+ targets,
+   16px fields (no focus zoom), tables scroll inside their own frame. */
+@media (max-width:640px){
+  body{font-size:15.5px}
+  .masthead,.layout,footer{padding-left:16px;padding-right:16px}
+  .masthead{gap:8px 12px;padding-top:14px;padding-bottom:12px}
+  .wordmark{font-size:23px}
+  .tagline{display:none}
+  .daemon{order:5;flex-basis:100%;font-size:13px}
+  .theme-btn{min-height:44px;padding:8px 16px;font-size:14px}
+  .demo-banner .inner{padding:10px 16px}
+  .layout{padding-top:18px;padding-bottom:48px;gap:30px}
+  .sheet{padding:24px 18px 28px}
+  .sheet::before{display:none}
+  section.block{padding-left:0;margin-bottom:34px}
+  .sec-no{position:static;display:block;margin-bottom:2px}
+  hr.rule{margin:0 0 34px}
+  h1.page{font-size:25px}
+  h2.sec{font-size:20px}
+  input[type="text"],input[type="number"],input[type="search"],textarea,select{
+    font-size:16px;min-height:52px;padding:12px 13px}
+  textarea#goal{font-size:17px;min-height:118px}
+  .btn{min-height:52px;padding:12px 20px;font-size:15px}
+  .btn.small-btn{min-height:44px;padding:9px 16px;font-size:14px}
+  .actions{gap:10px}
+  .actions .btn{flex:1 1 100%}
+  .actions .hint{flex-basis:100%}
+  .row{gap:8px}
+  .row .btn{flex:none}
+  .budget-num{width:104px}
+  input[type="range"]{height:44px}
+  .stat b{font-size:19px}
+  .stat span{font-size:10px;letter-spacing:.06em}
+  .doc{padding:12px 2px 12px 10px}
+  .tog{min-height:44px;padding:9px 16px;font-size:13px;border-color:var(--rule-soft)}
+  .toggles{gap:8px;margin-top:6px}
+  .docs{max-height:none;overflow:visible}
+  .package{padding:14px 15px;font-size:12.5px;max-height:420px}
+  .evidence li{padding-left:30px}
+  .evidence .facts{display:block;margin:3px 0 0;white-space:normal}
+  .evidence summary{display:flex;align-items:center;min-height:44px}
+  .manifest{gap:8px 16px}
+  .audit{font-size:12.5px}
+  .audit th,.audit td{padding-right:9px}
+  .audit td:last-child,.audit th:last-child{padding-right:0}
+  .audit .goal-cell{min-width:96px}
+  .audit .hide-sm{display:none}
+  .choices label{flex:1 1 calc(50% - 4px);min-height:52px;font-size:15px}
+  .write-form textarea{min-height:104px}
+  .public-warning{padding-left:13px}
+  footer{gap:10px 18px;padding-bottom:36px}
+  footer a{min-height:44px}
 }
-@keyframes fadein{from{opacity:0}to{opacity:1}}
-.palette{
-  width:min(620px,100%);background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);overflow:hidden;
-  animation:pop .2s var(--ease);
-}
-.palette-input{display:flex;align-items:center;gap:12px;padding:16px 19px;border-bottom:1px solid var(--line-soft);color:var(--mut)}
-.palette-input input{flex:1;border:0;background:transparent;outline:none;font-size:16px;color:var(--ink)}
-.palette-input input::placeholder{color:var(--faint)}
-.palette-list{max-height:46vh;overflow-y:auto;padding:7px}
-.palette-item{
-  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
-  padding:11px 13px;border-radius:10px;font-size:14px;color:var(--ink);
-}
-.palette-item .ic{color:var(--mut)}
-.palette-item small{display:block;color:var(--mut);font-size:12px;margin-top:1px}
-.palette-item .hint{margin-left:auto}
-.palette-item.sel{background:var(--blue-soft)}
-.palette-item.sel .ic{color:var(--blue)}
-.palette-item:disabled{opacity:.45;cursor:default}
-.palette-empty{padding:26px;text-align:center;color:var(--mut);font-size:13.5px}
-.palette-foot{
-  display:flex;gap:18px;padding:10px 18px;border-top:1px solid var(--line-soft);
-  color:var(--faint);font-size:12px;flex-wrap:wrap;
-}
-.dialog{
-  width:min(520px,100%);background:var(--surface);border:1px solid var(--line);
-  border-radius:var(--radius-lg);box-shadow:var(--shadow-pop);padding:28px 30px;
-  animation:pop .2s var(--ease);max-height:80vh;overflow-y:auto;
-}
-.dialog h2{font-size:20px;font-weight:600;margin-bottom:6px;letter-spacing:-.2px}
-.dialog p{color:var(--mut);line-height:1.65;font-size:13.5px;margin-bottom:12px}
-.dialog code{font:12.5px var(--mono);background:var(--canvas);border:1px solid var(--line-soft);padding:1px 7px;border-radius:6px}
-.dialog .close-row{display:flex;justify-content:flex-end;margin-top:20px}
-.keys{display:grid;grid-template-columns:1fr auto;gap:11px 26px;margin:18px 0 4px;font-size:13.5px}
-.keys span{color:var(--mut)}
-.keys .combo{text-align:right;white-space:nowrap}
-
-/* ---------- toasts ---------- */
-.toasts{position:fixed;bottom:52px;left:50%;transform:translateX(-50%);z-index:120;
-  display:flex;flex-direction:column;align-items:center;gap:9px;pointer-events:none;width:min(560px,92vw)}
-.toast{
-  background:#202124;color:#e8eaed;border-radius:10px;padding:12px 19px;font-size:13.5px;
-  box-shadow:0 8px 28px rgba(0,0,0,.35);display:flex;gap:11px;align-items:center;
-  animation:toastin .28s var(--ease);max-width:100%;line-height:1.5;
-}
-html[data-theme="dark"] .toast{background:#e6eaf2;color:#14181f}
-.toast.err{background:#a50e0e;color:#fff}
-@keyframes toastin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.toast.out{opacity:0;transform:translateY(6px);transition:all .3s var(--ease)}
-
-/* ---------- responsive ---------- */
-@media (max-width:1080px){
-  .work{grid-template-columns:262px minmax(0,1fr)}
-  .paper{padding:38px 38px 44px}
-  .cmd-pill{display:none}
-}
-@media (max-width:820px){
-  .work{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-  .library{border-right:0;border-bottom:1px solid var(--line);max-height:38vh;padding:14px}
-  .main{padding:18px 14px 44px}
-  .paper{padding:30px 24px 38px}
-  #goal{font-size:21px}
-  .composer{grid-template-columns:1fr;gap:16px}
-  #buildBtn{width:100%}
-  .menus{display:none}
-  .agent-pill .agent-txt{display:none}
-  .logo small{display:none}
-  .statusbar{gap:12px}
-  .statusbar .hide-sm{display:none}
-}
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
-}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 
-<!-- ======================= top bar ======================= -->
-<header class="topbar">
-  <div class="logo" aria-label="Foldmark Studio">
-    <div class="mark" aria-hidden="true">F</div>
-    <div>
-      <b>Foldmark Studio</b>
-      <small id="versionLine">Evidence packages · offline-first</small>
-    </div>
+<header>
+  <div class="masthead">
+    <h1 class="wordmark"><span class="fold">Fold</span>mark Studio</h1>
+    <span class="version" id="version">7.0</span>
+    <span class="tagline">Your files, ready for any AI — without leaving this computer.</span>
+    <span class="spacer"></span>
+    <span class="daemon"><span class="dot" id="daemon-dot" aria-hidden="true"></span><span id="daemon-label">Looking for the local daemon…</span></span>
+    <button class="theme-btn" id="theme-btn" type="button" aria-pressed="false">Dark</button>
   </div>
-
-  <nav class="menus" aria-label="Application menus" id="menus"></nav>
-
-  <button class="cmd-pill" id="cmdPill" aria-label="Open command palette">
-    <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-    <span>Ask, search, or run a goal…</span>
-    <span class="sp"></span>
-    <kbd>Ctrl K</kbd>
-  </button>
-
-  <div class="agent-pill" id="agentPill" title="MCP agent status">
-    <span class="dot" id="agentDot" aria-hidden="true"></span>
-    <span class="agent-txt" id="agentTxt">AGENT —</span>
-  </div>
-
-  <button class="icon-btn" id="themeBtn" aria-label="Toggle dark theme" title="Toggle dark theme"></button>
-  <button class="btn primary" id="exportBtn" title="Export evidence package (Ctrl+E)">
-    <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
-    Export
-  </button>
 </header>
 
-<!-- ======================= toolbar ======================= -->
-<div class="toolbar" role="toolbar" aria-label="Quick actions">
-  <button class="tchip" id="tbBuild">
-    <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg>
-    Build evidence
-  </button>
-  <button class="tchip" id="tbCopy">
-    <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-    Copy package
-  </button>
-  <button class="tchip" id="tbReindex">
-    <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
-    Reindex
-  </button>
-  <span class="sep" aria-hidden="true"></span>
-  <span class="lbl" id="presetLbl">Budget</span>
-  <span id="budgetPresets" role="group" aria-labelledby="presetLbl"></span>
-  <span class="sep" aria-hidden="true"></span>
-  <button class="tchip" id="tbClearPins">Clear pins &amp; exclusions</button>
-  <span class="sp"></span>
-  <span class="budget-read" id="toolbarBudget" aria-live="polite"></span>
+<div class="demo-banner" id="demo-banner" role="note">
+  <div class="inner"><strong>Preview</strong>
+    The local daemon is not answering, so this page is showing sample data to preview the design.
+    Nothing here is your real index. Start it with <code>foldmark serve</code>, then reload.</div>
 </div>
 
-<!-- ======================= offline banner ======================= -->
-<div class="offline hidden" id="offlineBanner" role="alert">
-  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
-  <span>
-    <b>Daemon offline.</b> This page is the Foldmark shell — start the local daemon with
-    <code>foldmark serve</code> and open <code>http://127.0.0.1:8765/</code> to index documents and build packages.
-    Nothing leaves this device.
-  </span>
-  <button class="btn ghost" id="retryBtn">Retry connection</button>
-</div>
-
-<!-- ======================= work area ======================= -->
-<div class="work">
-
-  <!-- ---------- library ---------- -->
-  <aside class="library" aria-label="Library">
-    <h3>Search library</h3>
-    <div class="field">
-      <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-      <input id="searchInput" type="search" placeholder="Search indexed chunks…" aria-label="Search indexed chunks" autocomplete="off">
-      <button class="clear hidden" id="searchClear" aria-label="Clear search">
-        <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
+<div class="layout">
+  <aside aria-label="Library">
+    <div class="ledger">
+      <h2>The index</h2>
+      <p class="sub" id="ledger-sub">What Foldmark is holding for you, on this machine only.</p>
+      <div class="stats">
+        <div class="stat"><b id="st-docs">–</b><span>Documents</span></div>
+        <div class="stat"><b id="st-chunks">–</b><span>Chunks</span></div>
+        <div class="stat"><b id="st-tokens">–</b><span>Tokens</span></div>
+      </div>
+      <dl>
+        <div class="kv"><dt>Watcher</dt><dd id="kv-watcher">–</dd></div>
+        <div class="kv"><dt>Last scan</dt><dd id="kv-scan">–</dd></div>
+        <div class="kv"><dt>Changed files</dt><dd id="kv-changed">–</dd></div>
+        <div class="kv"><dt>Sessions</dt><dd id="kv-sessions">–</dd></div>
+        <div class="kv"><dt>Audit entries</dt><dd id="kv-audit">–</dd></div>
+        <div class="kv"><dt>Uptime</dt><dd id="kv-uptime">–</dd></div>
+      </dl>
+      <p class="label" style="margin:16px 0 0">Indexed folders</p>
+      <ul class="roots" id="roots"><li>None yet</li></ul>
     </div>
-    <div id="searchResults" aria-live="polite"></div>
 
-    <h3>Add folder</h3>
-    <form class="index-row" id="indexForm">
-      <div class="field">
-        <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        <input id="indexPath" type="text" placeholder="/path/to/folder" aria-label="Folder path to index" autocomplete="off" spellcheck="false">
-      </div>
-      <button class="btn primary" id="indexBtn" type="submit">Index</button>
-    </form>
-    <p class="lib-note">Documents, code and notes are chunked and indexed locally. Unchanged files are skipped on reindex.</p>
-    <div class="roots" id="rootsList" aria-label="Indexed roots"></div>
-
-    <h3>Documents <span class="count" id="docCount">—</span></h3>
-    <div id="docList" aria-live="polite"></div>
-  </aside>
-
-  <!-- ---------- paper sheet ---------- -->
-  <main class="main" id="mainScroll">
-    <section class="paper" aria-label="Goal and evidence">
-      <div class="goal-label">
-        <span>Prepare evidence for…</span>
-        <span class="sp"></span>
-        <span class="kbd-hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to build</span>
-      </div>
-      <textarea id="goal" rows="2" aria-label="Goal"
-        placeholder="Revise AVL trees, hashing and B-trees for the Data Structures final — definitions, proofs, worked examples"></textarea>
-
-      <div class="composer">
-        <div>
-          <label for="modelSel">Target model</label>
-          <select class="model" id="modelSel" aria-label="Target model"></select>
-        </div>
-        <div>
-          <label for="budgetRange">Token budget</label>
-          <div class="budget-row">
-            <input type="range" id="budgetRange" min="500" max="64000" step="250" value="4000" aria-label="Token budget slider">
-            <input type="number" class="budget-num" id="budgetNum" min="100" step="100" value="4000" aria-label="Token budget value">
+    <div class="rail">
+      <h2>Add a folder</h2>
+      <p class="note" style="margin-top:2px">Indexing happens here, on disk. Files are read, never uploaded.</p>
+      <form id="index-form">
+        <div class="field">
+          <label class="label" for="index-path">Folder path</label>
+          <div class="row">
+            <input type="text" id="index-path" placeholder="D:\Notes  or  /home/you/notes" autocomplete="off" spellcheck="false">
+            <button class="btn" type="submit" id="index-btn">Index</button>
           </div>
         </div>
-        <button class="btn primary" id="buildBtn">
-          <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg>
-          <span id="buildBtnTxt">Build evidence</span>
-        </button>
+        <p class="note" id="index-note" aria-live="polite"></p>
+      </form>
+    </div>
+
+    <div class="rail">
+      <div class="head"><h2>Documents</h2><span class="small" id="doc-count"></span></div>
+      <p class="note" style="margin-top:2px">Pin what must be included. Exclude what must never leave the shelf.</p>
+      <div class="field">
+        <label class="label" for="doc-filter">Filter</label>
+        <input type="search" id="doc-filter" placeholder="Filter by title or path" autocomplete="off">
       </div>
+      <ul class="docs" id="docs"></ul>
+      <p class="empty" id="docs-empty" hidden>Nothing indexed yet. Add a folder above and it will appear here.</p>
+    </div>
 
-      <div class="meter-wrap" aria-live="polite">
-        <div class="meter" id="meter" role="progressbar" aria-label="Budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="meterFill"></i></div>
-        <div class="meter-meta" id="meterMeta"></div>
-      </div>
-
-      <div class="warnings" id="warnings"></div>
-      <div id="goalError"></div>
-
-      <div class="tabs" role="tablist" aria-label="Result views">
-        <button class="tab" role="tab" id="tab-evidence" aria-selected="true" aria-controls="pane-evidence" data-tab="evidence">
-          Evidence <span class="n" id="evidenceCount"></span><kbd class="tab-kbd">1</kbd>
-        </button>
-        <button class="tab" role="tab" id="tab-preview" aria-selected="false" aria-controls="pane-preview" data-tab="preview">
-          Package preview<kbd class="tab-kbd">2</kbd>
-        </button>
-      </div>
-
-      <div id="pane-evidence" role="tabpanel" aria-labelledby="tab-evidence">
-        <div id="evidenceList"></div>
-        <div id="omittedWrap"></div>
-      </div>
-
-      <div id="pane-preview" role="tabpanel" aria-labelledby="tab-preview" class="hidden">
-        <div class="preview-actions">
-          <span class="info" id="previewInfo">Build evidence to generate the package.</span>
-          <span class="sp"></span>
-          <button class="btn ghost" id="copyBtn">
-            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            Copy markdown
-          </button>
-          <button class="btn primary" id="downloadBtn">
-            <svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>
-            Download .md
-          </button>
+    <div class="rail">
+      <h2>Search the index</h2>
+      <form id="search-form">
+        <div class="field">
+          <label class="label" for="search-q">Words to find</label>
+          <div class="row">
+            <input type="search" id="search-q" placeholder="e.g. token budget" autocomplete="off">
+            <button class="btn quiet" type="submit">Search</button>
+          </div>
         </div>
-        <pre class="package" id="packagePre" tabindex="0" aria-label="Package markdown preview">No package yet. Write a goal above and press Build evidence (Ctrl+Enter).</pre>
-      </div>
-    </section>
+      </form>
+      <ul class="hits" id="hits"></ul>
+      <p class="note" id="search-note" aria-live="polite"></p>
+    </div>
+  </aside>
+
+  <main>
+    <div class="sheet">
+      <section class="block" aria-labelledby="goal-h">
+        <span class="sec-no" aria-hidden="true">1.</span>
+        <h1 class="page" id="goal-h">State the goal. Get back only what matters, <em style="color:var(--green)">with receipts.</em></h1>
+        <p class="lede">Foldmark reads your indexed files, picks the passages that bear on your goal,
+          and assembles them into one cited package that fits the token budget you set.
+          Everything it leaves out is listed, with the reason.</p>
+
+        <form id="goal-form">
+          <div class="field" style="margin-top:20px">
+            <label class="label" for="goal">Your goal</label>
+            <textarea id="goal" placeholder="e.g. Explain how the token budget is enforced, and what happens when a pinned document alone exceeds it."></textarea>
+          </div>
+          <div class="controls">
+            <div>
+              <label class="label" for="budget">Token budget</label>
+              <div class="budget-row" style="margin-top:8px">
+                <input type="range" id="budget-range" min="500" max="64000" step="500" value="8000" aria-label="Token budget slider">
+                <span class="budget-num"><input type="number" id="budget" min="100" max="1000000" step="100" value="8000"></span>
+              </div>
+              <p class="note" id="budget-note">A firm ceiling, not a target. Smaller budgets force harder choices.</p>
+            </div>
+            <div>
+              <label class="label" for="model">Model it is headed for</label>
+              <input type="text" id="model" list="models" placeholder="Any model" autocomplete="off" style="margin-top:8px">
+              <datalist id="models">
+                <option value="ChatGPT"></option><option value="Claude"></option>
+                <option value="Gemini"></option><option value="Local model"></option>
+              </datalist>
+              <p class="note">Optional. Used only to shape the package.</p>
+            </div>
+            <div>
+              <label class="label" for="session">Session</label>
+              <input type="text" id="session" placeholder="New session" autocomplete="off" spellcheck="false" style="margin-top:8px">
+              <p class="note">Reuse a session to send only what changed since last time.</p>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn" type="submit" id="goal-btn">Prepare the package</button>
+            <span class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> in the goal box works too.</span>
+            <span class="note" id="goal-note" aria-live="polite" style="margin:0"></span>
+          </div>
+        </form>
+      </section>
+
+      <hr class="rule">
+      <section class="block result" id="result" aria-labelledby="result-h">
+        <span class="sec-no" aria-hidden="true">2.</span>
+        <h2 class="sec" id="result-h">The package</h2>
+        <p class="sec-sub">Read it before you paste it anywhere. Every passage carries its citation,
+          so you — and the model — can check where each claim came from.</p>
+
+        <div class="meter-wrap">
+          <div class="meter-top">
+            <span class="used" id="meter-used">–</span>
+            <span class="small" id="meter-of"></span>
+          </div>
+          <div class="meter" id="meter" role="progressbar" aria-label="Tokens used against budget" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="meter-fill" style="width:0%"></i></div>
+          <div class="manifest" id="manifest"></div>
+        </div>
+
+        <pre class="package" id="package" tabindex="0" aria-label="Assembled context package"></pre>
+        <div class="actions" style="margin-top:16px">
+          <button class="btn" type="button" id="copy-btn">Copy package</button>
+          <button class="btn quiet" type="button" id="download-btn">Download as file</button>
+          <span class="note" id="copy-note" aria-live="polite" style="margin:0"></span>
+        </div>
+
+        <h2 class="sec" style="margin-top:38px;font-size:18px">What went in, and why</h2>
+        <ol class="evidence" id="evidence"></ol>
+        <p class="empty" id="evidence-empty" hidden>Nothing cleared the bar for this goal. Try widening the goal, or raising the budget.</p>
+
+        <h2 class="sec" style="margin-top:34px;font-size:18px">What was left out</h2>
+        <p class="sec-sub">Considered, then set aside. If something here should have been included, pin its document and run it again.</p>
+        <ul class="omitted" id="omitted"></ul>
+        <p class="empty" id="omitted-empty" hidden>Nothing was left out — everything relevant fit.</p>
+      </section>
+
+      <hr class="rule" id="audit-rule" hidden>
+      <section class="block" aria-labelledby="audit-h">
+        <span class="sec-no" id="audit-no" aria-hidden="true">2.</span>
+        <div class="head" style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
+          <h2 class="sec" id="audit-h">Audit trail</h2>
+          <button class="btn quiet small-btn" type="button" id="audit-refresh">Refresh</button>
+        </div>
+        <p class="sec-sub">Every package Foldmark has prepared, kept locally. If it is not in this list, it did not happen.</p>
+        <div class="table-scroll">
+          <table class="audit">
+            <thead><tr>
+              <th>When</th><th>Goal</th><th class="hide-sm">Tool</th>
+              <th class="num">Budget</th><th class="num">Used</th><th class="num hide-sm">Chunks</th><th class="hide-sm">Checksum</th>
+            </tr></thead>
+            <tbody id="audit-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="audit-empty" hidden>No packages prepared yet. Your first one will be recorded here.</p>
+      </section>
+
+      <hr class="rule">
+      <section class="block" id="complaints" aria-labelledby="complaints-h">
+        <span class="sec-no" id="complaints-no" aria-hidden="true">3.</span>
+        <h2 class="sec" id="complaints-h">Write to us — complaints &amp; feedback</h2>
+        <p class="sec-sub">Something broken, something annoying, an idea, a question — write it here.
+          Support comes first: messages are checked every few hours, read and verified,
+          genuine faults are fixed as soon as possible, and every message gets an answer.
+          Sending opens a GitHub issue with this filled in; nothing leaves this page until
+          you review it there and press “Submit new issue”.</p>
+
+        <form class="write-form" id="complaint-form" novalidate>
+          <fieldset>
+            <legend>What kind of message is this?</legend>
+            <div class="choices">
+              <label><input type="radio" name="c-type" value="Bug" checked> Bug</label>
+              <label><input type="radio" name="c-type" value="Complaint"> Complaint</label>
+              <label><input type="radio" name="c-type" value="Idea"> Idea</label>
+              <label><input type="radio" name="c-type" value="Question"> Question</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label class="flabel" for="c-version">Foldmark version</label>
+            <input type="text" id="c-version" value="7.0.0" autocomplete="off" spellcheck="false">
+            <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
+          </div>
+
+          <fieldset>
+            <legend>Where do you run Foldmark?</legend>
+            <div class="choices">
+              <label><input type="radio" name="c-platform" value="Windows" checked> Windows</label>
+              <label><input type="radio" name="c-platform" value="Android"> Android</label>
+              <label><input type="radio" name="c-platform" value="Web"> Web</label>
+              <label><input type="radio" name="c-platform" value="Other"> Other</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label class="flabel" for="c-happened">What happened?</label>
+            <textarea id="c-happened" required placeholder="In your own words. If there was an error message, paste it exactly."></textarea>
+          </div>
+
+          <div class="field">
+            <label class="flabel" for="c-expected">What did you expect instead?</label>
+            <textarea id="c-expected" placeholder="What should Foldmark have done?"></textarea>
+          </div>
+
+          <div class="field">
+            <label class="flabel" for="c-steps">Steps to reproduce</label>
+            <textarea id="c-steps" placeholder="1. …&#10;2. …&#10;3. …"></textarea>
+            <p class="note">Only if it repeats. If it happened once, say so — that is useful too.</p>
+          </div>
+
+          <p class="public-warning"><strong>Please read before sending:</strong>
+            GitHub Issues are <strong>public — anyone can read them</strong>, including everything you
+            write above. Do not include passwords, private documents, or personal details.
+            If your message needs those to make sense, describe the problem without them.</p>
+
+          <div class="actions" style="margin-top:4px">
+            <button class="btn" type="submit">Open this on GitHub to send it</button>
+            <button class="btn quiet" type="button" id="c-copy">Copy the text instead</button>
+          </div>
+          <p class="note" id="c-note" aria-live="polite" style="min-height:1.4em">No GitHub account? Copy the text and keep it, or send it to us another way — the words are yours either way.</p>
+        </form>
+      </section>
+    </div>
   </main>
 </div>
 
-<!-- ======================= status bar ======================= -->
-<footer class="statusbar" aria-label="Daemon and index status">
-  <span class="item"><span class="dot" id="daemonDot" aria-hidden="true"></span><b id="daemonTxt">Connecting…</b></span>
-  <span class="item hide-sm" id="statDocs">— documents</span>
-  <span class="item hide-sm" id="statChunks">— chunks</span>
-  <span class="item" id="statTokens">— tokens indexed</span>
-  <button class="item" id="statMcp" title="MCP tools">MCP —</button>
-  <span class="sp"></span>
-  <span class="item hide-sm" id="statUptime"></span>
-  <span class="item" id="statLatency" title="Latency of the last API query">last query —</span>
+<footer>
+  <span>Foldmark Studio 7.0 — local first, by design. <a href="#complaints">Write to us</a></span>
+  <span class="spacer"></span>
+  <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f7f2e7"></i><i style="background:#201c16"></i><i style="background:#1f5c40"></i><i style="background:#a64b1f"></i> paper · ink · clothbound green · pencil rust</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
 </footer>
-
-<div class="toasts" id="toasts" aria-live="polite"></div>
-<div id="overlayRoot"></div>
 
 <script>
 "use strict";
-/* ============================================================
-   Foldmark Studio 6.0 UI — wired to the local daemon API.
-   Served from http://127.0.0.1:8765/ normally; when opened as
-   a file it still tries the daemon, then shows the offline
-   shell with instructions.
-   ============================================================ */
-const API_BASE = location.protocol === "file:" ? "http://127.0.0.1:8765" : "";
-const MODELS = [
-  { id: "claude-sonnet", label: "Claude Sonnet", ctx: 200000 },
-  { id: "gpt-5",         label: "GPT-5",         ctx: 400000 },
-  { id: "gemini-pro",    label: "Gemini Pro",    ctx: 1000000 },
-  { id: "local-small",   label: "Local small",   ctx: 32768 }
-];
-const BUDGET_PRESETS = [2000, 4000, 8000, 16000, 32000];
-const KIND_COLORS = {
-  pdf:"#d93025", md:"#1a73e8", markdown:"#1a73e8", txt:"#5f6368", text:"#5f6368",
-  doc:"#4285f4", docx:"#4285f4", epub:"#188038", html:"#e8710a", json:"#f9ab00",
-  rs:"#e8710a", py:"#3776ab", js:"#b06000", ts:"#3178c6", go:"#00add8",
-  java:"#ed8b00", c:"#5f6368", cpp:"#00599c", csv:"#188038", chat:"#9334e6"
-};
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-const fmt = n => (Number(n) || 0).toLocaleString("en-US");
-const fmtK = n => { n = Number(n) || 0;
-  if (n >= 1e6) return (n/1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/,"") + "M";
-  if (n >= 1e3) return (n/1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/,"") + "k";
-  return String(n); };
-const fmtBytes = n => { n = Number(n) || 0;
-  if (n >= 1e9) return (n/1e9).toFixed(1) + " GB";
-  if (n >= 1e6) return (n/1e6).toFixed(1) + " MB";
-  if (n >= 1e3) return (n/1e3).toFixed(1) + " KB";
-  return n + " B"; };
-function fmtWhen(v){
-  if (v == null || v === "") return "";
-  let t = typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v);
-  if (!t || isNaN(t)) return String(v);
-  const d = new Date(t), days = Math.floor((Date.now() - t) / 864e5);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 30) return days + "d ago";
-  return d.toLocaleDateString(undefined, { year:"numeric", month:"short", day:"numeric" });
+const $ = id => document.getElementById(id);
+const fmt = n => (n == null || isNaN(n)) ? "–" : Number(n).toLocaleString("en-US");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function ago(secs){
+  if(!secs) return "–";
+  const d = Math.max(0, Math.floor(Date.now()/1000) - secs);
+  if(d < 60) return "just now";
+  if(d < 3600) return Math.floor(d/60) + " min ago";
+  if(d < 86400) return Math.floor(d/3600) + " h ago";
+  return Math.floor(d/86400) + " d ago";
 }
-function fmtUptime(s){
-  s = Math.max(0, Math.floor(Number(s) || 0));
-  if (s < 60) return "up " + s + "s";
-  if (s < 3600) return "up " + Math.floor(s/60) + "m";
-  if (s < 86400) return "up " + Math.floor(s/3600) + "h " + Math.floor(s%3600/60) + "m";
-  return "up " + Math.floor(s/86400) + "d " + Math.floor(s%86400/3600) + "h";
-}
-const ICONS = {
-  pin:  '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 3h6l1 7 3 3H5l3-3 1-7z"/></svg>',
-  ban:  '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>',
-  plus: '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  zap:  '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg>',
-  dl:   '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>',
-  copy: '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-  moon: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
-  sun:  '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-  folder:'<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
-  refresh:'<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',
-  target:'<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
-  search:'<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
-  layers:'<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg>',
-  eye:  '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
-  keys: '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>',
-  info: '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>',
-  warn: '<svg class="ic sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
-  chev: '<svg class="ic sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
-  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
-  spark:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg>'
-};
-
-/* ---------------- state ---------------- */
-const store = {
-  get(k, d){ try { const v = localStorage.getItem("foldmark6." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v){ try { localStorage.setItem("foldmark6." + k, JSON.stringify(v)); } catch {} }
-};
-const state = {
-  online: null,            // null = unknown yet
-  status: null,
-  documents: [],
-  result: null,            // last /api/goal response
-  pinned: new Set(store.get("pinned", [])),
-  excluded: new Set(store.get("excluded", [])),
-  model: store.get("model", "claude-sonnet"),
-  budget: store.get("budget", 4000),
-  tab: "evidence",
-  building: false,
-  indexing: false,
-  exporting: false,
-  lastLatency: null,
-  omittedOpen: false
-};
-if (!MODELS.some(m => m.id === state.model)) state.model = "claude-sonnet";
-state.budget = Math.max(100, Number(state.budget) || 4000);
-const modelInfo = () => MODELS.find(m => m.id === state.model) || MODELS[0];
-function persistPins(){
-  store.set("pinned", [...state.pinned]);
-  store.set("excluded", [...state.excluded]);
+function uptime(s){
+  if(s == null) return "–";
+  if(s < 60) return s + " s";
+  if(s < 3600) return Math.floor(s/60) + " min";
+  if(s < 86400) return Math.floor(s/3600) + " h " + Math.floor(s%3600/60) + " min";
+  return Math.floor(s/86400) + " d";
 }
 
-/* ---------------- theme ---------------- */
-function applyTheme(t){
+/* ---------- theme ---------- */
+const themeBtn = $("theme-btn");
+function setTheme(t){
   document.documentElement.dataset.theme = t;
-  store.set("theme", t);
-  $("#themeBtn").innerHTML = t === "dark" ? ICONS.sun : ICONS.moon;
-  $("#themeBtn").title = t === "dark" ? "Switch to light (Docs Calm)" : "Switch to dark (Dark Studio)";
+  themeBtn.textContent = t === "dark" ? "Light" : "Dark";
+  themeBtn.setAttribute("aria-pressed", t === "dark" ? "true" : "false");
+  try{ localStorage.setItem("foldmark-theme", t); }catch(e){}
 }
-function toggleTheme(){
-  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-  toast(document.documentElement.dataset.theme === "dark" ? "Dark Studio theme" : "Docs Calm theme");
+(function(){
+  let t = null;
+  try{ t = localStorage.getItem("foldmark-theme"); }catch(e){}
+  if(!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  setTheme(t);
+})();
+themeBtn.addEventListener("click", () =>
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
+/* ---------- demo data (preview only, clearly labelled) ---------- */
+const DEMO = {
+  status:{version:"7.0",documents:14,chunks:412,tokens:96480,
+    roots:["D:\\Notes\\thesis","D:\\FoldMark\\docs"],uptime_secs:0,sessions:2,audit_entries:3,
+    watcher:{mode:"polling",last_scan_ms:41,changed_files:0}},
+  documents:[
+    {id:"d1",title:"Token budgets, honestly",path:"D:\\Notes\\thesis\\budgets.md",kind:"md",chunks:38,tokens:9120,modified_secs:Date.now()/1000-7200,pinned:true},
+    {id:"d2",title:"Retrieval notes — BM25 and after",path:"D:\\Notes\\thesis\\retrieval.md",kind:"md",chunks:52,tokens:12480,modified_secs:Date.now()/1000-86400,pinned:false},
+    {id:"d3",title:"Design diary, December",path:"D:\\Notes\\thesis\\design-diary.md",kind:"md",chunks:21,tokens:5040,modified_secs:Date.now()/1000-172800,pinned:false},
+    {id:"d4",title:"foldmark-core — chunking",path:"D:\\FoldMark\\docs\\chunking.md",kind:"md",chunks:44,tokens:10560,modified_secs:Date.now()/1000-259200,pinned:false},
+    {id:"d5",title:"Privacy stance (draft)",path:"D:\\FoldMark\\docs\\privacy.md",kind:"md",chunks:12,tokens:2880,modified_secs:Date.now()/1000-432000,pinned:false},
+    {id:"d6",title:"Reading list, winter",path:"D:\\Notes\\thesis\\reading-list.txt",kind:"txt",chunks:9,tokens:2160,modified_secs:Date.now()/1000-604800,pinned:false}
+  ],
+  audit:[
+    {time_secs:Date.now()/1000-3600,tool:"goal",goal:"Explain how the token budget is enforced",budget:8000,used:7412,chunks:19,sha256:"9f2c41aa07b3d5e18c6f04a2b7d9135e"},
+    {time_secs:Date.now()/1000-90000,tool:"goal",goal:"Summarise the privacy stance for the website",budget:4000,used:3105,chunks:8,sha256:"41bd90c27e5a18f3d04c6b7a2915e8f0"},
+    {time_secs:Date.now()/1000-200000,tool:"mcp:foldmark_goal",goal:"What does the watcher do when a file changes?",budget:6000,used:5020,chunks:13,sha256:"c8071a5f93d24b6e0a17c5f28d904b63"}
+  ]
+};
+function demoGoal(body){
+  const budget = body.budget || 8000;
+  const ev = [
+    {citation:"budgets.md §2, lines 41–58",score:0.94,tokens:612,why:["matches “budget” 6 times","pinned document"],
+     text:"The budget is a ceiling, not a target. Passages are admitted in score order until the next one would cross the ceiling; that passage is recorded in the omitted list rather than silently dropped."},
+    {citation:"chunking.md §4, lines 112–129",score:0.81,tokens:540,why:["matches “token”","heading matches goal"],
+     text:"Chunk sizes are measured in estimated tokens before ranking, so the budget arithmetic and the ranking arithmetic are the same arithmetic. There is no second, hidden count."},
+    {citation:"retrieval.md §7, lines 203–219",score:0.73,tokens:488,why:["matches “enforced”","recently modified"],
+     text:"When a pinned document alone exceeds the budget, Foldmark says so plainly and includes its highest-scoring passages up to the ceiling. It never quietly truncates mid-sentence."}
+  ];
+  const used = ev.reduce((a,e)=>a+e.tokens,0) + 214;
+  const pkg = "# Context package\nGoal: " + body.goal + "\nBudget: " + fmt(budget) + " tokens (used " + fmt(used) + ")\n\n" +
+    ev.map((e,i)=>"## ["+(i+1)+"] "+e.citation+"\n"+e.text).join("\n\n") +
+    "\n\n— Prepared locally by Foldmark. Sample package: this is the preview, not your index.";
+  return {package:pkg,used,budget,session_id:body.session_id||"preview-session",evidence:ev,
+    omitted:[{citation:"design-diary.md §1, lines 4–19",reason:"below the relevance bar for this goal",score:0.31},
+             {citation:"reading-list.txt, lines 60–88",reason:"would have crossed the budget",score:0.58}],
+    manifest:{sha256:"9f2c41aa07b3d5e18c6f04a2b7d9135e6a08c4f27b1d593e6a0c8f4b27d1953e6",created_secs:Math.floor(Date.now()/1000),delta_chunks:body.session_id?2:0}};
 }
 
-/* ---------------- toasts ---------------- */
-function toast(msg, kind){
-  const el = document.createElement("div");
-  el.className = "toast" + (kind === "err" ? " err" : "");
-  el.textContent = msg;
-  $("#toasts").appendChild(el);
-  setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 320); }, kind === "err" ? 5200 : 3400);
-}
+/* ---------- state + API ---------- */
+let demo = false, documents = [], lastPackage = "", lastBody = null;
+const pinned = new Set(), excluded = new Set();
 
-/* ---------------- API layer ---------------- */
 async function api(path, opts){
-  const t0 = performance.now();
-  let res;
-  try {
-    res = await fetch(API_BASE + path, Object.assign(
-      { headers: { "Content-Type": "application/json" } }, opts || {}));
-  } catch (e) {
-    state.lastLatency = Math.round(performance.now() - t0);
-    setOnline(false);
-    renderStatus();
-    throw new Error("Cannot reach the Foldmark daemon. Is `foldmark serve` running?");
+  const ctl = new AbortController();
+  const t = setTimeout(()=>ctl.abort(), 4000);
+  try{
+    const r = await fetch(path, Object.assign({signal:ctl.signal,headers:{"Content-Type":"application/json"}}, opts||{}));
+    if(!r.ok) throw new Error("daemon answered " + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const post = (path, body) => api(path, {method:"POST", body:JSON.stringify(body)});
+
+function setDaemon(live){
+  $("daemon-dot").classList.toggle("off", !live);
+  $("daemon-label").textContent = live ? "Local daemon connected" : "Preview — no daemon";
+  $("demo-banner").classList.toggle("on", !live);
+}
+
+let complaintVersionTouched = false;
+function renderStatus(s){
+  $("version").textContent = s.version || "7.0";
+  /* Prefill the complaints form from the daemon's own version (never in
+     preview, and never over something the person typed themselves). */
+  if(!demo && s.version && !complaintVersionTouched){
+    $("c-version").value = /^\d+\.\d+$/.test(s.version) ? s.version + ".0" : s.version;
   }
-  state.lastLatency = Math.round(performance.now() - t0);
-  let data = null;
-  const text = await res.text();
-  if (text) { try { data = JSON.parse(text); } catch { data = text; } }
-  if (!res.ok) {
-    const msg = (data && (data.error || data.message)) || ("Daemon returned HTTP " + res.status);
-    throw new Error(msg);
+  $("st-docs").textContent = fmt(s.documents);
+  $("st-chunks").textContent = fmt(s.chunks);
+  $("st-tokens").textContent = s.tokens >= 100000 ? Math.round(s.tokens/1000) + "k" : fmt(s.tokens);
+  const w = s.watcher || {};
+  $("kv-watcher").textContent = w.mode || "–";
+  $("kv-scan").textContent = w.last_scan_ms != null ? fmt(w.last_scan_ms) + " ms" : "–";
+  $("kv-changed").textContent = fmt(w.changed_files);
+  $("kv-sessions").textContent = fmt(s.sessions);
+  $("kv-audit").textContent = fmt(s.audit_entries);
+  $("kv-uptime").textContent = demo ? "preview" : uptime(s.uptime_secs);
+  const roots = s.roots || [];
+  $("roots").innerHTML = roots.length
+    ? roots.map(r=>"<li>"+esc(r)+"</li>").join("")
+    : "<li>None yet — add a folder below.</li>";
+}
+
+function renderDocs(){
+  const q = $("doc-filter").value.trim().toLowerCase();
+  const list = documents.filter(d => !q || (d.title+" "+d.path).toLowerCase().includes(q));
+  $("doc-count").textContent = documents.length ? fmt(documents.length) + " indexed" : "";
+  $("docs-empty").hidden = documents.length > 0;
+  $("docs").innerHTML = list.map(d => `
+    <li class="doc ${excluded.has(d.id)?"is-excluded":""}">
+      <div class="t">${esc(d.title||d.path)}</div>
+      <div class="p">${esc(d.path)}</div>
+      <div class="meta">
+        <span class="kind">${esc(d.kind||"file")}</span>
+        <span>${fmt(d.chunks)} chunks</span><span>${fmt(d.tokens)} tok</span>
+        <span>${ago(d.modified_secs)}</span>
+        <span class="toggles">
+          <button type="button" class="tog" data-pin="${esc(d.id)}" aria-pressed="${pinned.has(d.id)}"
+            aria-label="Pin ${esc(d.title||d.path)}">Pin</button>
+          <button type="button" class="tog exclude" data-exclude="${esc(d.id)}" aria-pressed="${excluded.has(d.id)}"
+            aria-label="Exclude ${esc(d.title||d.path)}">Exclude</button>
+        </span>
+      </div>
+    </li>`).join("") || (documents.length ? '<li class="empty">No document matches that filter.</li>' : "");
+}
+$("docs").addEventListener("click", e => {
+  const pin = e.target.closest("[data-pin]"), ex = e.target.closest("[data-exclude]");
+  if(pin){ const id = pin.dataset.pin; pinned.has(id) ? pinned.delete(id) : (pinned.add(id), excluded.delete(id)); renderDocs(); }
+  if(ex){ const id = ex.dataset.exclude; excluded.has(id) ? excluded.delete(id) : (excluded.add(id), pinned.delete(id)); renderDocs(); }
+});
+$("doc-filter").addEventListener("input", renderDocs);
+
+function renderAudit(entries){
+  $("audit-empty").hidden = entries.length > 0;
+  $("audit-body").innerHTML = entries.map(e => `<tr>
+    <td style="white-space:nowrap">${ago(e.time_secs)}</td>
+    <td class="goal-cell">${esc(e.goal||"—")}</td>
+    <td class="hide-sm mono">${esc(e.tool||"goal")}</td>
+    <td class="num">${fmt(e.budget)}</td><td class="num">${fmt(e.used)}</td>
+    <td class="num hide-sm">${fmt(e.chunks)}</td>
+    <td class="hide-sm sha" title="${esc(e.sha256||"")}">${esc((e.sha256||"").slice(0,10))}…</td>
+  </tr>`).join("");
+}
+
+async function refresh(){
+  if(demo){
+    renderStatus(DEMO.status); documents = DEMO.documents;
+    documents.forEach(d=>{ if(d.pinned) pinned.add(d.id); });
+    renderDocs(); renderAudit(DEMO.audit); return;
   }
-  setOnline(true);
-  return data;
+  const [s, d, a] = await Promise.all([
+    api("/api/status"), api("/api/documents"), api("/api/audit").catch(()=>({entries:[]}))
+  ]);
+  renderStatus(s);
+  documents = d.documents || [];
+  documents.forEach(doc=>{ if(doc.pinned) pinned.add(doc.id); });
+  renderDocs(); renderAudit(a.entries || []);
 }
-const apiGet  = p => api(p);
-const apiPost = (p, body) => api(p, { method: "POST", body: JSON.stringify(body || {}) });
+$("audit-refresh").addEventListener("click", () => refresh().catch(()=>{}));
 
-function setOnline(on){
-  if (state.online === on) { renderStatus(); return; }
-  const was = state.online;
-  state.online = on;
-  $("#offlineBanner").classList.toggle("hidden", on);
-  if (on && was === false) toast("Daemon connected");
-  renderStatus();
-  renderEvidence();   // empty-state copy depends on connectivity
-}
-
-/* ---------------- status bar + agent pill ---------------- */
-function renderStatus(){
-  const s = state.status, on = state.online;
-  const dot = $("#daemonDot"), txt = $("#daemonTxt");
-  dot.className = "dot " + (on ? "on" : on === false ? "off" : "");
-  txt.textContent = on ? "Daemon connected" : on === false ? "Daemon offline" : "Connecting…";
-  $("#statDocs").textContent   = s ? fmt(s.documents) + " documents" : "— documents";
-  $("#statChunks").textContent = s ? fmt(s.chunks) + " chunks" : "— chunks";
-  $("#statTokens").textContent = s ? fmt(s.tokens_indexed) + " tokens indexed" : "— tokens indexed";
-  $("#statUptime").textContent = s && on ? fmtUptime(s.uptime_secs) : "";
-  $("#statLatency").textContent = state.lastLatency == null ? "last query —" : "last query " + state.lastLatency + " ms";
-  if (s && s.version) $("#versionLine").textContent = "v" + s.version + " · evidence packages · offline-first";
-
-  const mcp = (s && s.mcp) || {};
-  const tools = Array.isArray(mcp.tools) ? mcp.tools : [];
-  const mcpBtn = $("#statMcp");
-  mcpBtn.textContent = on
-    ? (mcp.running ? "MCP live · " + tools.length + " tools" : "MCP not running")
-    : "MCP —";
-  mcpBtn.title = tools.length ? "MCP tools: " + tools.join(", ") : "MCP agent status";
-
-  const pill = $("#agentPill"), adot = $("#agentDot"), atxt = $("#agentTxt");
-  const live = !!(on && mcp.running);
-  pill.classList.toggle("live", live);
-  adot.className = "dot " + (live ? "on" : on === false ? "off" : "");
-  atxt.textContent = !on ? "AGENT OFFLINE" : mcp.running ? "AGENT LIVE · " + tools.length + " TOOLS" : "AGENT IDLE";
-  pill.title = live && tools.length ? "MCP tools: " + tools.join(", ")
-             : on ? "Daemon up; MCP server not running"
-             : "Start the daemon: foldmark serve";
-}
-
-async function refreshStatus(){
-  try {
-    state.status = await apiGet("/api/status");
-    renderStatus(); renderRoots();
-  } catch { /* setOnline(false) already handled in api() */ }
-}
-async function refreshDocuments(){
-  try {
-    const docs = await apiGet("/api/documents");
-    state.documents = Array.isArray(docs) ? docs : [];
-  } catch { state.documents = state.documents || []; }
-  renderDocuments(); renderEvidence();
-}
-async function refreshAll(){ await refreshStatus(); await refreshDocuments(); renderStatus(); }
-
-/* ---------------- library ---------------- */
-function kindOf(doc){
-  const k = String(doc.kind || "").toLowerCase();
-  if (k) return k;
-  const m = String(doc.path || doc.title || "").match(/\.([a-z0-9]+)$/i);
-  return m ? m[1].toLowerCase() : "doc";
-}
-function renderRoots(){
-  const roots = (state.status && state.status.roots) || [];
-  $("#rootsList").innerHTML = roots.map(r =>
-    `<div class="root" title="${esc(r)}">${ICONS.folder}<span>${esc(r)}</span></div>`).join("");
-}
-function renderDocuments(){
-  const list = $("#docList"), docs = state.documents;
-  $("#docCount").textContent = state.online ? fmt(docs.length) : "—";
-  if (!state.online) {
-    list.innerHTML = `<div class="empty-lib"><b>No library yet</b>
-      The daemon is offline, so there is nothing to show. Run <code>foldmark serve</code>,
-      open <code>127.0.0.1:8765</code>, then index a folder above.</div>`;
-    return;
-  }
-  if (!docs.length) {
-    list.innerHTML = `<div class="empty-lib"><b>Index your first folder</b>
-      Paste a folder path above — lecture notes, a repo, a downloads folder — and press
-      <b>Index</b>. Foldmark chunks and indexes it locally; then describe a goal and it
-      assembles a token-budgeted evidence package with citations.</div>`;
-    return;
-  }
-  list.innerHTML = docs.map(d => {
-    const kind = kindOf(d), color = KIND_COLORS[kind] || "#5f6368";
-    const title = d.title || String(d.path || "Untitled").split(/[\\/]/).pop();
-    return `<button class="doc" data-doc-title="${esc(title)}" title="${esc(d.path || title)} — search this document">
-      <span class="ic-badge" style="background:${color}">${esc(kind.slice(0,4).toUpperCase())}</span>
-      <span class="meta"><b>${esc(title)}</b>
-      <small>${esc(kind.toUpperCase())} · ${fmtBytes(d.bytes)} · ${fmt(d.chunks)} chunks${d.modified ? " · " + esc(fmtWhen(d.modified)) : ""}</small></span>
-      <span class="tk">${fmtK(d.tokens)}<small>tokens</small></span>
-    </button>`;
-  }).join("");
-}
-$("#docList").addEventListener("click", e => {
-  const btn = e.target.closest("[data-doc-title]");
-  if (!btn) return;
-  const q = btn.dataset.docTitle.replace(/\.[a-z0-9]+$/i, "");
-  $("#searchInput").value = q;
-  runSearch(q);
-  $("#searchInput").focus();
+/* ---------- index a folder ---------- */
+$("index-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const path = $("index-path").value.trim(), note = $("index-note"), btn = $("index-btn");
+  if(!path){ note.textContent = "Give me a folder path first."; note.className = "note err"; return; }
+  if(demo){ note.textContent = "Preview only — start foldmark serve to index for real."; note.className = "note err"; return; }
+  btn.disabled = true; note.className = "note"; note.textContent = "Indexing…";
+  try{
+    const r = await post("/api/index", {path});
+    note.className = "note ok";
+    note.textContent = `Done in ${fmt(r.ms)} ms — ${fmt(r.indexed)} indexed, ${fmt(r.unchanged)} unchanged, ${fmt(r.skipped)} skipped.`;
+    $("index-path").value = "";
+    await refresh();
+  }catch(err){ note.className = "note err"; note.textContent = "Could not index that: " + err.message; }
+  finally{ btn.disabled = false; }
 });
 
-/* search */
-let searchSeq = 0, searchTimer = null;
-function scorePct(score, max){
-  const s = Number(score) || 0;
-  if (s > 0 && s <= 1) return Math.round(s * 100);
-  if (max > 0) return Math.max(2, Math.round(s / max * 100));
-  return 0;
-}
-function scoreLabel(score){
-  const s = Number(score) || 0;
-  return s > 0 && s <= 1 ? Math.round(s * 100) + "% match" : "score " + s.toFixed(2);
-}
-async function runSearch(q){
-  q = (q || "").trim();
-  const box = $("#searchResults");
-  $("#searchClear").classList.toggle("hidden", !q);
-  if (!q) { box.innerHTML = ""; return; }
-  if (!state.online) {
-    box.innerHTML = `<p class="lib-note">Daemon offline — search needs the local index. Run <code>foldmark serve</code>.</p>`;
-    return;
-  }
-  const seq = ++searchSeq;
-  box.innerHTML = `<div class="lib-loading"><span class="spin"></span>Searching chunks…</div>`;
-  try {
-    const hits = await apiGet("/api/search?q=" + encodeURIComponent(q) + "&limit=12");
-    if (seq !== searchSeq) return;
-    renderStatus();
-    if (!Array.isArray(hits) || !hits.length) {
-      box.innerHTML = `<p class="lib-note">No chunks match “${esc(q)}”. Try fewer or different terms.</p>`;
-      return;
+/* ---------- search ---------- */
+$("search-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const q = $("search-q").value.trim(), note = $("search-note");
+  if(!q) return;
+  let hits;
+  try{
+    if(demo){
+      const words = q.toLowerCase().split(/\s+/);
+      hits = DEMO.documents.filter(d=>words.some(w=>(d.title+" "+d.path).toLowerCase().includes(w)))
+        .map((d,i)=>({score:0.9-i*0.11,citation:d.path.split(/[\\/]/).pop()+" §1",title:d.title,path:d.path,
+          heading:"",line:1,snippet:"Sample hit from the preview data — the real search reads your indexed chunks.",
+          why:["preview data"]}));
+    } else {
+      hits = (await api("/api/search?q=" + encodeURIComponent(q) + "&limit=12")).hits || [];
     }
-    const max = Math.max(...hits.map(h => Number(h.score) || 0));
-    box.innerHTML = hits.map(h => {
-      const pinned = state.pinned.has(h.chunk_id);
-      return `<article class="hit">
-        <b>${esc(h.title || "Untitled")}</b>
-        <div class="cite">${esc(h.citation || h.path || "")}</div>
-        <p>${esc(h.snippet || "")}</p>
-        <div class="hit-foot">
-          <span class="score"><span class="bar"><i style="width:${scorePct(h.score, max)}%"></i></span>
-          <span class="val">${esc(scoreLabel(h.score))}</span></span>
-          <span class="tkn">${fmt(h.tokens)} tk</span>
-          <span class="acts"><button class="act" data-search-pin="${esc(h.chunk_id)}" aria-pressed="${pinned}"
-            title="Pin this chunk into the next package">${ICONS.pin}${pinned ? "Pinned" : "Pin"}</button></span>
-        </div></article>`;
-    }).join("");
-  } catch (err) {
-    if (seq !== searchSeq) return;
-    box.innerHTML = `<p class="lib-note">${esc(err.message)}</p>`;
-  }
-}
-$("#searchInput").addEventListener("input", e => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => runSearch(e.target.value), 280);
-});
-$("#searchInput").addEventListener("keydown", e => {
-  if (e.key === "Enter") { clearTimeout(searchTimer); runSearch(e.target.value); }
-  if (e.key === "Escape") { e.target.value = ""; runSearch(""); }
-});
-$("#searchClear").addEventListener("click", () => {
-  $("#searchInput").value = ""; runSearch(""); $("#searchInput").focus();
-});
-$("#searchResults").addEventListener("click", e => {
-  const btn = e.target.closest("[data-search-pin]");
-  if (!btn) return;
-  togglePin(btn.dataset.searchPin, true);
-  runSearch($("#searchInput").value);
+  }catch(err){ note.textContent = "Search failed: " + err.message; return; }
+  note.textContent = hits.length ? "" : "No hits. Try fewer, plainer words.";
+  $("hits").innerHTML = hits.map(h => `<li class="hit">
+    <div class="cite">${esc(h.citation || h.path)}${h.line ? " · line " + fmt(h.line) : ""}</div>
+    ${h.heading ? `<div style="font-weight:600;font-size:13.5px">${esc(h.heading)}</div>` : ""}
+    <p class="snip">${esc(h.snippet||"")}</p>
+    ${(h.why&&h.why.length) ? `<div class="why">${esc(h.why.join(" · "))} · score ${Number(h.score).toFixed(2)}</div>` : ""}
+  </li>`).join("");
 });
 
-/* indexing */
-async function indexFolder(path){
-  path = (path || "").trim();
-  if (!path) { toast("Paste a folder path first", "err"); $("#indexPath").focus(); return; }
-  if (state.indexing) return;
-  state.indexing = true;
-  const btn = $("#indexBtn");
-  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>Indexing…';
-  try {
-    const r = await apiPost("/api/index", { path });
-    toast(`Indexed ${fmt(r.indexed)} file${r.indexed === 1 ? "" : "s"}` +
-          (r.skipped ? `, skipped ${fmt(r.skipped)} unchanged` : "") +
-          ` · ${fmt(r.documents)} documents, ${fmt(r.chunks)} chunks` +
-          (r.ms != null ? ` · ${fmt(r.ms)} ms` : ""));
-    $("#indexPath").value = "";
-    await refreshAll();
-  } catch (err) {
-    toast("Index failed: " + err.message, "err");
-  } finally {
-    state.indexing = false;
-    btn.disabled = false; btn.textContent = "Index";
-    renderStatus();
-  }
-}
-$("#indexForm").addEventListener("submit", e => { e.preventDefault(); indexFolder($("#indexPath").value); });
-
-async function reindexRoots(){
-  const roots = (state.status && state.status.roots) || [];
-  if (!state.online) { toast("Daemon offline — run `foldmark serve` first", "err"); return; }
-  if (!roots.length) {
-    toast("No indexed roots yet — add a folder first");
-    $("#indexPath").focus();
-    return;
-  }
-  const btn = $("#tbReindex");
-  btn.disabled = true;
-  try {
-    let indexed = 0, skipped = 0;
-    for (const root of roots) {
-      const r = await apiPost("/api/index", { path: root });
-      indexed += Number(r.indexed) || 0;
-      skipped += Number(r.skipped) || 0;
-    }
-    toast(`Reindexed ${roots.length} root${roots.length === 1 ? "" : "s"}: ${fmt(indexed)} updated, ${fmt(skipped)} unchanged`);
-    await refreshAll();
-  } catch (err) {
-    toast("Reindex failed: " + err.message, "err");
-  } finally { btn.disabled = false; renderStatus(); }
-}
-$("#tbReindex").addEventListener("click", reindexRoots);
-$("#retryBtn").addEventListener("click", async () => { await refreshAll(); if (!state.online) toast("Still offline — is `foldmark serve` running?", "err"); });
-
-/* ---------------- composer: model + budget + meter ---------------- */
-function renderModelOptions(){
-  $("#modelSel").innerHTML = MODELS.map(m =>
-    `<option value="${m.id}" ${m.id === state.model ? "selected" : ""}>${esc(m.label)} · ${fmtK(m.ctx)} ctx</option>`).join("");
-}
-function renderPresets(){
-  $("#budgetPresets").innerHTML = BUDGET_PRESETS.map(p =>
-    `<button class="tchip ${state.budget === p ? "on" : ""}" data-preset="${p}" aria-pressed="${state.budget === p}">${fmtK(p)}</button>`).join("");
-}
-function setBudget(v, fromSlider){
-  v = Math.max(100, Math.round(Number(v) || 4000));
-  state.budget = v;
-  store.set("budget", v);
-  const range = $("#budgetRange"), num = $("#budgetNum");
-  range.value = Math.min(Number(range.max), Math.max(Number(range.min), v));
-  if (document.activeElement !== num || !fromSlider) num.value = v;
-  renderPresets(); renderMeter();
-}
-function usedTokens(){ return state.result ? Number(state.result.used_tokens) || 0 : 0; }
-function renderMeter(){
-  const used = usedTokens(), budget = state.budget, m = modelInfo();
-  const pct = budget > 0 ? Math.round(used / budget * 100) : 0;
-  const meter = $("#meter");
-  meter.classList.toggle("over", used > budget);
-  meter.setAttribute("aria-valuenow", Math.min(100, pct));
-  $("#meterFill").style.width = Math.min(100, pct) + "%";
-  const ctxPct = (budget / m.ctx * 100);
-  const ctxTxt = ctxPct < 1 ? ctxPct.toFixed(1) : Math.round(ctxPct);
-  let left;
-  if (!state.result) left = `<span>Budget is ${ctxTxt}% of ${esc(m.label)}'s ${fmtK(m.ctx)} context</span>`;
-  else if (used > budget) left = `<span class="over-txt">${fmt(used - budget)} over budget — exclude blocks or raise the budget</span>`;
-  else left = `<span>${fmt(budget - used)} tokens free</span>`;
-  $("#meterMeta").innerHTML =
-    `<span><b>${fmt(used)}</b> / ${fmt(budget)} tokens${state.result ? " · " + pct + "% of budget" : ""}</span>` +
-    (state.pinned.size ? `<span>${state.pinned.size} pinned</span>` : "") +
-    (state.excluded.size ? `<span>${state.excluded.size} excluded</span>` : "") +
-    `<span class="sp"></span>` + left +
-    (budget > m.ctx ? `<span class="over-txt">Budget exceeds ${esc(m.label)} context (${fmtK(m.ctx)})</span>` : "");
-  $("#toolbarBudget").innerHTML = state.result
-    ? `Package <b>${fmt(used)}</b> / ${fmt(budget)} tokens`
-    : `Budget <b>${fmt(budget)}</b> tokens`;
-}
-$("#modelSel").addEventListener("change", e => {
-  state.model = e.target.value;
-  store.set("model", state.model);
-  renderMeter();
-  if (state.result) buildGoal({ quiet: true });
+/* ---------- budget controls ---------- */
+const range = $("budget-range"), budgetInput = $("budget");
+range.addEventListener("input", () => { budgetInput.value = range.value; budgetHint(); });
+budgetInput.addEventListener("input", () => {
+  const v = Math.min(64000, Math.max(500, Number(budgetInput.value)||8000));
+  range.value = v; budgetHint();
 });
-$("#budgetRange").addEventListener("input", e => setBudget(e.target.value, true));
-$("#budgetRange").addEventListener("change", () => { if (state.result) buildGoal({ quiet: true }); });
-$("#budgetNum").addEventListener("input", e => setBudget(e.target.value));
-$("#budgetNum").addEventListener("change", () => { if (state.result) buildGoal({ quiet: true }); });
-$("#budgetPresets").addEventListener("click", e => {
-  const b = e.target.closest("[data-preset]");
-  if (!b) return;
-  setBudget(Number(b.dataset.preset));
-  if (state.result) buildGoal({ quiet: true });
-});
-const goalEl = $("#goal");
-function autosizeGoal(){
-  goalEl.style.height = "auto";
-  goalEl.style.height = Math.min(190, goalEl.scrollHeight) + "px";
+function budgetHint(){
+  const v = Number(budgetInput.value) || 0;
+  $("budget-note").textContent =
+    v <= 2000 ? "Very tight. Only the strongest passages survive — good for a focused question." :
+    v <= 8000 ? "A firm ceiling, not a target. Smaller budgets force harder choices." :
+    v <= 32000 ? "Roomy. Expect broader coverage, and more for the model to wade through." :
+                 "Large. Most models handle this, but relevance usually beats volume.";
 }
-goalEl.addEventListener("input", () => { autosizeGoal(); store.set("goal", goalEl.value); });
+budgetHint();
 
-/* ---------------- goal building ---------------- */
-function goalPayload(){
+/* ---------- goal ---------- */
+function goalBody(){
   return {
-    goal: goalEl.value.trim(),
-    budget_tokens: state.budget,
-    model: state.model,
-    pinned: [...state.pinned],
-    excluded: [...state.excluded]
+    goal: $("goal").value.trim(),
+    budget: Number(budgetInput.value) || 8000,
+    model: $("model").value.trim(),
+    session_id: $("session").value.trim(),
+    pin: [...pinned], exclude: [...excluded]
   };
 }
-function setBuilding(on){
-  state.building = on;
-  const btn = $("#buildBtn");
-  btn.disabled = on;
-  $("#tbBuild").disabled = on;
-  btn.querySelector("#buildBtnTxt").textContent = on ? "Building…" : "Build evidence";
-  btn.querySelector(".ic, .spin")?.remove();
-  btn.insertAdjacentHTML("afterbegin", on ? '<span class="spin"></span>' : ICONS.zap);
-}
-async function buildGoal(opts){
-  opts = opts || {};
-  const goal = goalEl.value.trim();
-  if (!goal) {
-    toast("Write a goal first — what should the evidence prepare you for?", "err");
-    goalEl.focus();
-    return;
-  }
-  if (state.building) return;
-  setBuilding(true);
-  $("#goalError").innerHTML = "";
-  if (!opts.quiet || !state.result) renderEvidenceSkeleton();
-  try {
-    const r = await apiPost("/api/goal", goalPayload());
-    state.result = r;
-    /* Server is the source of truth for pin state on returned blocks. */
-    (r.evidence || []).forEach(ev => { if (ev.pinned) state.pinned.add(ev.chunk_id); });
-    persistPins();
-    renderEvidence(); renderOmitted(); renderPreview(); renderMeter(); renderStatus();
-    if (!opts.quiet) {
-      const n = (r.evidence || []).length;
-      toast(n ? `Package built: ${n} evidence block${n === 1 ? "" : "s"}, ${fmt(r.used_tokens)} of ${fmt(r.budget_tokens)} tokens`
-              : "No evidence matched that goal within budget");
-    }
-  } catch (err) {
-    $("#goalError").innerHTML = `<div class="error-box" role="alert">${ICONS.warn}
-      <span><b>Could not build evidence.</b> ${esc(err.message)}</span>
-      <button class="btn ghost" id="goalRetry">Retry</button></div>`;
-    $("#goalRetry").addEventListener("click", () => buildGoal());
-    renderEvidence();
-  } finally { setBuilding(false); }
-}
-$("#buildBtn").addEventListener("click", () => buildGoal());
-$("#tbBuild").addEventListener("click", () => buildGoal());
+function renderResult(r){
+  lastPackage = r.package || "";
+  const pct = r.budget ? Math.min(100, Math.round(r.used / r.budget * 100)) : 0;
+  $("meter-used").textContent = fmt(r.used) + " tokens";
+  $("meter-of").textContent = "of " + fmt(r.budget) + " budget · " + pct + "%" +
+    (r.used > r.budget ? " — over budget; see the omitted list" : "");
+  const meter = $("meter");
+  meter.classList.toggle("over", r.used > r.budget);
+  meter.setAttribute("aria-valuenow", pct);
+  $("meter-fill").style.width = pct + "%";
+  const m = r.manifest || {};
+  $("manifest").innerHTML =
+    `<span>Session <b class="mono">${esc(r.session_id||"—")}</b></span>` +
+    (m.delta_chunks ? `<span class="delta">Δ ${fmt(m.delta_chunks)} chunk${m.delta_chunks===1?"":"s"} changed since this session's last package</span>`
+                    : `<span>No session delta — full package</span>`) +
+    (m.sha256 ? `<span>Checksum <b class="mono" title="${esc(m.sha256)}">${esc(m.sha256.slice(0,12))}…</b></span>` : "") +
+    (m.created_secs ? `<span>Prepared ${ago(m.created_secs)}</span>` : "");
+  if(r.session_id) $("session").value = r.session_id;
+  $("package").textContent = lastPackage;
 
-/* ---------------- evidence rendering ---------------- */
-function renderEvidenceSkeleton(){
-  $("#evidenceList").innerHTML = [92, 78, 86].map(w =>
-    `<div class="skel" aria-hidden="true"><i style="width:${w}%"></i><i style="width:${w - 18}%"></i><i style="width:42%"></i></div>`).join("");
-  $("#omittedWrap").innerHTML = "";
-}
-function emptyEvidenceHTML(){
-  if (state.online === false) return `<div class="empty-state">
-    <div class="big-ic">${ICONS.book}</div>
-    <b>The shell is ready; the daemon is not</b>
-    Start it with <code>foldmark serve</code> and open <code>http://127.0.0.1:8765/</code>.<br>
-    Your goal, model and budget above are saved locally and will be waiting.
-    <br><button class="btn ghost" data-act="retry">Retry connection</button></div>`;
-  if (state.online && !state.documents.length) return `<div class="empty-state">
-    <div class="big-ic">${ICONS.book}</div>
-    <b>Nothing indexed yet</b>
-    Add a folder in the library panel — lecture notes, a repository, a downloads folder.<br>
-    Foldmark chunks it locally, then this page turns a goal into a cited, token-budgeted package.
-    <br><button class="btn primary" data-act="focus-index">Index a folder</button></div>`;
-  return `<div class="empty-state">
-    <div class="big-ic">${ICONS.spark}</div>
-    <b>Describe the goal, get the evidence</b>
-    Foldmark ranks every indexed chunk against your goal, fits the best of them into the
-    token budget, and shows exactly what was omitted and why. Pin what must stay,
-    exclude what must go — the package rebuilds around your choices.
-    <br><button class="btn primary" data-act="build">Build evidence</button></div>`;
-}
-function renderEvidence(){
-  const list = $("#evidenceList"), r = state.result;
-  const evs = (r && r.evidence) || [];
-  $("#evidenceCount").textContent = r ? "· " + evs.length : "";
-  renderWarnings();
-  if (!r) { list.innerHTML = emptyEvidenceHTML(); $("#omittedWrap").innerHTML = ""; return; }
-  if (!evs.length) {
-    list.innerHTML = `<div class="empty-state">
-      <div class="big-ic">${ICONS.search}</div>
-      <b>No evidence fit this goal</b>
-      Nothing in the index matched within ${fmt(r.budget_tokens)} tokens. Try broader wording,
-      a larger budget, or index more material. Anything held back is listed below with its reason.
-      <br><button class="btn ghost" data-act="focus-goal">Edit goal</button></div>`;
-    renderOmitted();
-    return;
-  }
-  const max = Math.max(...evs.map(e => Number(e.score) || 0), 0);
-  list.innerHTML = evs.map(ev => {
-    const pinned = state.pinned.has(ev.chunk_id) || !!ev.pinned;
-    const text = String(ev.text || "");
-    const long = text.length > 620;
-    return `<article class="ev" data-chunk="${esc(ev.chunk_id)}">
-      <div class="ev-head"><h4>${esc(ev.title || "Untitled")}</h4>
-        ${pinned ? `<span class="pin-badge">${ICONS.pin}Pinned</span>` : ""}</div>
-      <div class="cite">${esc(ev.citation || "")}${ev.path ? " · " + esc(ev.path) : ""}</div>
-      <p class="text ${long ? "clamped" : ""}">${esc(text)}</p>
-      ${long ? `<button class="more" data-more>Show full chunk</button>` : ""}
-      <div class="ev-foot">
-        <span class="score" title="Relevance ${esc(scoreLabel(ev.score))}">
-          <span class="bar"><i style="width:${scorePct(ev.score, max)}%"></i></span>
-          <span class="val">${esc(scoreLabel(ev.score))}</span></span>
-        <span class="tkn">${fmt(ev.tokens)} tokens</span>
-        <span class="acts">
-          <button class="act" data-pin="${esc(ev.chunk_id)}" aria-pressed="${pinned}"
-            title="${pinned ? "Unpin — let ranking decide" : "Pin — always include this chunk"}">
-            ${ICONS.pin}${pinned ? "Pinned" : "Pin"}</button>
-          <button class="act exclude" data-exclude="${esc(ev.chunk_id)}" aria-pressed="false"
-            title="Exclude this chunk and rebuild">${ICONS.ban}Exclude</button>
-        </span>
-      </div></article>`;
-  }).join("");
-  renderOmitted();
-}
-function renderWarnings(){
-  const w = (state.result && state.result.warnings) || [];
-  $("#warnings").innerHTML = w.map(x =>
-    `<div class="warning" role="status">${ICONS.warn}<span>${esc(x)}</span></div>`).join("");
-}
-function renderOmitted(){
-  const wrap = $("#omittedWrap"), r = state.result;
-  const omitted = (r && r.omitted) || [];
-  if (!r || !omitted.length) { wrap.innerHTML = ""; return; }
-  const held = omitted.reduce((a, o) => a + (Number(o.tokens) || 0), 0);
-  wrap.innerHTML = `<section class="omitted ${state.omittedOpen ? "open" : ""}" aria-label="Omitted evidence">
-    <button class="omitted-head" id="omittedHead" aria-expanded="${state.omittedOpen}">
-      ${ICONS.warn}<span><b>${omitted.length} item${omitted.length === 1 ? "" : "s"} omitted</b>
-      (${fmt(held)} tokens held back). Nothing is silently dropped — review the reasons.</span>
-      ${ICONS.chev}</button>
-    <div class="omitted-body">${omitted.map(o => {
-      const excluded = state.excluded.has(o.chunk_id);
-      return `<div class="omit-item">
-        <span class="meta"><b>${esc(o.title || "Untitled")}</b>
-        <small>${esc(o.citation || "")}${o.reason ? " — " + esc(o.reason) : ""}</small></span>
-        <span class="tkn">${fmt(o.tokens)} tk</span>
-        <span class="acts">
-          ${excluded
-            ? `<button class="act" data-unexclude="${esc(o.chunk_id)}" title="Allow this chunk again and rebuild">${ICONS.plus}Restore</button>`
-            : `<button class="act" data-omit-pin="${esc(o.chunk_id)}" title="Pin this chunk into the package and rebuild">${ICONS.pin}Include</button>`}
-        </span></div>`;
-    }).join("")}</div></section>`;
-  $("#omittedHead").addEventListener("click", () => {
-    state.omittedOpen = !state.omittedOpen;
-    renderOmitted();
-  });
+  const ev = r.evidence || [];
+  $("evidence-empty").hidden = ev.length > 0;
+  $("evidence").innerHTML = ev.map(e => `<li>
+    <span class="cite">${esc(e.citation)}</span>
+    <span class="facts">score ${Number(e.score).toFixed(2)} <span class="scorebar" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,Number(e.score)*100))}%"></i></span> · ${fmt(e.tokens)} tok</span>
+    ${(e.why&&e.why.length) ? `<p class="why">${esc(e.why.join("; "))}.</p>` : ""}
+    ${e.text ? `<details><summary>Read the passage</summary><div class="text">${esc(e.text)}</div></details>` : ""}
+  </li>`).join("");
+
+  const om = r.omitted || [];
+  $("omitted-empty").hidden = om.length > 0;
+  $("omitted").innerHTML = om.map(o => `<li>
+    <span class="cite">${esc(o.citation)}</span>
+    <span class="reason"> — ${esc(o.reason||"left out")}</span>
+    <span class="small"> (score ${Number(o.score).toFixed(2)})</span>
+  </li>`).join("");
+
+  $("result").classList.add("on");
+  $("audit-no").textContent = "3.";
+  $("complaints-no").textContent = "4.";
+  $("result").scrollIntoView({behavior:"smooth", block:"start"});
 }
 
-/* pin / exclude actions — always rebuild around the choice */
-function togglePin(chunkId, fromSearch){
-  if (state.pinned.has(chunkId)) { state.pinned.delete(chunkId); toast("Unpinned — ranking decides again"); }
-  else { state.pinned.add(chunkId); state.excluded.delete(chunkId); toast("Pinned — always included in the package"); }
-  persistPins(); renderMeter();
-  if (state.result && !fromSearch) buildGoal({ quiet: true });
-  else if (state.result && fromSearch) buildGoal({ quiet: true });
-  else renderEvidence();
-}
-function excludeChunk(chunkId){
-  state.excluded.add(chunkId);
-  state.pinned.delete(chunkId);
-  persistPins(); renderMeter();
-  toast("Excluded — rebuilding without it");
-  if (state.result) buildGoal({ quiet: true });
-}
-function restoreChunk(chunkId){
-  state.excluded.delete(chunkId);
-  persistPins(); renderMeter();
-  toast("Restored — rebuilding");
-  if (state.result) buildGoal({ quiet: true });
-}
-function clearPins(){
-  if (!state.pinned.size && !state.excluded.size) { toast("No pins or exclusions to clear"); return; }
-  state.pinned.clear(); state.excluded.clear();
-  persistPins(); renderMeter();
-  toast("Pins and exclusions cleared");
-  if (state.result) buildGoal({ quiet: true }); else renderEvidence();
-}
-$("#tbClearPins").addEventListener("click", clearPins);
-$("#pane-evidence").addEventListener("click", e => {
-  const pin = e.target.closest("[data-pin]");
-  const ex = e.target.closest("[data-exclude]");
-  const omitPin = e.target.closest("[data-omit-pin]");
-  const unex = e.target.closest("[data-unexclude]");
-  const more = e.target.closest("[data-more]");
-  const act = e.target.closest("[data-act]");
-  if (pin) togglePin(pin.dataset.pin);
-  else if (ex) excludeChunk(ex.dataset.exclude);
-  else if (omitPin) { if (!state.pinned.has(omitPin.dataset.omitPin)) togglePin(omitPin.dataset.omitPin); }
-  else if (unex) restoreChunk(unex.dataset.unexclude);
-  else if (more) {
-    const p = more.closest(".ev").querySelector(".text");
-    const clamped = p.classList.toggle("clamped");
-    more.textContent = clamped ? "Show full chunk" : "Show less";
-  }
-  else if (act) {
-    if (act.dataset.act === "build") buildGoal();
-    if (act.dataset.act === "retry") refreshAll();
-    if (act.dataset.act === "focus-index") $("#indexPath").focus();
-    if (act.dataset.act === "focus-goal") { goalEl.focus(); goalEl.select(); }
-  }
+$("goal-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = goalBody(), note = $("goal-note"), btn = $("goal-btn");
+  if(!body.goal){ note.textContent = "State the goal first — one plain sentence is enough."; note.className = "note err"; $("goal").focus(); return; }
+  btn.disabled = true; note.className = "note"; note.textContent = "Reading your index…";
+  try{
+    const r = demo ? demoGoal(body) : await post("/api/goal", body);
+    lastBody = body;
+    renderResult(r);
+    note.textContent = demo ? "Sample package — preview only." : "";
+    if(!demo) refresh().catch(()=>{});
+  }catch(err){ note.className = "note err"; note.textContent = "That failed: " + err.message; }
+  finally{ btn.disabled = false; }
+});
+$("goal").addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); $("goal-form").requestSubmit(); }
 });
 
-/* ---------------- package preview, copy, export ---------------- */
-function renderPreview(){
-  const r = state.result, pre = $("#packagePre"), info = $("#previewInfo");
-  if (!r || !r.package_markdown) {
-    pre.textContent = "No package yet. Write a goal above and press Build evidence (Ctrl+Enter).";
-    info.textContent = "Build evidence to generate the package.";
-    return;
-  }
-  pre.textContent = r.package_markdown;
-  info.textContent = `${fmt(r.used_tokens)} tokens · ${(r.evidence || []).length} blocks · ` +
-    `${modelInfo().label} · ${fmt(r.package_markdown.length)} characters`;
-}
-async function copyPackage(){
-  const md = state.result && state.result.package_markdown;
-  if (!md) { toast("Build evidence first — there is no package to copy yet", "err"); return; }
-  try {
-    await navigator.clipboard.writeText(md);
-    toast(`Package copied — ${fmt(usedTokens())} tokens, citations included`);
-  } catch {
+$("copy-btn").addEventListener("click", async () => {
+  const note = $("copy-note");
+  try{ await navigator.clipboard.writeText(lastPackage); note.className = "note ok"; note.textContent = "Copied. Paste it into any AI chat."; }
+  catch(e){
     const ta = document.createElement("textarea");
-    ta.value = md; ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch {}
-    ta.remove();
-    toast(ok ? "Package copied" : "Copy failed — select the preview text manually", ok ? "" : "err");
+    ta.value = lastPackage; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+    note.className = "note ok"; note.textContent = "Copied. Paste it into any AI chat.";
   }
-}
-function downloadMarkdown(filename, markdown){
-  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
+});
+$("download-btn").addEventListener("click", async () => {
+  const note = $("copy-note");
+  let filename = "foldmark-package.md", content = lastPackage;
+  if(!demo && lastBody){
+    try{ const r = await post("/api/export", lastBody); filename = r.filename || filename; content = r.package || content; }
+    catch(e){ note.className = "note err"; note.textContent = "Export failed: " + e.message; return; }
+  }
   const a = document.createElement("a");
-  a.href = url;
-  a.download = filename || "foldmark-package.md";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-async function exportPackage(){
-  if (!goalEl.value.trim()) { toast("Write a goal first, then export", "err"); goalEl.focus(); return; }
-  if (state.exporting) return;
-  state.exporting = true;
-  const btn = $("#exportBtn");
-  btn.disabled = true;
-  try {
-    const r = await apiPost("/api/export", goalPayload());
-    if (!r || !r.markdown) throw new Error("Daemon returned an empty package");
-    downloadMarkdown(r.filename, r.markdown);
-    toast("Exported " + (r.filename || "foldmark-package.md"));
-    renderStatus();
-  } catch (err) {
-    if (state.result && state.result.package_markdown) {
-      downloadMarkdown("foldmark-package.md", state.result.package_markdown);
-      toast("Export endpoint unavailable — downloaded the current preview instead", "err");
-    } else {
-      toast("Export failed: " + err.message, "err");
-    }
-  } finally { state.exporting = false; btn.disabled = false; }
-}
-$("#copyBtn").addEventListener("click", copyPackage);
-$("#tbCopy").addEventListener("click", copyPackage);
-$("#downloadBtn").addEventListener("click", exportPackage);
-$("#exportBtn").addEventListener("click", exportPackage);
-
-/* ---------------- tabs ---------------- */
-function switchTab(name){
-  state.tab = name;
-  document.querySelectorAll(".tab").forEach(t =>
-    t.setAttribute("aria-selected", String(t.dataset.tab === name)));
-  $("#pane-evidence").classList.toggle("hidden", name !== "evidence");
-  $("#pane-preview").classList.toggle("hidden", name !== "preview");
-}
-document.querySelector(".tabs").addEventListener("click", e => {
-  const t = e.target.closest("[data-tab]");
-  if (t) switchTab(t.dataset.tab);
+  a.href = URL.createObjectURL(new Blob([content], {type:"text/markdown"}));
+  a.download = filename; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+  note.className = "note ok"; note.textContent = "Saved as " + filename + ".";
 });
 
-/* ---------------- menus ---------------- */
-const MENUS = [
-  { label: "File", items: [
-    { label: "Index folder…", hint: "", run: () => { $("#indexPath").focus(); $("#indexPath").select(); } },
-    { label: "Reindex all roots", run: reindexRoots },
-    { sep: true },
-    { label: "Export package (.md)", hint: "Ctrl+E", run: exportPackage },
-    { label: "Copy package markdown", run: copyPackage }
-  ]},
-  { label: "View", items: [
-    { label: "Evidence tab", hint: "1", run: () => switchTab("evidence") },
-    { label: "Package preview tab", hint: "2", run: () => switchTab("preview") },
-    { sep: true },
-    { label: "Dark theme (Dark Studio)", check: () => document.documentElement.dataset.theme === "dark", run: toggleTheme },
-    { label: "Command palette", hint: "Ctrl+K", run: openPalette }
-  ]},
-  { label: "Goal", items: [
-    { label: "Build evidence", hint: "Ctrl+Enter", run: () => buildGoal() },
-    { label: "Focus goal", run: () => { goalEl.focus(); goalEl.select(); } },
-    { label: "Clear pins & exclusions", run: clearPins }
-  ]},
-  { label: "Help", items: [
-    { label: "Keyboard shortcuts", hint: "?", run: openShortcuts },
-    { label: "About Foldmark Studio", run: openAbout }
-  ]}
-];
-let openMenuIdx = -1;
-function renderMenus(){
-  $("#menus").innerHTML = MENUS.map((m, i) =>
-    `<button class="menu-btn" data-menu="${i}" aria-haspopup="true" aria-expanded="${openMenuIdx === i}">${esc(m.label)}</button>`
-  ).join("") + (openMenuIdx >= 0 ? menuPopHTML(MENUS[openMenuIdx]) : "");
-  const pop = $("#menus .menu-pop");
-  if (pop) {
-    const btn = $(`#menus [data-menu="${openMenuIdx}"]`);
-    pop.style.left = btn.offsetLeft + "px";
+/* ---------- complaints & feedback ----------
+   Submissions go to GitHub Issues, prefilled: the button opens GitHub with
+   title and body filled in and the person reviews and submits it there.
+   Nothing is sent from this page. Copy is the no-GitHub fallback. */
+$("c-version").addEventListener("input", () => { complaintVersionTouched = true; });
+(function guessPlatform(){
+  const ua = navigator.userAgent || "";
+  const guess = /Android/i.test(ua) ? "Android" : /Windows/i.test(ua) ? "Windows" : null;
+  if(guess){
+    const radio = document.querySelector('input[name="c-platform"][value="' + guess + '"]');
+    if(radio) radio.checked = true;
   }
+})();
+function complaintText(){
+  const pick = name => (document.querySelector('input[name="'+name+'"]:checked')||{}).value || "";
+  const type = pick("c-type") || "Complaint";
+  const happened = $("c-happened").value.trim();
+  const firstLine = happened.split(/\n/).map(s=>s.trim()).filter(Boolean)[0] || "Feedback from the app";
+  const title = "[" + type + "] " + (firstLine.length > 72 ? firstLine.slice(0,72).trimEnd() + "…" : firstLine);
+  const body = [
+    "**Type:** " + type,
+    "**Foldmark version:** " + ($("c-version").value.trim() || "not given"),
+    "**Platform:** " + (pick("c-platform") || "not given"),
+    "",
+    "## What happened",
+    happened || "(not described)",
+    "",
+    "## What I expected",
+    $("c-expected").value.trim() || "(not described)",
+    "",
+    "## Steps to reproduce",
+    $("c-steps").value.trim() || "(not given)"
+  ].join("\n");
+  return {title, body, happened};
 }
-function menuPopHTML(menu){
-  return `<div class="menu-pop" role="menu">` + menu.items.map((it, i) => it.sep
-    ? `<div class="menu-sep"></div>`
-    : `<button class="menu-item" role="menuitem" data-menu-item="${i}">
-         <span class="check">${it.check && it.check() ? "✓" : ""}</span>
-         <span>${esc(it.label)}</span>
-         ${it.hint ? `<kbd class="hint">${esc(it.hint)}</kbd>` : ""}
-       </button>`).join("") + `</div>`;
+function complaintNote(msg, cls){
+  const n = $("c-note"); n.textContent = msg;
+  n.className = "note" + (cls ? " " + cls : "");
 }
-function closeMenus(){ if (openMenuIdx !== -1) { openMenuIdx = -1; renderMenus(); } }
-$("#menus").addEventListener("click", e => {
-  const btn = e.target.closest("[data-menu]");
-  const item = e.target.closest("[data-menu-item]");
-  if (btn) {
-    const i = Number(btn.dataset.menu);
-    openMenuIdx = openMenuIdx === i ? -1 : i;
-    renderMenus();
-  } else if (item && openMenuIdx >= 0) {
-    const run = MENUS[openMenuIdx].items[Number(item.dataset.menuItem)].run;
-    closeMenus();
-    if (run) run();
+function complaintReady(){
+  const c = complaintText();
+  if(!c.happened){
+    complaintNote("Tell us what happened first — one plain sentence is enough to start.", "err");
+    $("c-happened").focus();
+    return null;
   }
-});
-$("#menus").addEventListener("mouseover", e => {
-  const btn = e.target.closest("[data-menu]");
-  if (btn && openMenuIdx >= 0 && Number(btn.dataset.menu) !== openMenuIdx) {
-    openMenuIdx = Number(btn.dataset.menu);
-    renderMenus();
+  return c;
+}
+$("complaint-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const c = complaintReady(); if(!c) return;
+  const url = "https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml"
+    + "&title=" + encodeURIComponent(c.title)
+    + "&body=" + encodeURIComponent(c.body);
+  if(url.length > 7500){
+    complaintNote("That is longer than a GitHub link can carry. Use “Copy the text instead”, then paste it into a new issue — nothing you wrote is lost.", "err");
+    return;
   }
+  complaintNote("Opening GitHub with your message filled in. Review it there — remember, issues are public — then press “Submit new issue”.", "ok");
+  window.open(url, "_blank", "noopener");
 });
-document.addEventListener("click", e => {
-  if (openMenuIdx >= 0 && !e.target.closest("#menus")) closeMenus();
-});
-
-/* ---------------- overlays: palette + dialogs ---------------- */
-function closeOverlay(){
-  $("#overlayRoot").innerHTML = "";
-}
-function openOverlay(html){
-  $("#overlayRoot").innerHTML = `<div class="overlay" id="overlay">${html}</div>`;
-  $("#overlay").addEventListener("mousedown", e => { if (e.target.id === "overlay") closeOverlay(); });
-}
-const ACTIONS = [
-  { id:"build",   icon:ICONS.zap,     label:"Build evidence",            sub:"Rank chunks against the goal and fit the budget", hint:"Ctrl+Enter", run:() => buildGoal() },
-  { id:"export",  icon:ICONS.dl,      label:"Export package (.md)",      sub:"Download the markdown package with citations",    hint:"Ctrl+E",     run:exportPackage },
-  { id:"copy",    icon:ICONS.copy,    label:"Copy package markdown",     sub:"Copy the current package to the clipboard",       hint:"",           run:copyPackage },
-  { id:"theme",   icon:ICONS.moon,    label:"Toggle dark theme",         sub:"Docs Calm ⇄ Dark Studio",                         hint:"",           run:toggleTheme },
-  { id:"goal",    icon:ICONS.target,  label:"Focus goal",                sub:"Jump to the goal composer",                       hint:"",           run:() => { goalEl.focus(); goalEl.select(); } },
-  { id:"search",  icon:ICONS.search,  label:"Search library",            sub:"Search indexed chunks",                           hint:"/",          run:() => $("#searchInput").focus() },
-  { id:"index",   icon:ICONS.folder,  label:"Index a folder…",           sub:"Add documents, code or notes to the index",       hint:"",           run:() => { $("#indexPath").focus(); $("#indexPath").select(); } },
-  { id:"reindex", icon:ICONS.refresh, label:"Reindex all roots",         sub:"Pick up changed files; unchanged are skipped",    hint:"",           run:reindexRoots },
-  { id:"tab-ev",  icon:ICONS.layers,  label:"Show evidence tab",         sub:"Ranked, cited evidence blocks",                   hint:"1",          run:() => switchTab("evidence") },
-  { id:"tab-pv",  icon:ICONS.eye,     label:"Show package preview tab",  sub:"The exact markdown that gets exported",           hint:"2",          run:() => switchTab("preview") },
-  { id:"clear",   icon:ICONS.ban,     label:"Clear pins & exclusions",   sub:"Let ranking decide everything again",             hint:"",           run:clearPins },
-  { id:"keys",    icon:ICONS.keys,    label:"Keyboard shortcuts",        sub:"Every shortcut in one place",                     hint:"?",          run:openShortcuts },
-  { id:"about",   icon:ICONS.info,    label:"About Foldmark Studio",     sub:"Version, daemon and MCP status",                  hint:"",           run:openAbout }
-];
-let paletteSel = 0, paletteItems = ACTIONS;
-function openPalette(){
-  paletteSel = 0; paletteItems = ACTIONS;
-  openOverlay(`<div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
-    <div class="palette-input">${ICONS.search}
-      <input id="paletteInput" type="text" placeholder="Type a command…" aria-label="Type a command" autocomplete="off">
-      <kbd>esc</kbd></div>
-    <div class="palette-list" id="paletteList" role="listbox"></div>
-    <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-      <span><kbd>Enter</kbd> run</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> palette</span>
-      <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> build</span></div>
-  </div>`);
-  const input = $("#paletteInput");
-  renderPaletteList("");
-  input.focus();
-  input.addEventListener("input", () => { paletteSel = 0; renderPaletteList(input.value); });
-  input.addEventListener("keydown", e => {
-    if (e.key === "ArrowDown") { e.preventDefault(); paletteSel = Math.min(paletteItems.length - 1, paletteSel + 1); renderPaletteList(input.value, true); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); paletteSel = Math.max(0, paletteSel - 1); renderPaletteList(input.value, true); }
-    else if (e.key === "Enter") { e.preventDefault(); runPaletteItem(paletteSel); }
-  });
-}
-function renderPaletteList(query, keepSel){
-  const q = query.trim().toLowerCase();
-  paletteItems = ACTIONS.filter(a => !q || (a.label + " " + a.sub).toLowerCase().includes(q));
-  if (!keepSel) paletteSel = 0;
-  paletteSel = Math.max(0, Math.min(paletteSel, paletteItems.length - 1));
-  const list = $("#paletteList");
-  if (!list) return;
-  list.innerHTML = paletteItems.length
-    ? paletteItems.map((a, i) => `<button class="palette-item ${i === paletteSel ? "sel" : ""}"
-        role="option" aria-selected="${i === paletteSel}" data-palette="${i}">
-        ${a.icon}<span>${esc(a.label)}<small>${esc(a.sub)}</small></span>
-        ${a.hint ? `<kbd class="hint">${esc(a.hint)}</kbd>` : ""}</button>`).join("")
-    : `<div class="palette-empty">No command matches “${esc(query)}”.</div>`;
-  const sel = list.querySelector(".palette-item.sel");
-  if (sel) sel.scrollIntoView({ block: "nearest" });
-}
-function runPaletteItem(i){
-  const a = paletteItems[i];
-  if (!a) return;
-  closeOverlay();
-  a.run();
-}
-$("#overlayRoot").addEventListener("click", e => {
-  const item = e.target.closest("[data-palette]");
-  if (item) runPaletteItem(Number(item.dataset.palette));
-  if (e.target.closest("[data-close-dialog]")) closeOverlay();
-});
-$("#cmdPill").addEventListener("click", openPalette);
-$("#themeBtn").addEventListener("click", toggleTheme);
-$("#statMcp").addEventListener("click", openAbout);
-
-function openShortcuts(){
-  openOverlay(`<div class="dialog" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-    <h2>Keyboard shortcuts</h2>
-    <p>Foldmark is keyboard-first: compose, build, pin, export — hands stay home.</p>
-    <div class="keys">
-      <span>Command palette</span><span class="combo"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>
-      <span>Build evidence</span><span class="combo"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
-      <span>Export package</span><span class="combo"><kbd>Ctrl</kbd>+<kbd>E</kbd></span>
-      <span>Evidence / preview tab</span><span class="combo"><kbd>1</kbd> / <kbd>2</kbd></span>
-      <span>Search library</span><span class="combo"><kbd>/</kbd></span>
-      <span>This dialog</span><span class="combo"><kbd>?</kbd></span>
-      <span>Close dialog, palette or menu</span><span class="combo"><kbd>Esc</kbd></span>
-    </div>
-    <div class="close-row"><button class="btn primary" data-close-dialog>Done</button></div>
-  </div>`);
-  $("#overlayRoot [data-close-dialog]").focus();
-}
-function openAbout(){
-  const s = state.status, mcp = (s && s.mcp) || {}, tools = Array.isArray(mcp.tools) ? mcp.tools : [];
-  openOverlay(`<div class="dialog" role="dialog" aria-modal="true" aria-label="About Foldmark Studio">
-    <h2>Foldmark Studio${s && s.version ? " " + esc(s.version) : " 6.0"}</h2>
-    <p>Offline-first evidence packages: describe a goal, and Foldmark ranks your indexed
-    documents, code and notes into a token-budgeted, fully cited markdown package for an AI chat.
-    Nothing leaves this device.</p>
-    <p><b>Daemon:</b> ${state.online ? "connected" : "offline — run <code>foldmark serve</code> and open <code>http://127.0.0.1:8765/</code>"}
-    ${s ? `<br><b>Index:</b> ${fmt(s.documents)} documents · ${fmt(s.chunks)} chunks · ${fmt(s.tokens_indexed)} tokens
-    ${s.roots && s.roots.length ? "<br><b>Roots:</b> " + s.roots.map(r => "<code>" + esc(r) + "</code>").join(" ") : ""}
-    <br><b>Uptime:</b> ${esc(fmtUptime(s.uptime_secs))}` : ""}</p>
-    <p><b>MCP agent:</b> ${mcp.running ? "running" : "not running"}
-    ${tools.length ? "<br><b>Tools:</b> " + tools.map(t => "<code>" + esc(t) + "</code>").join(" ") : ""}</p>
-    <p>Design: Docs Calm (quiet paper, one blue for interactive elements) with a Dark Studio
-    variant — command palette, agent status, amber signal on blue-black.</p>
-    <div class="close-row"><button class="btn primary" data-close-dialog>Done</button></div>
-  </div>`);
-  $("#overlayRoot [data-close-dialog]").focus();
-}
-
-/* ---------------- keyboard ---------------- */
-const isTyping = el => el && (el.tagName === "TEXTAREA" || el.tagName === "SELECT" ||
-  (el.tagName === "INPUT" && !["range", "checkbox", "radio"].includes(el.type)) || el.isContentEditable);
-document.addEventListener("keydown", e => {
-  const mod = e.ctrlKey || e.metaKey;
-  if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); $("#overlay") ? closeOverlay() : openPalette(); return; }
-  if (mod && e.key === "Enter") { e.preventDefault(); buildGoal(); return; }
-  if (mod && e.key.toLowerCase() === "e") { e.preventDefault(); exportPackage(); return; }
-  if (e.key === "Escape") { closeOverlay(); closeMenus(); return; }
-  if (isTyping(e.target) || mod || e.altKey) return;
-  if (e.key === "1") switchTab("evidence");
-  else if (e.key === "2") switchTab("preview");
-  else if (e.key === "/") { e.preventDefault(); $("#searchInput").focus(); }
-  else if (e.key === "?") openShortcuts();
+$("c-copy").addEventListener("click", async () => {
+  const c = complaintReady(); if(!c) return;
+  const text = c.title + "\n\n" + c.body;
+  try{ await navigator.clipboard.writeText(text); }
+  catch(e){
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  complaintNote("Copied. Paste it into a GitHub issue, an email, or anywhere else — and thank you for writing it down.", "ok");
 });
 
-/* ---------------- init ---------------- */
-applyTheme(store.get("theme", "light") === "dark" ? "dark" : "light");
-renderMenus();
-renderModelOptions();
-goalEl.value = store.get("goal", "");
-autosizeGoal();
-setBudget(state.budget);
-renderStatus();
-renderDocuments();
-renderEvidence();
-renderPreview();
-refreshAll();
-setInterval(() => { if (!document.hidden) refreshStatus(); }, 15000);
+/* ---------- boot: live if the daemon answers, honest preview if not ---------- */
+(async () => {
+  try{
+    await api("/api/status");
+    demo = false; setDaemon(true);
+  }catch(e){
+    demo = true; setDaemon(false);
+    $("ledger-sub").textContent = "Sample figures for the preview — not your index.";
+    $("goal").value = "Explain how the token budget is enforced, and what happens when a pinned document alone exceeds it.";
+  }
+  try{ await refresh(); }catch(e){ /* status raced us; banner already tells the truth */ }
+  if(location.hash.includes("dark")) setTheme("dark");
+  if(demo && location.hash.includes("package")) $("goal-form").requestSubmit();
+})();
 </script>
 </body>
 </html>

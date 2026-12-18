@@ -1,414 +1,693 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="light">
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 6.0 — Verifiable, private, offline evidence for AI</title>
-<meta name="description" content="Foldmark indexes your local documents and answers: give me the evidence for this goal, in N tokens, with citations — and tell me what you left out. Rust core, daemon, MCP server, CLI and a thin UI. One ~740 KB binary, zero dependencies, nothing leaves your machine.">
+<title>Foldmark Studio — your files, ready for any AI, without leaving your computer</title>
+<meta name="description" content="Foldmark indexes your folders locally, then assembles a cited, token-budgeted context package for any AI chat, CLI, or MCP client. Nothing is uploaded.">
 <style>
+/* Same paper as the app: warm off-white, ink, clothbound green, pencil rust.
+   One column, left-aligned, numbered sections. A document, not a landing page. */
 :root{
-  --blue:#1a73e8; --blue-dark:#1557b0; --ink:#202124; --muted:#5f6368; --faint:#80868b;
-  --paper:#ffffff; --bg:#f8f9fa; --line:#dadce0; --line-soft:#e8eaed;
-  --amber:#f9ab00; --green:#188038; --red:#d93025; --chip:#e8f0fe;
-  --code-bg:#202124; --code-ink:#e8eaed;
-  --shadow:0 1px 2px rgba(60,64,67,.15),0 1px 6px rgba(60,64,67,.1);
-  --shadow-lg:0 4px 24px rgba(60,64,67,.18);
-  --radius:12px;
+  --paper:#f7f2e7; --sheet:#fffdf7; --ink:#201c16; --ink-2:#4d463c; --muted:#6f6455;
+  --rule:#ded3bd; --rule-soft:#e9e0cd; --green:#1f5c40; --green-wash:#e6efe7; --rust:#a64b1f;
+  --serif:Georgia,"Iowan Old Style","Palatino Linotype","Book Antiqua",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
 }
-html[data-theme="dark"]{
-  --blue:#8ab4f8; --blue-dark:#aecbfa; --ink:#e8eaed; --muted:#9aa0a6; --faint:#80868b;
-  --paper:#1f2124; --bg:#131416; --line:#3c4043; --line-soft:#2b2e31;
-  --chip:#26354d; --code-bg:#0d0e10; --code-ink:#e8eaed;
-  --shadow:0 1px 2px rgba(0,0,0,.5); --shadow-lg:0 4px 24px rgba(0,0,0,.6);
+@media (prefers-color-scheme:dark){
+  :root{--paper:#1b1712;--sheet:#241e17;--ink:#ede4d3;--ink-2:#cfc3ac;--muted:#a2947d;
+    --rule:#453a2c;--rule-soft:#372e23;--green:#8fc3a5;--green-wash:#26362b;--rust:#e0a071}
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--bg)}
-a{color:var(--blue);text-decoration:none}
-a:hover{text-decoration:underline}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}
-.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
-header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--paper) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line-soft)}
-.nav{display:flex;align-items:center;gap:28px;height:60px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;color:var(--ink)}
-.logo:hover{text-decoration:none}
-.mark{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--blue),#7b1fa2);display:grid;place-items:center;color:#fff;font-weight:700;font-size:15px}
-.nav nav{display:flex;gap:22px;margin-left:auto;flex-wrap:wrap}
-.nav nav a{color:var(--muted);font-size:14.5px}
-.nav nav a:hover{color:var(--ink);text-decoration:none}
-.btn{display:inline-flex;align-items:center;gap:8px;background:var(--blue);color:#fff!important;border:none;border-radius:999px;padding:10px 22px;font-size:15px;font-weight:500;cursor:pointer;box-shadow:var(--shadow)}
-.btn:hover{background:var(--blue-dark);text-decoration:none}
-.btn.ghost{background:transparent;color:var(--blue)!important;box-shadow:none;border:1px solid var(--line)}
-.btn.ghost:hover{background:var(--chip)}
-html[data-theme="dark"] .btn{color:#131416!important}
-.icon-btn{background:none;border:1px solid var(--line);border-radius:999px;width:38px;height:38px;cursor:pointer;color:var(--muted);font-size:16px}
-.hero{padding:84px 0 56px;text-align:center}
-.eyebrow{display:inline-block;background:var(--chip);color:var(--blue);border-radius:999px;padding:4px 14px;font-size:13px;font-weight:600;letter-spacing:.02em}
-h1{font-size:clamp(36px,6vw,60px);line-height:1.12;letter-spacing:-.02em;margin:22px auto 18px;max-width:820px;font-weight:650}
-h1 .grad{background:linear-gradient(90deg,var(--blue),#7b1fa2,#d93025);-webkit-background-clip:text;background-clip:text;color:transparent}
-.lede{font-size:20px;color:var(--muted);max-width:720px;margin:0 auto 14px}
-.quote{font-size:17px;font-style:italic;color:var(--ink);max-width:640px;margin:26px auto;background:var(--paper);border:1px solid var(--line-soft);border-left:4px solid var(--amber);border-radius:8px;padding:16px 22px;box-shadow:var(--shadow);text-align:left}
-.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:30px}
-.stats{display:flex;gap:0;justify-content:center;flex-wrap:wrap;margin:52px auto 0;max-width:860px;background:var(--paper);border:1px solid var(--line-soft);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
-.stat{flex:1 1 160px;padding:20px 12px;text-align:center;border-right:1px solid var(--line-soft)}
-.stat:last-child{border-right:none}
-.stat b{display:block;font-size:26px;letter-spacing:-.01em}
-.stat span{font-size:13px;color:var(--muted)}
-section{padding:64px 0 8px}
-h2{font-size:32px;letter-spacing:-.015em;margin:0 0 10px;font-weight:650}
-.sub{color:var(--muted);font-size:17px;max-width:720px;margin:0 0 32px}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}
-.card{background:var(--paper);border:1px solid var(--line-soft);border-radius:var(--radius);padding:26px;box-shadow:var(--shadow)}
-.card h3{margin:14px 0 8px;font-size:18px}
-.card p{color:var(--muted);margin:0;font-size:15px}
-.step-n{width:36px;height:36px;border-radius:50%;background:var(--chip);color:var(--blue);display:grid;place-items:center;font-weight:700}
-pre{background:var(--code-bg);color:var(--code-ink);border-radius:var(--radius);padding:20px 22px;overflow-x:auto;font:14px/1.65 ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;box-shadow:var(--shadow)}
-pre .c{color:#9aa0a6} pre .k{color:#8ab4f8} pre .s{color:#fdd663}
-code{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.92em;background:var(--chip);padding:1px 6px;border-radius:5px}
-pre code{background:none;padding:0}
-table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line-soft);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);font-size:15px}
-th,td{text-align:left;padding:12px 16px;border-bottom:1px solid var(--line-soft)}
-th{background:var(--bg);font-weight:600}
-tr:last-child td{border-bottom:none}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
-ul.tight{margin:0;padding-left:20px;color:var(--muted)}
-ul.tight li{margin:6px 0}
-ul.tight b{color:var(--ink)}
-/* demo */
-.demo{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-lg);overflow:hidden}
-.demo-bar{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
-.demo-bar .dot{width:11px;height:11px;border-radius:50%}
-.demo-title{font-weight:600}
-.demo-note{margin-left:auto;font-size:13px;color:var(--faint)}
-.demo-body{display:grid;grid-template-columns:1fr 1fr;min-height:480px}
-@media(max-width:820px){.demo-body{grid-template-columns:1fr}}
-.demo-left{padding:20px;border-right:1px solid var(--line-soft)}
-@media(max-width:820px){.demo-left{border-right:none;border-bottom:1px solid var(--line-soft)}}
-.demo-right{padding:20px;background:var(--bg)}
-label.fl{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:0 0 6px;text-transform:uppercase;letter-spacing:.05em}
-textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;padding:11px 13px;font:inherit;font-size:15px;background:var(--paper);color:var(--ink)}
-textarea{height:190px;resize:vertical;font-size:13.5px;line-height:1.55}
-textarea:focus,input:focus{outline:2px solid var(--blue);outline-offset:0;border-color:transparent}
-.goal-row{display:flex;gap:10px;margin-top:16px}
-.goal-row input{flex:1}
-.budget-row{display:flex;align-items:center;gap:14px;margin-top:18px}
-input[type=range]{flex:1;accent-color:var(--blue)}
-.meter{height:8px;background:var(--line-soft);border-radius:99px;overflow:hidden;margin-top:10px}
-.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--amber));width:0;transition:width .4s}
-.meter-label{font-size:13px;color:var(--muted);margin-top:6px}
-.ev{background:var(--paper);border:1px solid var(--line-soft);border-radius:10px;padding:14px 16px;margin-bottom:12px;box-shadow:var(--shadow)}
-.ev-head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
-.cite{font-size:13px;font-weight:600;color:var(--blue)}
-.tok{margin-left:auto;font-size:12.5px;color:var(--faint);white-space:nowrap}
-.score{height:5px;background:var(--line-soft);border-radius:99px;margin:8px 0}
-.score i{display:block;height:100%;background:var(--blue);border-radius:99px}
-.ev p{margin:0;font-size:14px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
-.omitted{border:1px dashed var(--line);border-radius:10px;padding:12px 16px;margin-bottom:10px;font-size:13.5px;color:var(--muted);background:var(--paper)}
-.omitted b{color:var(--amber)}
-.empty{color:var(--faint);text-align:center;padding:48px 20px;font-size:15px}
-.pkg{white-space:pre-wrap;word-break:break-word;font:12.5px/1.6 ui-monospace,Consolas,monospace;background:var(--code-bg);color:var(--code-ink);border-radius:10px;padding:16px;max-height:300px;overflow:auto}
-.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
-.tab{border:1px solid var(--line);background:var(--paper);color:var(--muted);border-radius:999px;padding:6px 16px;cursor:pointer;font-size:14px}
-.tab[aria-selected=true]{background:var(--chip);color:var(--blue);border-color:transparent;font-weight:600}
-details{background:var(--paper);border:1px solid var(--line-soft);border-radius:10px;padding:16px 20px;margin-bottom:12px;box-shadow:var(--shadow)}
-summary{cursor:pointer;font-weight:600}
-details p{color:var(--muted);margin:10px 0 0}
-footer{margin-top:80px;border-top:1px solid var(--line-soft);padding:36px 0 48px;color:var(--muted);font-size:14px}
-.kbd{font-family:ui-monospace,monospace;font-size:12px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--paper)}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:16.5px/1.65 var(--sans);
+  -webkit-font-smoothing:antialiased;overflow-x:clip}
+img,pre,table{max-width:100%}
+::selection{background:var(--green-wash)}
+a{color:var(--green);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:3px}
+.wrap{max-width:780px;margin:0 auto;padding:0 28px}
+.label{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+/* masthead */
+header{border-bottom:3px double var(--rule)}
+.masthead{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;padding:20px 0 16px}
+.wordmark{font:600 24px/1 var(--serif);margin:0}
+.wordmark .fold{color:var(--green)}
+.version{font:12px var(--mono);color:var(--muted);border:1px solid var(--rule);border-radius:99px;padding:2px 9px}
+.masthead nav{margin-left:auto;display:flex;gap:4px 20px;flex-wrap:wrap;font-size:14px}
+.masthead nav a{color:var(--ink-2);text-decoration:none;white-space:nowrap;
+  display:inline-flex;align-items:center;min-height:44px}
+.masthead nav a:hover{color:var(--green);text-decoration:underline}
+
+/* opening */
+.opening{padding:64px 0 8px}
+.opening .kicker{font:italic 16px var(--serif);color:var(--rust);margin:0 0 14px}
+h1 em{color:var(--green)}
+h1{font:600 clamp(33px,8.6vw,46px)/1.14 var(--serif);letter-spacing:-.018em;margin:0 0 22px;max-width:19ch}
+.lede{font-size:19px;line-height:1.6;color:var(--ink-2);margin:0 0 18px;max-width:60ch}
+.lede strong{color:var(--ink)}
+.opening p{max-width:62ch;color:var(--ink-2)}
+.get{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:30px 0 10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;
+  background:var(--green);color:#fffdf7;text-decoration:none;font-weight:600;cursor:pointer;
+  font:600 15px var(--sans);border:1px solid var(--green);border-radius:6px;padding:11px 22px}
+.btn:active{transform:translateY(1px)}
+@media (prefers-color-scheme:dark){.btn{color:#16211a}}
+.btn:hover{text-decoration:underline;text-underline-offset:3px}
+.btn.quiet{background:none;color:var(--green);border-color:var(--rule)}
+.get .small{font-size:13.5px;color:var(--muted)}
+
+/* contents, like the front of a notebook */
+.contents{border-top:2px solid var(--ink);margin:52px 0 0;padding-top:14px}
+.contents ol{list-style:none;counter-reset:c;margin:10px 0 0;padding:0;
+  columns:2;column-gap:48px}
+.contents li{counter-increment:c;padding:0;border-bottom:1px dotted var(--rule);break-inside:avoid}
+.contents li::before{content:counter(c) ". ";font:italic 600 14px var(--serif);color:var(--rust)}
+.contents a{color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;
+  min-height:44px;padding:6px 0}
+.contents a:hover{color:var(--green);text-decoration:underline}
+
+/* sections */
+section{padding:56px 0 4px;position:relative}
+.sec-no{font:italic 600 15px var(--serif);color:var(--rust);display:block;margin-bottom:4px}
+h2{font:600 30px/1.2 var(--serif);letter-spacing:-.012em;margin:0 0 16px;max-width:24ch}
+h3{font:600 19px var(--serif);margin:34px 0 8px}
+p{margin:0 0 16px;max-width:64ch}
+.dropcap::first-letter{font:600 52px/0.85 var(--serif);float:left;padding:6px 10px 0 0;color:var(--green)}
+p.dim,li.dim{color:var(--ink-2)}
+ul,ol.plain{margin:0 0 18px;padding-left:22px;max-width:62ch}
+li{margin-bottom:7px}
+li::marker{color:var(--rust)}
+.margin-note{border-left:2px solid var(--rust);padding:2px 0 2px 18px;margin:26px 0;
+  font:italic 16.5px/1.6 var(--serif);color:var(--ink-2);max-width:56ch}
+code{font-family:var(--mono);font-size:.88em;background:var(--sheet);overflow-wrap:anywhere;
+  border:1px solid var(--rule-soft);border-radius:4px;padding:1px 6px}
+pre{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;
+  padding:18px 20px;overflow-x:auto;margin:0 0 20px;scrollbar-width:thin;
+  -webkit-overflow-scrolling:touch}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin;margin:0 0 22px}
+.table-scroll table{margin:0}
+pre code{background:none;border:0;padding:0;font-size:13.5px;line-height:1.7;color:var(--ink)}
+pre .cm{color:var(--muted);font-style:italic}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:0 0 22px}
+th{text-align:left;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
+  padding:0 14px 8px 0;border-bottom:1px solid var(--rule)}
+td{padding:9px 14px 9px 0;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+td:first-child{white-space:nowrap}
+td code{white-space:nowrap}
+
+/* the three steps, as a numbered list with rules — not cards */
+.steps{list-style:none;counter-reset:s;margin:8px 0 6px;padding:0}
+.steps li{counter-increment:s;position:relative;padding:20px 0 20px 56px;border-top:1px solid var(--rule-soft)}
+.steps li:last-child{border-bottom:1px solid var(--rule-soft)}
+.steps li::before{content:counter(s);position:absolute;left:2px;top:16px;
+  font:italic 600 26px var(--serif);color:var(--green)}
+.steps h3{margin:0 0 5px}
+.steps p{margin:0;color:var(--ink-2)}
+
+/* faq */
+details{border-bottom:1px solid var(--rule-soft);padding:4px 0}
+details:first-of-type{border-top:1px solid var(--rule-soft)}
+summary{cursor:pointer;font-weight:600;padding:12px 0;list-style:none;
+  display:flex;align-items:center;min-height:52px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"— ";color:var(--rust);font-family:var(--serif)}
+details[open ] summary::before{content:"– "}
+details p{color:var(--ink-2);padding-bottom:10px}
+
+/* complaints & feedback — a letter, not a chat bubble */
+.write-form{margin-top:8px;max-width:640px}
+.write-form fieldset{border:0;margin:0 0 20px;padding:0;min-width:0}
+.write-form legend,.write-form .flabel{display:block;font-size:11px;font-weight:650;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 8px;padding:0}
+.write-form .field{margin:0 0 20px}
+.write-form .hint{font-size:13.5px;color:var(--muted);margin:6px 0 0}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.choices label{display:inline-flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;
+  border:1px solid var(--rule);border-radius:99px;padding:9px 16px 9px 13px;background:var(--sheet);
+  font-size:15px;color:var(--ink-2)}
+.choices input{accent-color:var(--green);width:18px;height:18px;margin:0;flex:none}
+.choices label:has(input:checked){border-color:var(--green);background:var(--green-wash);
+  color:var(--green);font-weight:650}
+.write-form input[type="text"],.write-form textarea{width:100%;background:var(--sheet);
+  border:1px solid var(--rule);border-radius:6px;padding:12px 14px;
+  font:16px/1.55 var(--sans);color:var(--ink)}
+.write-form input[type="text"]{min-height:52px}
+.write-form textarea{min-height:104px;resize:vertical}
+.write-form input:hover,.write-form textarea:hover{border-color:var(--muted)}
+.write-form input:focus,.write-form textarea:focus{border-color:var(--green);
+  outline:2px solid var(--green-wash);outline-offset:0}
+.public-warning{border-left:2px solid var(--rust);padding:2px 0 2px 18px;margin:26px 0;
+  max-width:60ch;color:var(--ink-2)}
+.public-warning strong{color:var(--rust)}
+.form-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.form-note{font-size:13.5px;color:var(--muted);margin:12px 0 0;min-height:1.4em}
+.form-note.err{color:var(--rust)} .form-note.ok{color:var(--green)}
+
+.ornament{text-align:center;color:var(--rust);font:italic 15px var(--serif);margin:64px auto 0;letter-spacing:.4em}
+footer{border-top:3px double var(--rule);margin-top:72px;padding:26px 0 56px;
+  font-size:13.5px;color:var(--muted)}
+footer .wrap{display:flex;gap:18px;flex-wrap:wrap;align-items:baseline}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+footer .spacer{flex:1}
+.colophon{font:italic 14px var(--serif)}
+
+/* Phone: a dedicated reading column, not a shrunk desktop.
+   One column, full-width actions, 44px+ targets, tables and code
+   scroll inside their own frames — the page itself never does. */
+@media (max-width:640px){
+  body{font-size:16.5px}
+  .wrap{padding:0 20px}
+  .masthead{gap:2px 12px;padding:16px 0 6px}
+  .wordmark{font-size:23px}
+  .masthead nav{margin-left:0;flex-basis:100%;gap:0 14px;justify-content:space-between;
+    border-top:1px solid var(--rule-soft);margin-top:10px}
+  .masthead nav a{font-size:14.5px}
+  .opening{padding:36px 0 4px}
+  .opening .kicker{font-size:15.5px}
+  .lede{font-size:17.5px;line-height:1.58}
+  .get{gap:10px;margin-top:26px}
+  .get .btn{flex:1 1 100%;min-height:54px;font-size:16px}
+  .get .small{flex-basis:100%;text-align:center}
+  .contents{margin-top:40px}
+  .contents ol{columns:1}
+  section{padding:44px 0 2px}
+  h2{font-size:26px}
+  h3{font-size:18px}
+  .dropcap::first-letter{font-size:44px;padding-right:8px}
+  .margin-note,.public-warning{padding-left:14px;font-size:16px}
+  .steps li{padding:18px 0 18px 40px}
+  .steps li::before{font-size:22px;top:17px}
+  pre{padding:14px 16px;border-radius:4px}
+  pre code{font-size:12.5px;line-height:1.65}
+  /* Tables become a ruled list on a phone: command, then what it does.
+     Nothing is clipped and nothing needs a sideways swipe to read. */
+  .table-scroll{overflow:visible}
+  .table-scroll table,.table-scroll tbody,.table-scroll tr,.table-scroll td{display:block;width:100%}
+  .table-scroll thead{display:none}
+  .table-scroll tr{padding:12px 0;border-bottom:1px solid var(--rule-soft)}
+  .table-scroll td{border:0;padding:0}
+  .table-scroll td:first-child{white-space:normal;margin-bottom:4px}
+  .table-scroll td:last-child{color:var(--ink-2)}
+  .choices label{flex:1 1 calc(50% - 4px);justify-content:flex-start}
+  .form-actions .btn{flex:1 1 100%;min-height:54px;font-size:16px}
+  .ornament{margin-top:48px}
+  footer{margin-top:52px;padding:22px 0 44px}
+  footer .wrap{gap:8px 18px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn:active{transform:none}}
 </style>
 </head>
 <body>
-<header><div class="wrap nav">
-  <a class="logo" href="#top"><span class="mark">F</span>Foldmark Studio</a>
-  <nav aria-label="Sections">
-    <a href="#demo">Live demo</a><a href="#how">How it works</a><a href="#cli">CLI</a>
-    <a href="#mcp">MCP</a><a href="#ui">UI</a><a href="#bench">Benchmarks</a><a href="#faq">FAQ</a>
-  </nav>
-  <button class="icon-btn" id="themeBtn" aria-label="Toggle dark theme" title="Toggle theme">◐</button>
-  <a class="btn" href="https://github.com/abdullahhassan5147-ops/foldmark-studio">GitHub</a>
-</div></header>
 
-<main id="top" class="wrap">
-  <div class="hero">
-    <span class="eyebrow">Version 6.0 · Rust core · daemon · MCP · CLI · UI</span>
-    <h1>Verifiable, private, offline <span class="grad">evidence for AI</span></h1>
-    <p class="lede">Foldmark indexes your local documents — notes, PDFs, DOCX, code, HTML, email, tables — and answers one question extremely well:</p>
-    <div class="quote">“Give me the evidence for this goal, in N tokens, with citations — and tell me what you left out.”</div>
-    <p class="lede">Nothing leaves your machine. No accounts, no cloud, no telemetry.</p>
-    <div class="cta">
-      <a class="btn" href="#demo">Try the live demo ↓</a>
-      <a class="btn ghost" href="https://github.com/abdullahhassan5147-ops/foldmark-studio">Get it on GitHub</a>
+<header>
+  <div class="wrap masthead">
+    <p class="wordmark"><span class="fold">Fold</span>mark Studio</p>
+    <span class="version">7.0</span>
+    <nav aria-label="Site">
+      <a href="#how">How it works</a>
+      <a href="#tutorial">Tutorial</a>
+      <a href="#commands">Commands</a>
+      <a href="#get">Get it</a>
+      <a href="#support">Support</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="opening">
+    <p class="kicker">A local context layer for whatever AI you already use.</p>
+    <h1>Your files, ready for any AI, in seconds — <em>without leaving your computer.</em></h1>
+    <p class="lede">Foldmark indexes the folders you point it at, on your own disk.
+      When you have a question, you state a goal and a token budget.
+      It hands back <strong>one package of the passages that actually bear on that goal</strong> —
+      each with a citation, a note on why it was included, and a list of what was left out and why.</p>
+    <p>Paste that package into ChatGPT, Claude, Gemini, a local model, or hand it to an agent over MCP.
+      The model gets evidence instead of your whole hard drive, and you get receipts instead of a shrug.
+      Your files themselves never move.</p>
+    <div class="get">
+      <a class="btn" href="#tutorial">Start the tutorial</a>
+      <a class="btn quiet" href="#get">Get it</a>
+      <span class="small">One Rust binary. No account, no cloud, no telemetry.</span>
     </div>
-    <div class="stats" role="list">
-      <div class="stat"><b>~740 KB</b><span>one binary, everything included</span></div>
-      <div class="stat"><b>0</b><span>external crates / dependencies</span></div>
-      <div class="stat"><b>~0.45 s</b><span>to index 79 files, 779 chunks</span></div>
-      <div class="stat"><b>1–2 ms</b><span>to build an 8,000-token package</span></div>
-      <div class="stat"><b>127.0.0.1</b><span>only — never exposed to a network</span></div>
-    </div>
+
+    <nav class="contents" aria-label="Contents">
+      <span class="label">Contents</span>
+      <ol>
+        <li><a href="#what">What it is, in plain words</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#tutorial">Tutorial — from install to first package</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#mcp">Using it from an AI agent (MCP)</a></li>
+        <li><a href="#privacy">Privacy, stated plainly</a></li>
+        <li><a href="#limits">Honest limits</a></li>
+        <li><a href="#get">Get it and build it</a></li>
+        <li><a href="#faq">Questions people ask</a></li>
+        <li><a href="#support">Support — getting help</a></li>
+        <li><a href="#complaints">Write to us — complaints &amp; feedback</a></li>
+      </ol>
+    </nav>
   </div>
 
-  <section id="demo">
-    <h2>Try it right here</h2>
-    <p class="sub">This is a <b>browser mini-demo</b> of the Goal engine — real chunking, relevance scoring and budget fitting, running entirely in this page. Paste your own text or use the sample, type a goal, set a token budget, and prepare an evidence package. The full version is the Rust binary below: it indexes whole folders, PDFs and code, and serves agents over MCP.</p>
-    <div class="demo">
-      <div class="demo-bar">
-        <span class="dot" style="background:#d93025"></span><span class="dot" style="background:#f9ab00"></span><span class="dot" style="background:#188038"></span>
-        <span class="demo-title">Foldmark — Goal</span>
-        <span class="demo-note">mini-demo · runs 100% in your browser · nothing is uploaded</span>
-      </div>
-      <div class="demo-body">
-        <div class="demo-left">
-          <label class="fl" for="srcText">Source document (edit or paste your own)</label>
-          <textarea id="srcText" spellcheck="false"></textarea>
-          <div class="goal-row">
-            <input type="text" id="goalInput" value="Explain database normalization and why it matters" aria-label="Goal">
-          </div>
-          <div class="budget-row">
-            <label class="fl" for="budget" style="margin:0">Budget</label>
-            <input type="range" id="budget" min="80" max="1200" step="20" value="420" aria-label="Token budget">
-            <b id="budgetVal">420 tokens</b>
-          </div>
-          <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
-          <div class="meter-label" id="meterLabel">Press Prepare to build a package.</div>
-          <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
-            <button class="btn" id="prepareBtn">Prepare evidence</button>
-            <button class="btn ghost" id="copyBtn" disabled>Copy package</button>
-          </div>
-        </div>
-        <div class="demo-right">
-          <div class="tabs" role="tablist">
-            <button class="tab" role="tab" aria-selected="true" data-tab="evidence">Evidence</button>
-            <button class="tab" role="tab" aria-selected="false" data-tab="omitted">Omitted</button>
-            <button class="tab" role="tab" aria-selected="false" data-tab="package">Package</button>
-          </div>
-          <div id="tab-evidence"><div class="empty">Your cited evidence cards will appear here.<br>Every chunk carries its source, heading and offset — so an AI (or you) can check it.</div></div>
-          <div id="tab-omitted" hidden><div class="empty">Relevant material that didn’t fit shows up here, with the reason why.</div></div>
-          <div id="tab-package" hidden><div class="empty">The exact Markdown package, ready to paste into any AI chat.</div></div>
-        </div>
-      </div>
-    </div>
+  <section id="what">
+    <span class="sec-no">1.</span>
+    <h2>What it is, in plain words</h2>
+    <p class="dropcap">AI chats are only as good as what you put in front of them. The usual options are bad ones:
+      paste a whole document and burn the context window, upload your files to somebody else's server,
+      or guess which three paragraphs mattered and hope you guessed right.</p>
+    <p>Foldmark is the librarian in between. It keeps a local index of your notes, documents, and code —
+      split into chunks, measured in tokens, watched for changes. You ask in terms of a goal
+      (<em>“explain how the budget is enforced”</em>), set a ceiling
+      (<em>“in at most 8,000 tokens”</em>), and it assembles the strongest evidence that fits,
+      ranked, deduplicated, and cited down to the section and line.</p>
+    <p class="margin-note">The budget is a ceiling, not a target. If the honest answer fits in 2,000 tokens,
+      Foldmark sends 2,000 — and tells you what it chose not to send.</p>
+    <p>Because the package is plain text with citations, it works with every model and outlives all of them.
+      Because the index lives on your machine, it works on a plane, in a dorm with bad Wi-Fi,
+      and on files you would never upload anywhere.</p>
   </section>
 
   <section id="how">
+    <span class="sec-no">2.</span>
     <h2>How it works</h2>
-    <p class="sub">Foldmark 5.0 was a powerful single-file HTML app, but manually building context packages and pasting them into a chat is exactly what AI agents are eliminating. 6.0 subtracts the sprawl and becomes agent-native.</p>
-    <div class="steps">
-      <div class="card"><div class="step-n">1</div><h3>Index</h3><p>A Rust core extracts text from notes, PDFs, DOCX, code, HTML, email and tables, masks obvious secrets <b>before</b> anything is stored, splits documents into heading-aware chunks (~1,100 chars, line numbers kept) and builds a BM25 inverted index. A daemon watches your folders and re-indexes automatically when files change.</p></div>
-      <div class="card"><div class="step-n">2</div><h3>Ask for a goal</h3><p>From the CLI, the UI, or an AI agent over MCP: <i>“Prepare me for the normalization viva, 6,000 tokens.”</i> Every chunk is ranked against the goal — BM25 with heading/title boosting and a phrase bonus.</p></div>
-      <div class="card"><div class="step-n">3</div><h3>Get a checkable package</h3><p>The best evidence is fitted into your budget with near-duplicate removal and a per-source diversity cap. Every chunk carries a citation. Relevant material that didn’t fit is listed with the reason. The package’s estimated size is guaranteed to fit the budget.</p></div>
-    </div>
+    <ol class="steps">
+      <li>
+        <h3>Index a folder, once</h3>
+        <p><code>foldmark index</code> reads the folder, extracts text, splits it along headings into
+          chunks, counts tokens, and masks anything that looks like a secret before it is stored.
+          A watcher notices edits afterwards, so the index stays current without re-indexing by hand.</p>
+      </li>
+      <li>
+        <h3>State a goal and a budget</h3>
+        <p>From the app, the command line, or an MCP client. Pin documents that must be included,
+          exclude ones that must never be. Reuse a session and Foldmark sends only the chunks that
+          changed since that session's last package — a delta, not a repeat.</p>
+      </li>
+      <li>
+        <h3>Get a cited package</h3>
+        <p>Passages admitted in relevance order until the next one would cross your ceiling.
+          Every passage carries its citation and the reason it earned its place.
+          Everything considered and set aside is listed with its reason — below the relevance bar,
+          a near-duplicate, or simply over budget. A checksum and an audit entry record exactly what was sent.</p>
+      </li>
+    </ol>
+    <p class="dim">That is the whole loop. There is no step four where your files visit a server.</p>
   </section>
 
-  <section id="cli">
-    <h2>The CLI</h2>
-    <p class="sub">One binary does everything. Index a folder, ask for evidence, search, serve the UI, or hand the whole thing to an agent.</p>
-<pre><code><span class="c"># Index a folder (PDF, DOCX, code, notes, email, tables…)</span>
-foldmark index D:\University\Semester5
-<span class="c"># Indexed 214 files (9 skipped) — 214 documents, 3912 chunks, ~612340 tokens</span>
+  <section id="tutorial">
+    <span class="sec-no">3.</span>
+    <h2>Tutorial — from install to first package</h2>
+    <p class="dropcap">Ten minutes, start to finish. This is the short version;
+      the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full tutorial</a>
+      walks through every command with real output, MCP setup, sessions, privacy
+      controls, and troubleshooting.</p>
+    <ol class="steps">
+      <li>
+        <h3>Install it</h3>
+        <p>On Windows, download <code>Foldmark-Studio-7.0.0-Setup.exe</code> from the
+          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases">releases page</a>
+          and run it. If Windows SmartScreen objects that the publisher is not recognised,
+          that is what an unsigned installer looks like — <em>More info</em>, then
+          <em>Run anyway</em>, or build from source instead and skip the question entirely.
+          On Android, install <code>foldmark-studio-7.0.0.apk</code> from the same page
+          (Android 8.0 or newer; sideloaded, not the Play Store, and it asks for no
+          permissions at all — not even internet).</p>
+      </li>
+      <li>
+        <h3>Index a folder</h3>
+        <p>Point Foldmark at your notes, documents, or code. It extracts text, splits it
+          into cited chunks, counts tokens, and masks anything that looks like a secret
+          before storing it. Indexing is incremental, so running it again is near-instant.</p>
+        <pre><code>foldmark index ~/notes
+foldmark status        <span class="cm"># documents, chunks, tokens, roots</span></code></pre>
+      </li>
+      <li>
+        <h3>State a goal, get a package</h3>
+        <p>Say what you need evidence for, and set a token ceiling. The budget is a hard
+          limit, not a target — if the honest evidence fits in 2,000 tokens, that is
+          what you get, with the leftovers listed and explained.</p>
+        <pre><code>foldmark goal "what did we decide about pricing?" --budget 8000
+foldmark goal "monthly rent" --out package.md   <span class="cm"># or save it to a file</span></code></pre>
+      </li>
+      <li>
+        <h3>Paste it into any AI chat</h3>
+        <p>The whole package — header, evidence, citations, footer — goes into ChatGPT,
+          Claude, Gemini, or a local model as one message. The instruction line at the
+          top tells the model to answer only from the evidence, cite inline, and admit
+          gaps instead of guessing. Read it first: it is plain text, and what you paste
+          is exactly what the chat sees.</p>
+      </li>
+      <li>
+        <h3>Or use the app, and keep going</h3>
+        <p><code>foldmark serve</code> opens the app at <code>http://127.0.0.1:8765</code>
+          on your own machine and watches your folders, re-indexing changes about a
+          second after you save. From there the
+          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full tutorial</a>
+          covers search with reasons, pinning and excluding passages, sessions that send
+          only what is new, the audit trail, <code>.foldmarkignore</code> privacy rules,
+          and handing the same tools to an agent over MCP.</p>
+      </li>
+    </ol>
+    <p class="margin-note">One quirk, verified and worth knowing: there is no per-command
+      help. <code>foldmark help</code> prints the whole command list;
+      <code>foldmark goal --help</code> treats “--help” as the goal.</p>
+  </section>
 
-<span class="c"># The heart of Foldmark: cited evidence, fitted to a budget</span>
-foldmark goal <span class="s">"Prepare me for the database normalization viva"</span> --budget 6000 --out viva.md
+  <section id="commands">
+    <span class="sec-no">4.</span>
+    <h2>Commands</h2>
+    <p>Everything the app does, the command line does too. The essentials:</p>
+    <pre><code><span class="cm"># Index a folder (run once; the watcher keeps it current)</span>
+foldmark index ~/notes
 
-<span class="c"># Raw ranked search, with latency printed</span>
-foldmark search <span class="s">"TCP congestion control"</span> --limit 10
+<span class="cm"># Ask for a package: a goal, and a hard token ceiling</span>
+foldmark goal "Explain how the token budget is enforced" --budget 8000
 
-foldmark status          <span class="c"># documents, chunks, tokens, watched roots</span>
-foldmark serve           <span class="c"># daemon + UI at http://127.0.0.1:8765</span>
-foldmark mcp             <span class="c"># MCP server over stdio, for AI agents</span>
-foldmark bench ~/notes   <span class="c"># honest numbers on your own corpus</span></code></pre>
-    <div class="grid2" style="margin-top:20px">
-      <div class="card"><h3><code>foldmark index &lt;folder-or-file&gt;</code></h3><p>Recursive. Supports <code>.txt .md .pdf .docx .html .csv .json .eml .mbox</code> and source code. Skips <code>.git</code>, <code>node_modules</code>, <code>target</code>, files over 64 MB and empties. Re-indexing replaces old documents. Secrets (API keys, <code>password = …</code>, bearer tokens, private-key markers) are masked before storage. The index persists in <code>~/.foldmark6/index.json</code>.</p></div>
-      <div class="card"><h3><code>foldmark goal "&lt;goal&gt;" [--budget N] [--model NAME] [--out FILE]</code></h3><p>Cited evidence package in Markdown, ready to paste into any AI chat. Budget defaults to 8,000 tokens. Token counts are honest estimates (~4 chars/token, adjusted) and are labelled as estimates everywhere — never dressed up as exact.</p></div>
-      <div class="card"><h3><code>foldmark serve [--port 8765] [--root FOLDER]</code></h3><p>The daemon: HTTP API + human UI on <code>127.0.0.1</code> only, never exposed to the network. Polls watched roots every 5 seconds and re-indexes on change.</p></div>
-      <div class="card"><h3><code>foldmark search / status / bench</code></h3><p>Ranked hits with score, source, heading and snippet; index statistics; and a benchmark that prints real index/search/goal timings on your own files — reproduce every number on this page yourself.</p></div>
+<span class="cm"># Search the index directly</span>
+foldmark search "token budget"
+
+<span class="cm"># What is indexed, and how big is it?</span>
+foldmark status
+
+<span class="cm"># Start the local app (daemon + web UI on your own machine)</span>
+foldmark serve        <span class="cm"># then open http://127.0.0.1:8765</span>
+
+<span class="cm"># Serve the same tools to an AI agent over MCP</span>
+foldmark mcp</code></pre>
+    <div class="table-scroll" tabindex="0" aria-label="Commands table, scrollable">
+    <table>
+      <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>foldmark index &lt;path&gt;</code></td><td>Index a folder or file. Reports what was indexed, unchanged, and skipped.</td></tr>
+        <tr><td><code>foldmark goal "…"</code></td><td>Assemble a cited context package for a goal, within a token budget.</td></tr>
+        <tr><td><code>foldmark search "…"</code></td><td>Ranked search over the index, with citations and match reasons.</td></tr>
+        <tr><td><code>foldmark status</code></td><td>Documents, chunks, tokens, indexed roots, watcher state.</td></tr>
+        <tr><td><code>foldmark serve</code></td><td>Run the local daemon and web app. Binds to your machine only.</td></tr>
+        <tr><td><code>foldmark mcp</code></td><td>Expose Foldmark as MCP tools over stdio for agents and editors.</td></tr>
+        <tr><td><code>foldmark bench &lt;folder&gt;</code></td><td>Honest speed numbers on your own corpus.</td></tr>
+        <tr><td><code>foldmark eval &lt;folder&gt; &lt;queries.tsv&gt;</code></td><td>Golden-question retrieval check; fails loudly if answers regress.</td></tr>
+        <tr><td><code>foldmark audit [--limit N]</code></td><td>What context was given to which tool, with checksums.</td></tr>
+        <tr><td><code>foldmark sessions</code></td><td>Agent sessions and their delta state.</td></tr>
+        <tr><td><code>foldmark version</code> · <code>foldmark help</code></td><td>Version, and the full command list.</td></tr>
+      </tbody>
+    </table>
     </div>
   </section>
 
   <section id="mcp">
-    <h2>For AI agents: MCP</h2>
-    <p class="sub">Foldmark speaks the Model Context Protocol over stdio JSON-RPC. Point any MCP client at it, and the agent asks your own documents for evidence mid-task — instead of you copy-pasting context packages by hand.</p>
-<pre><code>{
-  <span class="k">"mcpServers"</span>: {
-    <span class="k">"foldmark"</span>: { <span class="k">"command"</span>: <span class="s">"foldmark"</span>, <span class="k">"args"</span>: [<span class="s">"mcp"</span>] }
+    <span class="sec-no">5.</span>
+    <h2>Using it from an AI agent</h2>
+    <p>Foldmark speaks the Model Context Protocol, so an agent or editor can ask your files questions
+      without you copying anything. Point your MCP client at the binary:</p>
+    <pre><code>{
+  "mcpServers": {
+    "foldmark": {
+      "command": "foldmark",
+      "args": ["mcp"]
+    }
   }
 }</code></pre>
-    <table style="margin-top:20px">
-      <tr><th>Tool</th><th>Arguments</th><th>Returns</th></tr>
-      <tr><td><code>foldmark_goal</code></td><td><code>goal</code> (required), <code>budget_tokens</code>, <code>model</code></td><td>Cited evidence package + omitted review, fitted to the budget</td></tr>
-      <tr><td><code>foldmark_search</code></td><td><code>query</code> (required), <code>limit</code></td><td>Ranked hits with citations and snippets (JSON)</td></tr>
-      <tr><td><code>foldmark_status</code></td><td>—</td><td>Documents / chunks / tokens / roots (JSON)</td></tr>
-      <tr><td><code>foldmark_index</code></td><td><code>path</code> (required)</td><td>Indexes a folder/file, reports counts</td></tr>
-    </table>
+    <p>The agent gets tools to check status, search the index, index a new folder, and request a
+      goal package within a budget. It receives the same cited evidence you would — and every request
+      lands in the same local audit trail, so you can see afterwards exactly what an agent asked for
+      and what it was given.</p>
   </section>
 
-  <section id="ui">
-    <h2>The human UI</h2>
-    <p class="sub">Google-Docs calm — quiet paper sheet, toolbar, one blue reserved for interactive elements, progressive disclosure — crossed with a dark studio: command palette, live agent/MCP status, dark variant. Every control is wired to the real backend; there are no fake buttons.</p>
-    <div class="grid2">
-      <div class="card"><h3>Library &amp; search</h3><p>Indexed documents, add-folder + index, chunk search with pin-from-search.</p></div>
-      <div class="card"><h3>Goal composer</h3><p>Title-like goal input, model selector with context sizes, budget slider and meter showing used/budget and % of model context.</p></div>
-      <div class="card"><h3>Evidence cards</h3><p>Citation, score bar, token count, expandable text, <b>pin</b> / <b>exclude</b> — the goal re-runs instantly.</p></div>
-      <div class="card"><h3>Omitted panel &amp; package preview</h3><p>Everything left out, why, with one-click include. Then the exact Markdown, copy or download.</p></div>
-    </div>
-    <p style="color:var(--muted);margin-top:20px">Keyboard: <span class="kbd">Ctrl+K</span> palette · <span class="kbd">Ctrl+Enter</span> build · <span class="kbd">Ctrl+E</span> export · <span class="kbd">1</span>/<span class="kbd">2</span> tabs · <span class="kbd">/</span> search · <span class="kbd">?</span> shortcuts. Light/dark themes, persisted preferences, and an offline banner with recovery if the daemon stops.</p>
+  <section id="privacy">
+    <span class="sec-no">6.</span>
+    <h2>Privacy, stated plainly</h2>
+    <ul>
+      <li><strong>Nothing is uploaded.</strong> Indexing, ranking, and packaging happen on your machine.
+        The daemon listens on your own computer, not the network.</li>
+      <li><strong>No account, no telemetry, no analytics.</strong> There is no server to phone home to.</li>
+      <li><strong>Secrets are masked at index time.</strong> Text that looks like a key or credential is
+        redacted before it is stored, so it cannot slip into a package later.</li>
+      <li><strong>You see what leaves.</strong> A package is plain text you can read before pasting it anywhere.
+        The omitted list shows what was considered and withheld; the audit trail records every package made.</li>
+      <li><strong>Exclusions are absolute.</strong> Exclude a document and it is never included, pinned or not.</li>
+    </ul>
+    <p class="dim">One honest caveat: once you paste a package into a cloud AI chat, that chat's privacy
+      terms apply to what you pasted. Foldmark's job is to make sure you paste the smallest,
+      most relevant slice — and that you know exactly what was in it.</p>
   </section>
 
-  <section id="bench">
-    <h2>Benchmarks — measured, not promised</h2>
-    <p class="sub">Build VM (4 cores), indexing the Foldmark 5.0 source tree: 79 files, 779 chunks, ~209,847 tokens. Reproduce with <code>foldmark bench &lt;folder&gt;</code>. Target hardware is a Dell Latitude 7480 (i7-6600U, 8 GB) — this is comfortably inside it.</p>
-    <table>
-      <tr><th>Operation</th><th>Result</th></tr>
-      <tr><td>Index 79 files</td><td><b>436–628 ms</b></td></tr>
-      <tr><td>Search query</td><td><b>0.005–0.093 ms</b></td></tr>
-      <tr><td>Goal package (8,000-token budget, 27 evidence chunks, ~7,983 tokens used)</td><td><b>1.07–2.32 ms</b></td></tr>
-      <tr><td>Sample corpus index (7 files incl. PDF + DOCX)</td><td><b>21 ms</b></td></tr>
-      <tr><td>Binary size</td><td><b>758,936 B</b> Linux · <b>~710 KB</b> Windows</td></tr>
-      <tr><td>Peak memory (goal run)</td><td><b>~24.5 MB</b></td></tr>
-    </table>
+  <section id="limits">
+    <span class="sec-no">7.</span>
+    <h2>Honest limits</h2>
+    <p>A tool that claims to do everything usually does the important things badly. Foldmark's edges, as they stand:</p>
+    <ul>
+      <li><strong>Token counts are estimates.</strong> The budget is enforced firmly against those estimates,
+        but a given model's own tokenizer may count a little differently. Leave a small margin for tight windows.</li>
+      <li><strong>Text is the medium.</strong> Documents, spreadsheets, slides, e-books, email, notes,
+        and code index well. Scanned PDFs without a text layer need the optional local OCR
+        (<code>FOLDMARK_OCR=1</code>, desktop only) — still on your machine, never an upload.</li>
+      <li><strong>Ranking is hybrid, not magical.</strong> BM25, stemming, synonym expansion, and an offline
+        hashed concept vector — fast, explainable, and private, which is why every inclusion can state
+        its reason. It is not a neural embedding model, and it will not infer a connection that shares
+        no vocabulary with your goal; pinning exists for exactly that case.</li>
+      <li><strong>It is young.</strong> Version 7.0 is a living local layer, not a finished platform.
+        Expect rough edges, and expect them to be documented rather than hidden.</li>
+    </ul>
   </section>
 
-  <section id="install">
-    <h2>Install &amp; run</h2>
-    <div class="grid2">
-      <div class="card"><h3>Windows</h3>
-<pre style="box-shadow:none"><code>foldmark.exe index D:\Notes
-foldmark.exe goal <span class="s">"Explain TCP congestion control"</span> --budget 8000
-foldmark.exe serve</code></pre>
-      <p style="margin-top:12px">Then open <code>http://127.0.0.1:8765</code>.</p></div>
-      <div class="card"><h3>Linux / macOS, or build from source</h3>
-<pre style="box-shadow:none"><code>./foldmark index ~/notes
-./foldmark serve
-
-<span class="c"># or build it — stable Rust, zero other deps</span>
+  <section id="get">
+    <span class="sec-no">8.</span>
+    <h2>Get it and build it</h2>
+    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases">7.0.0 release</a>:
+      <code>Foldmark-Studio-7.0.0-Setup.exe</code> for Windows, or
+      <code>foldmark-studio-7.0.0.apk</code> for Android (8.0 or newer, sideloaded,
+      zero permissions). Then follow the <a href="#tutorial">tutorial</a> above, or the
+      <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full version on GitHub</a>.</p>
+    <p>Prefer to build it yourself? Foldmark is a single Rust binary with no external crates to fetch, so building it is short work:</p>
+    <pre><code>git clone https://github.com/abdullahhassan5147-ops/foldmark-studio.git
+cd foldmark-studio
 cargo build --release
-cargo test --release</code></pre>
-      <p style="margin-top:12px">The crate tree has <b>zero external crates</b>: JSON, DEFLATE (for PDF/DOCX), HTTP and MCP are implemented in-tree. Builds offline, no supply-chain surface.</p></div>
-    </div>
+
+<span class="cm"># The binary lands in target/release/ — put it somewhere on your PATH, then:</span>
+foldmark index ~/notes
+foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code></pre>
+    <p>On Windows, the binary is <code>foldmark.exe</code> and the same commands apply —
+      <code>foldmark.exe index D:\Notes</code>, then <code>foldmark.exe serve</code>.
+      If the installer or binary is unsigned, Windows SmartScreen may ask whether you trust it;
+      building it yourself from the source above is the surest answer to that question.</p>
+    <p class="dim">Low-end hardware is a design constraint, not an afterthought: the index is built to stay
+      small and quick on modest machines, and the app is a single page with no external assets.</p>
   </section>
 
   <section id="faq">
-    <h2>Honest answers</h2>
-    <details><summary>Does anything leave my machine?</summary><p>No. The daemon binds <code>127.0.0.1</code> only. No network calls, no telemetry, no accounts. Secrets are masked at index time, before storage. Delete <code>~/.foldmark6</code> to erase everything.</p></details>
-    <details><summary>Are the token counts exact?</summary><p>No — they are estimates (~4 chars/token, adjusted for words and symbols), labelled as estimates everywhere. A real per-model tokenizer is future work. The budget guarantee applies to the estimate, and the package says so.</p></details>
-    <details><summary>What can’t it read yet?</summary><p>Scanned PDFs need OCR (not in 6.0 yet) and are reported as skipped. No spreadsheet or image extraction yet. Born-digital PDFs and DOCX work. The 5.0 feature set — visual packs, encrypted library, writer, conversations — was deliberately subtracted; what returns will return because it earns its place.</p></details>
-    <details><summary>Why zero dependencies?</summary><p>A tiny binary, offline builds, and no supply-chain surface. The trade-off is fewer formats than 5.0. It’s a deliberate choice, documented in the README.</p></details>
-    <details><summary>What’s the status, really?</summary><p>6.0 is a working prototype that runs end-to-end — CLI, daemon, UI and MCP all verified — built alongside the untouched 5.0. Known limits: polling watcher (5 s), single-user, unsigned binaries, single JSON index file. MIT-licensed code.</p></details>
+    <span class="sec-no">9.</span>
+    <h2>Questions people ask</h2>
+
+    <details>
+      <summary>Does Foldmark send my files to an AI?</summary>
+      <p>No. Foldmark prepares a package; you decide where it goes. Paste it into a cloud chat,
+        feed it to a local model, attach it to an email, or keep it. Nothing leaves the machine
+        until you move it.</p>
+    </details>
+    <details>
+      <summary>Which AI does it work with?</summary>
+      <p>Any of them. The package is cited plain text, so it works in every chat window,
+        and the MCP server works with agents and editors that speak the protocol.
+        Foldmark sits under the AI you already use rather than replacing it.</p>
+    </details>
+    <details>
+      <summary>Why a token budget? Why not send everything?</summary>
+      <p>Because everything is mostly noise. A model given 8,000 tokens of relevant, cited evidence
+        answers better — and cheaper, and faster — than one given 80,000 tokens of everything you own.
+        The budget forces the ranking to be honest, and the omitted list lets you audit the choices.</p>
+    </details>
+    <details>
+      <summary>What happens when my files change?</summary>
+      <p>The watcher notices, re-indexes what changed, and leaves the rest alone.
+        If you reuse a session, your next package contains only the chunks that changed since
+        that session's last one, so a long conversation stays current without re-sending the library.</p>
+    </details>
+    <details>
+      <summary>Can I keep something out entirely?</summary>
+      <p>Yes. Exclude a document in the app and it will never be included in a package.
+        And since indexing is opt-in by folder, anything outside the folders you chose
+        is simply not in the index at all.</p>
+    </details>
+    <details>
+      <summary>How do I know what an agent asked for?</summary>
+      <p>Open the audit trail in the app. Every package — from the app, the command line, or MCP —
+        is recorded locally with its goal, budget, size, and checksum. If it is not in the list, it did not happen.</p>
+    </details>
   </section>
 
-  <div class="hero" style="padding:72px 0 24px">
-    <h2 style="font-size:36px">Your documents. Your machine.<br>Evidence your AI can check.</h2>
-    <div class="cta"><a class="btn" href="https://github.com/abdullahhassan5147-ops/foldmark-studio">Foldmark on GitHub</a><a class="btn ghost" href="#demo">Run the demo again</a></div>
-  </div>
+  <section id="support">
+    <span class="sec-no">10.</span>
+    <h2>Support — getting help</h2>
+    <p class="dropcap">If Foldmark has let you down, that matters more than any feature on this page.
+      Support is the first priority here, ahead of new releases. So: tell us what happened,
+      plainly and in your own words, and a person will read it.</p>
+    <p>Complaints and questions are <strong>checked every few hours</strong>. Each one is read,
+      checked to make sure we understand it and can reproduce it, and answered on the
+      GitHub issue it arrives as. If it is a genuine fault, it is fixed as soon as possible —
+      not parked in a backlog and forgotten. If we cannot fix it yet, you will be told that too,
+      and why.</p>
+    <h3>What helps us help you</h3>
+    <ul>
+      <li><strong>Your Foldmark version</strong> and where you run it — Windows, Android, or the web.</li>
+      <li><strong>What happened</strong>, in plain words. Error messages copied exactly help a great deal.</li>
+      <li><strong>What you expected</strong> to happen instead.</li>
+      <li><strong>The steps</strong> that lead to it, if you can repeat it. “It happens every time I…” is gold.</li>
+    </ul>
+    <p>The form in the next section asks for exactly those things and fills in a GitHub issue for you —
+      you only press the final button there. Prefer to look around first?
+      <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/issues">Read past issues and answers on GitHub</a>;
+      your question may already have one. Either way, you will get an answer, not silence.</p>
+  </section>
+
+  <section id="complaints">
+    <span class="sec-no">11.</span>
+    <h2>Write to us — complaints &amp; feedback</h2>
+    <p>Something broken, something annoying, an idea, a question — write it here.
+      When you send it, this page opens a GitHub issue with everything below already filled in;
+      you review it there and press “Submit new issue”. Nothing is sent until you do.</p>
+
+    <form class="write-form" id="complaint-form" novalidate>
+      <fieldset>
+        <legend>What kind of message is this?</legend>
+        <div class="choices">
+          <label><input type="radio" name="c-type" value="Bug" checked> Bug</label>
+          <label><input type="radio" name="c-type" value="Complaint"> Complaint</label>
+          <label><input type="radio" name="c-type" value="Idea"> Idea</label>
+          <label><input type="radio" name="c-type" value="Question"> Question</label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label class="flabel" for="c-version">Foldmark version</label>
+        <input type="text" id="c-version" value="7.0.0" autocomplete="off" spellcheck="false">
+        <p class="hint">Shown in the app’s masthead, or by <code>foldmark status</code>.</p>
+      </div>
+
+      <fieldset>
+        <legend>Where do you run Foldmark?</legend>
+        <div class="choices">
+          <label><input type="radio" name="c-platform" value="Windows" checked> Windows</label>
+          <label><input type="radio" name="c-platform" value="Android"> Android</label>
+          <label><input type="radio" name="c-platform" value="Web"> Web</label>
+          <label><input type="radio" name="c-platform" value="Other"> Other</label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label class="flabel" for="c-happened">What happened?</label>
+        <textarea id="c-happened" required placeholder="In your own words. If there was an error message, paste it exactly."></textarea>
+      </div>
+
+      <div class="field">
+        <label class="flabel" for="c-expected">What did you expect instead?</label>
+        <textarea id="c-expected" placeholder="What should Foldmark have done?"></textarea>
+      </div>
+
+      <div class="field">
+        <label class="flabel" for="c-steps">Steps to reproduce</label>
+        <textarea id="c-steps" placeholder="1. …&#10;2. …&#10;3. …"></textarea>
+        <p class="hint">Only if it repeats. If it happened once, say so — that is useful too.</p>
+      </div>
+
+      <p class="public-warning"><strong>Please read before sending:</strong>
+        GitHub Issues are <strong>public — anyone can read them</strong>, including everything you
+        write above. Do not include passwords, private documents, or personal details.
+        If your message needs those to make sense, describe the problem without them.</p>
+
+      <div class="form-actions">
+        <button class="btn" type="submit">Open this on GitHub to send it</button>
+        <button class="btn quiet" type="button" id="c-copy">Copy the text instead</button>
+      </div>
+      <p class="form-note" id="c-note" aria-live="polite">No GitHub account? Copy the text and keep it, or send it to us another way — the words are yours either way.</p>
+    </form>
+  </section>
+
+<p class="ornament" aria-hidden="true">§ &nbsp;§ &nbsp;§</p>
 </main>
-<footer><div class="wrap">
-  Foldmark Studio 6.0 · MIT licence · Evidence packages state they were generated locally.<br>
-  The demo on this page runs entirely in your browser; the full version never sends your documents anywhere.
-</div></footer>
+
+<footer>
+  <div class="wrap">
+    <span>Foldmark Studio 7.0</span>
+    <span class="colophon">Set in Georgia and your system sans, on paper that never needed a printer.</span>
+    <span class="spacer"></span>
+    <span>Built to run locally. <a href="#support">Support</a> · <a href="#complaints">Write to us</a></span>
+  </div>
+</footer>
 
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-/* theme */
-const savedTheme=localStorage.getItem("foldmark-theme");
-if(savedTheme)document.documentElement.dataset.theme=savedTheme;
-$("themeBtn").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=t;localStorage.setItem("foldmark-theme",t);};
-/* sample corpus */
-const SAMPLE=[
-"# Database Systems — Course Notes","",
-"## Normalization","",
-"Normalization is the process of organizing a relational database to reduce redundancy and improve data integrity. It decomposes large tables into smaller, well-structured tables and defines relationships between them, so that each fact is stored exactly once.",
-"",
-"First normal form (1NF) requires atomic values: every cell holds a single value and there are no repeating groups. Second normal form (2NF) removes partial dependencies, so every non-key attribute depends on the whole primary key. Third normal form (3NF) removes transitive dependencies, so non-key attributes depend only on the key and nothing else. Boyce-Codd normal form (BCNF) is stricter still: every determinant must be a candidate key.",
-"",
-"Why normalization matters: without it, update anomalies appear. If a customer's address is copied into every order row, changing the address means updating many rows, and missing one leaves the database inconsistent. Insertion and deletion anomalies follow the same pattern. Normalization trades some query speed, because joins are needed to reassemble data, for correctness and maintainability.",
-"",
-"## Indexing and B+ Trees","",
-"A B+ tree index keeps keys sorted and stores all records at the leaf level, linked in sequence, which makes range scans fast. Internal nodes only guide the search, so the tree stays shallow: a few levels can index millions of rows. Databases use B+ trees because disk access dominates query cost and a shallow, wide tree minimises page reads.",
-"",
-"## Transactions and ACID","",
-"A transaction is a unit of work that must satisfy atomicity, consistency, isolation and durability. Two-phase locking guarantees serializable schedules but can deadlock; timestamp ordering avoids deadlocks by aborting younger transactions. Write-ahead logging ensures durability: the log record reaches disk before the data page does.",
-"",
-"## Computer Networks — TCP","",
-"TCP congestion control balances throughput against fairness. Slow start grows the congestion window exponentially until loss or the ssthresh threshold, then congestion avoidance grows it linearly. On triple duplicate acknowledgements, fast retransmit resends the missing segment and fast recovery halves the window instead of collapsing it. Modern variants such as CUBIC and BBR estimate available bandwidth more directly.",
-"",
-"## Operating Systems — Scheduling","",
-"Round-robin scheduling gives each process a fixed time quantum; too small a quantum wastes time on context switches, too large hurts response time. Shortest-job-first minimises average waiting time but can starve long jobs, so aging gradually raises the priority of waiting processes. Multilevel feedback queues approximate shortest-job behaviour without knowing burst times in advance."
-].join("\n");
-$("srcText").value=SAMPLE;
-/* ---- mini Foldmark engine (real, client-side) ---- */
-const STOP=new Set("the a an and or of to in is are was were be been it its this that with for on as at by from".split(" "));
-const terms=s=>s.toLowerCase().match(/[a-z0-9]+/g)?.filter(w=>w.length>2&&!STOP.has(w))||[];
-const estTokens=s=>Math.max(1,Math.round(s.length/4));
-function chunk(text){
-  const lines=text.split("\n");const chunks=[];let heading="(untitled)";let buf=[];let start=0;let offset=0;
-  const flush=()=>{const t=buf.join("\n").trim();if(t.length>40)chunks.push({heading,text:t,offset:start});buf=[];};
-  for(const line of lines){
-    if(/^#{1,3}\s/.test(line)){flush();heading=line.replace(/^#+\s*/,"");start=offset;}
-    else if(line.trim()===""){flush();start=offset+line.length+1;}
-    else{if(!buf.length)start=offset;buf.push(line);if(buf.join(" ").length>650)flush();}
-    offset+=line.length+1;
+/* Complaints go to GitHub Issues, prefilled. Nothing is sent from this page:
+   the button opens GitHub with title and body filled in, and the person
+   reviews and submits it there. The copy button is the no-GitHub fallback. */
+(function(){
+  const $ = id => document.getElementById(id);
+  const pick = name => (document.querySelector('input[name="'+name+'"]:checked')||{}).value || "";
+  /* Gentle platform guess; the person can change it in one tap. */
+  const guess = /Android/i.test(navigator.userAgent) ? "Android"
+              : /Windows/i.test(navigator.userAgent) ? "Windows" : null;
+  if(guess){
+    const radio = document.querySelector('input[name="c-platform"][value="' + guess + '"]');
+    if(radio) radio.checked = true;
   }
-  flush();return chunks;
-}
-function prepare(){
-  const goal=$("goalInput").value.trim();const budget=+$("budget").value;
-  const chunks=chunk($("srcText").value);
-  const gTerms=[...new Set(terms(goal))];
-  const df={};chunks.forEach(c=>{new Set(terms(c.text+" "+c.heading)).forEach(t=>df[t]=(df[t]||0)+1);});
-  const N=Math.max(chunks.length,1);
-  chunks.forEach((c,i)=>{
-    const ct=terms(c.text);const tf={};ct.forEach(t=>tf[t]=(tf[t]||0)+1);
-    let score=0;
-    for(const t of gTerms){
-      const idf=Math.log(1+(N-(df[t]||0)+0.5)/((df[t]||0)+0.5));
-      const f=tf[t]||0;
-      score+=idf*(f*2.2)/(f+1.2*(0.25+0.75*ct.length/90));
-      if(c.heading.toLowerCase().includes(t))score+=idf*0.8; /* heading boost */
+  function complaint(){
+    const type = pick("c-type") || "Complaint";
+    const happened = $("c-happened").value.trim();
+    const firstLine = happened.split(/\n/).map(s=>s.trim()).filter(Boolean)[0] || "Feedback from the website";
+    const title = "[" + type + "] " + (firstLine.length > 72 ? firstLine.slice(0,72).trimEnd() + "…" : firstLine);
+    const body = [
+      "**Type:** " + type,
+      "**Foldmark version:** " + ($("c-version").value.trim() || "not given"),
+      "**Platform:** " + (pick("c-platform") || "not given"),
+      "",
+      "## What happened",
+      happened || "(not described)",
+      "",
+      "## What I expected",
+      $("c-expected").value.trim() || "(not described)",
+      "",
+      "## Steps to reproduce",
+      $("c-steps").value.trim() || "(not given)"
+    ].join("\n");
+    return {title, body, happened};
+  }
+  function note(msg, cls){ const n = $("c-note"); n.textContent = msg; n.className = "form-note" + (cls ? " " + cls : ""); }
+  $("complaint-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const c = complaint();
+    if(!c.happened){
+      note("Tell us what happened first — one plain sentence is enough to start.", "err");
+      $("c-happened").focus(); return;
     }
-    if(goal.length>8&&c.text.toLowerCase().includes(goal.toLowerCase().slice(0,24)))score+=1.5; /* phrase bonus */
-    c.score=score;c.tokens=estTokens(c.text);c.idx=i;
+    const url = "https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml"
+      + "&title=" + encodeURIComponent(c.title)
+      + "&body=" + encodeURIComponent(c.body);
+    if(url.length > 7500){
+      note("That is longer than a GitHub link can carry. Use “Copy the text instead”, then paste it into a new issue — nothing you wrote is lost.", "err");
+      return;
+    }
+    note("Opening GitHub with your message filled in. Review it there — remember, issues are public — then press “Submit new issue”.", "ok");
+    window.open(url, "_blank", "noopener");
   });
-  const ranked=[...chunks].sort((a,b)=>b.score-a.score);
-  const maxScore=ranked[0]?.score||1;
-  const evidence=[],omitted=[];let used=0;const seen=[];
-  for(const c of ranked){
-    if(c.score<=0){omitted.push({...c,reason:"not relevant to this goal"});continue;}
-    const words=new Set(terms(c.text));
-    const dup=seen.some(s=>{let inter=0;words.forEach(w=>{if(s.has(w))inter++;});return inter/Math.max(words.size,1)>0.72;});
-    if(dup){omitted.push({...c,reason:"near-duplicate of selected evidence"});continue;}
-    if(used+c.tokens>budget){omitted.push({...c,reason:"over budget ("+c.tokens+" tokens, "+(budget-used)+" left)"});continue;}
-    evidence.push(c);used+=c.tokens;seen.push(words);
-  }
-  render(goal,budget,evidence,omitted,used,maxScore);
-}
-let lastPackage="";
-function esc(s){return s.replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));}
-function render(goal,budget,evidence,omitted,used,maxScore){
-  $("meterFill").style.width=Math.min(100,used/budget*100)+"%";
-  $("meterLabel").textContent=evidence.length+" evidence chunks · ~"+used+" of "+budget+" tokens (estimate) · "+omitted.length+" omitted with reasons.";
-  $("tab-evidence").innerHTML=evidence.length?evidence.map(c=>
-    '<article class="ev"><div class="ev-head"><span class="cite">[Sample notes · '+esc(c.heading)+' · offset '+c.offset+']</span><span class="tok">~'+c.tokens+' tokens</span></div>'+
-    '<div class="score"><i style="width:'+Math.round(c.score/maxScore*100)+'%"></i></div><p>'+esc(c.text)+'</p></article>').join("")
-    :'<div class="empty">Nothing fit. Raise the budget or sharpen the goal.</div>';
-  $("tab-omitted").innerHTML=omitted.length?omitted.map(c=>
-    '<div class="omitted"><b>Omitted — '+esc(c.reason)+'</b><br>'+esc(c.heading)+' · ~'+c.tokens+' tokens · '+esc(c.text.slice(0,140))+'…</div>').join("")
-    :'<div class="empty">Nothing omitted. Everything relevant fit the budget.</div>';
-  lastPackage="# Evidence package\n\nGoal: "+goal+"\nBudget: "+budget+" tokens (estimated) · Used: ~"+used+"\nGenerated locally by the Foldmark browser mini-demo.\n\n"+
-    evidence.map((c,i)=>"## ["+(i+1)+"] Sample notes · "+c.heading+" · offset "+c.offset+"\n\n"+c.text).join("\n\n")+
-    "\n\n## Omitted material\n\n"+(omitted.length?omitted.map(c=>"- "+c.heading+" (~"+c.tokens+" tokens) — "+c.reason).join("\n"):"- None.");
-  $("tab-package").innerHTML='<div class="pkg">'+esc(lastPackage)+'</div>';
-  $("copyBtn").disabled=!evidence.length;
-}
-$("budget").oninput=()=>{$("budgetVal").textContent=$("budget").value+" tokens";};
-$("prepareBtn").onclick=prepare;
-$("goalInput").addEventListener("keydown",e=>{if(e.key==="Enter")prepare();});
-$("copyBtn").onclick=async()=>{try{await navigator.clipboard.writeText(lastPackage);$("copyBtn").textContent="Copied ✓";setTimeout(()=>$("copyBtn").textContent="Copy package",1600);}catch(e){$("copyBtn").textContent="Select the Package tab and copy manually";}};
-document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{
-  document.querySelectorAll(".tab").forEach(x=>x.setAttribute("aria-selected",x===t?"true":"false"));
-  ["evidence","omitted","package"].forEach(n=>$("tab-"+n).hidden=n!==t.dataset.tab);
-});
-prepare();
+  $("c-copy").addEventListener("click", async () => {
+    const c = complaint();
+    if(!c.happened){
+      note("Tell us what happened first — one plain sentence is enough to start.", "err");
+      $("c-happened").focus(); return;
+    }
+    const text = c.title + "\n\n" + c.body;
+    try{ await navigator.clipboard.writeText(text); }
+    catch(err){
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+    }
+    note("Copied. Paste it into a GitHub issue, an email, or anywhere else — and thank you for writing it down.", "ok");
+  });
+})();
 </script>
 </body>
 </html>

@@ -1,0 +1,64 @@
+name: Complaint or feedback
+description: Something is wrong, confusing or missing. Support is our first priority.
+title: "[Complaint] "
+labels: ["complaint"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Complaints are checked every few hours,
+        verified, and genuine problems are fixed as soon as possible.
+
+        **Please read:** GitHub issues are public — anyone can read this.
+        Do not include passwords, private documents or personal details.
+        If your problem involves a private file, describe it in general
+        terms and we will work from that.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Bug
+        - Complaint
+        - Idea
+        - Question
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Foldmark version
+      description: Shown in the app header, or run `foldmark version`.
+      placeholder: "7.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - Android
+        - Web / website
+        - Linux
+        - macOS
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the problem, if you can.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Error messages, file types involved, phone or computer model — no private content, please.
