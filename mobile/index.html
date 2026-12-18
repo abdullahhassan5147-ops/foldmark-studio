@@ -176,7 +176,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
 </section>
 
 <footer>
-  Foldmark Studio 10.0.0 for Android. One Rust core, compiled to WebAssembly,
+  Foldmark Studio 10.1.0 for Android. One Rust core, compiled to WebAssembly,
   running entirely on this phone. No account, no cloud, no telemetry.
 </footer>
 
@@ -297,7 +297,7 @@ $("download").addEventListener("click", () => {
 function complaintText() {
   return [
     `Kind: ${$("c-type").value}`,
-    "Foldmark version: 10.0.0",
+    "Foldmark version: 10.1.0",
     "Platform: Android",
     "",
     "What happened:",
@@ -305,7 +305,7 @@ function complaintText() {
   ].join("\n");
 }
 $("c-send").addEventListener("click", () => {
-  const title = encodeURIComponent(`[${$("c-type").value}] Android 10.0.0`);
+  const title = encodeURIComponent(`[${$("c-type").value}] Android 10.1.0`);
   const body = encodeURIComponent(complaintText());
   window.open(
     `https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml&title=${title}&body=${body}`,
