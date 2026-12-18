@@ -1,1 +1,179 @@
-{"activationEvents":["onCommand:foldmark.buildContext","onCommand:foldmark.indexWorkspace","onCommand:foldmark.search"],"categories":["Other","AI","Chat"],"contributes":{"commands":[{"command":"foldmark.buildContext","title":"Foldmark: Build context package for selection/goal"},{"command":"foldmark.indexWorkspace","title":"Foldmark: Index workspace"},{"command":"foldmark.search","title":"Foldmark: Search indexed files"}],"configuration":{"properties":{"foldmark.binaryPath":{"default":"foldmark","description":"Path to the foldmark binary. Leave as \"foldmark\" if it is on your PATH (the Windows installer can add it), otherwise give the full path, e.g. C:\\\\Users\\\\you\\\\AppData\\\\Local\\\\Programs\\\\Foldmark Studio\\\\foldmark.exe","type":"string"},"foldmark.indexBeforeBuild":{"default":true,"description":"Re-index the workspace folder before building a package. Indexing is incremental, so unchanged files are reused and this is usually fast.","type":"boolean"},"foldmark.model":{"default":"any","description":"Target model name recorded in the package header (does not change retrieval).","type":"string"},"foldmark.openPackage":{"default":false,"description":"Also open the generated package in a new editor tab (it is always copied to the clipboard).","type":"boolean"},"foldmark.tokenBudget":{"default":8000,"description":"Hard token budget for context packages (counts are estimates, labelled as such in the package).","minimum":200,"type":"number"}},"title":"Foldmark Studio"},"menus":{"editor/context":[{"command":"foldmark.buildContext","group":"navigation","when":"editorHasSelection"}]}},"description":"Build cited, token-budgeted context packages from your workspace with the local Foldmark CLI. Alpha — install from source, not on the Marketplace yet.","displayName":"Foldmark Studio (alpha)","engines":{"vscode":"^1.85.0"},"keywords":["foldmark","context","local-first","mcp","token budget","citations"],"license":"MIT","main":"./extension.js","name":"foldmark-studio","publisher":"foldmark-studio","repository":{"type":"git","url":"https://github.com/abdullahhassan5147-ops/foldmark-studio"},"scripts":{"package":"npx --yes @vscode/vsce package --allow-missing-repository"},"version":"0.1.0"}
+{
+  "name": "foldmark-studio",
+  "displayName": "Foldmark Studio (alpha)",
+  "description": "Build cited, token-budgeted context packages from your workspace with the local Foldmark 9.0 CLI, with a proof receipt when the engine reports one. Alpha \u2014 install from source, not on the Marketplace yet.",
+  "version": "0.2.0",
+  "publisher": "foldmark-studio",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "AI",
+    "Chat"
+  ],
+  "keywords": [
+    "foldmark",
+    "context",
+    "local-first",
+    "mcp",
+    "token budget",
+    "citations",
+    "receipt"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package --allow-missing-repository",
+    "check": "node --check extension.js"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "foldmark.buildContext",
+        "title": "Foldmark: Build context package for selection/goal"
+      },
+      {
+        "command": "foldmark.packageFolder",
+        "title": "Foldmark: Index a folder and build a package"
+      },
+      {
+        "command": "foldmark.indexWorkspace",
+        "title": "Foldmark: Index workspace"
+      },
+      {
+        "command": "foldmark.search",
+        "title": "Foldmark: Search indexed files"
+      },
+      {
+        "command": "foldmark.status",
+        "title": "Foldmark: Show index status"
+      },
+      {
+        "command": "foldmark.configureMcp",
+        "title": "Foldmark: Add MCP server config (.vscode/mcp.json)"
+      },
+      {
+        "command": "foldmark.openSupport",
+        "title": "Foldmark: Support and complaints"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "foldmark.buildContext",
+          "group": "navigation",
+          "when": "editorHasSelection"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "foldmark.packageFolder",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "foldmark.buildContext",
+        "key": "ctrl+alt+f",
+        "mac": "cmd+alt+f",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "Foldmark Studio",
+      "properties": {
+        "foldmark.binaryPath": {
+          "type": "string",
+          "default": "foldmark",
+          "description": "Path to the foldmark binary. Leave as \"foldmark\" if it is on your PATH (the Windows installer can add it), otherwise give the full path."
+        },
+        "foldmark.tokenBudget": {
+          "type": "number",
+          "default": 8000,
+          "minimum": 200,
+          "description": "Hard token budget for context packages (counts are estimates, labelled as such in the package)."
+        },
+        "foldmark.model": {
+          "type": "string",
+          "default": "any",
+          "description": "Target model name recorded in the package header (does not change retrieval)."
+        },
+        "foldmark.tier": {
+          "type": "string",
+          "enum": [
+            "core",
+            "smart",
+            "pro"
+          ],
+          "default": "core",
+          "description": "Resource tier preference. Core is included and offline. Smart/Pro model packs are optional separate downloads and are NOT bundled with Foldmark or this extension; selecting them here downloads nothing."
+        },
+        "foldmark.indexBeforeBuild": {
+          "type": "boolean",
+          "default": true,
+          "description": "Re-index the workspace folder before building a package. Indexing is incremental, so unchanged files are reused."
+        },
+        "foldmark.openPackage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also open the generated package in a new editor tab (it is always copied to the clipboard)."
+        },
+        "foldmark.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Foldmark status / last receipt savings in the status bar."
+        }
+      }
+    },
+    "walkthroughs": [
+      {
+        "id": "foldmark.gettingStarted",
+        "title": "Foldmark: first cited package in under a minute",
+        "description": "Pick a tier, index a folder, state a goal, copy the cited package with its proof receipt. No account, Core works offline.",
+        "steps": [
+          {
+            "id": "tier",
+            "title": "1. Pick a tier (Core is enough)",
+            "description": "Core is included and fully offline. Smart/Pro model packs are optional separate downloads and are not bundled.\n[Open Foldmark settings](command:workbench.action.openSettings?%5B%22foldmark.tier%22%5D)",
+            "media": {
+              "markdown": "walkthrough/tier.md"
+            }
+          },
+          {
+            "id": "index",
+            "title": "2. Index your workspace",
+            "description": "Indexing is local and incremental; unchanged files are reused.\n[Index workspace](command:foldmark.indexWorkspace)",
+            "media": {
+              "markdown": "walkthrough/index.md"
+            }
+          },
+          {
+            "id": "goal",
+            "title": "3. State a goal, copy the package",
+            "description": "Select code or describe the goal. The cited package is copied to your clipboard; the status bar shows the proof receipt when the engine reports one.\n[Build context package](command:foldmark.buildContext)",
+            "media": {
+              "markdown": "walkthrough/goal.md"
+            }
+          },
+          {
+            "id": "mcp",
+            "title": "4. Optional: let your agent ask directly",
+            "description": "Add Foldmark as an MCP server so Copilot/agent mode can request cited packages itself.\n[Add MCP config](command:foldmark.configureMcp)",
+            "media": {
+              "markdown": "walkthrough/mcp.md"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 # Architecture
 
-One Rust workspace, **zero external crates**, three products from one core:
+One Rust workspace, **established libraries allowed where they improve usability (9.0 policy: usability first, ~10–20 MB total target, sizes documented honestly)**, three products from one core:
 
 ```
 crates/foldmark-core   the engine: extraction, chunking, masking, index,
@@ -41,10 +41,10 @@ android/               one-file Java shell + build-apk.sh (no Gradle)
   exact-duplicate removal, a per-source diversity cap, pin/exclude, and
   omitted-material reasons. The rendered package carries a SHA-256
   manifest, so the same index and goal reproduce the same package.
-- **Sessions** persist in `~/.foldmark8/sessions.json`; delta mode
+- **Sessions** persist in the local data directory; delta mode
   excludes chunk content hashes already sent.
-- **Audit** appends one JSON line per package to
-  `~/.foldmark8/audit.jsonl`. Content is never logged.
+- **Audit** appends one JSON line per package to the local audit log.
+  Content is never logged.
 - **Persistence** is a compact binary index (`index.fm8`), written to a
   temp file and renamed, so a crash cannot corrupt it. A 6.0 JSON index
   is migrated read-only as a fallback.
@@ -55,3 +55,14 @@ The binary stays small (~1 MB desktop, ~320 KB of WebAssembly, 180 KB
 APK), builds anywhere Rust builds, starts instantly, and has no supply
 chain to audit. The cost is hand-written parsers; the honest limits are
 listed in the README.
+
+## 9.0 surfaces: the invisible layer
+
+One engine, many doors: desktop app, website/demo, VS Code, browser
+skeleton + bookmarklet, Obsidian plugin skeleton + vault workflow,
+Android share sheet/widget, CLI, MCP, local HTTP API. Integrations are
+thin clients; no retrieval logic is duplicated. Proof receipts and
+model token profiles (with safety margins) are surface contracts:
+engines report `tokens_saved`/`masked`/`engine` when they can, clients
+display or honestly label absence. Smart/Pro model packs are optional
+separate downloads behind the tier picker, never bundled into Core.

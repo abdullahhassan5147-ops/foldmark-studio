@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Foldmark Studio</string>
+    <string name="share_label">Share to Foldmark</string>
+    <string name="widget_label">Foldmark quick goal</string>
+    <string name="widget_text">Foldmark — state a goal, get a cited package</string>
+    <string name="widget_description">Open Foldmark straight at the goal box. Offline, zero permissions.</string>
+</resources>

@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 8.0 — sample demo (runs in your browser)</title>
+<title>Foldmark Studio 9.0 — sample demo (runs in your browser)</title>
 <meta name="description" content="A real, working sample demo of Foldmark: pick a goal and a token budget, and watch a cited context package being assembled from an embedded sample folder, entirely in your browser. Nothing is uploaded.">
 <style>
-/* Foldmark 8.0 colour theory (evolved from 7.0, same material, clearer jobs).
+/* Foldmark 9.0 colour theory (evolved from 7.0, same material, clearer jobs).
    Harmony: warm analogous base — paper #f7f2e7 (41°), sheet #fffdf7 (~45°),
    ink #201c16 (36°), pencil rust #a64b1f (20°) — one material, like notebook
    stock, ink and a margin pencil. Clothbound green #1f5c40 (152°) sits near
@@ -209,24 +209,186 @@ footer .spacer{flex:1}
   footer{margin-top:48px;padding:22px 0 44px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn:active{transform:none}.meter i{transition:none}}
+
+/* ===== Foldmark 9.0 surfaces: tiers, proof receipt, onboarding, RTL, a11y ===== */
+.skip-link{position:absolute;inset-inline-start:16px;top:-60px;z-index:50;background:var(--sheet);
+  color:var(--ink);border:2px solid var(--green);border-radius:6px;padding:10px 16px;font-weight:650}
+.skip-link:focus{top:12px}
+.lang-btn{background:none;border:1px solid var(--rule);border-radius:99px;padding:5px 14px;
+  font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
+.lang-btn:hover{border-color:var(--muted);color:var(--ink)}
+.lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
+.onboard{border:1px solid var(--rule);border-inline-start:3px solid var(--green);background:var(--sheet);
+  border-radius:6px;padding:18px 20px;margin:0 0 30px}
+.onboard h2{font:600 19px var(--serif);margin:0 0 6px}
+.onboard p{margin:0 0 12px;color:var(--ink-2);max-width:62ch}
+.onboard ol{margin:0 0 14px;padding-inline-start:22px;color:var(--ink-2)}
+.onboard li{margin-bottom:5px}
+.onboard .row-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tiers{border:0;margin:0 0 8px;padding:0;min-width:0}
+.tiers legend{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);margin:0 0 10px;padding:0}
+.tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tier-card{display:block;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);
+  padding:14px 16px;cursor:pointer;min-height:44px}
+.tier-card:hover{border-color:var(--muted)}
+.tier-card:has(input:checked){border-color:var(--green);background:var(--green-wash)}
+.tier-card:has(input:focus-visible){outline:2px solid var(--focus,var(--green));outline-offset:2px}
+.tier-card input{accent-color:var(--green);width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px}
+[dir="rtl"] .tier-card input{margin:0 0 0 8px}
+.tier-card b{font:600 16px var(--serif)}
+.tier-card .pack-status{display:inline-block;font-size:11px;font-weight:650;letter-spacing:.06em;
+  text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
+.tier-card .pack-status.included{color:var(--green);border-color:var(--green)}
+.tier-card span.desc{display:block;font-size:13px;color:var(--ink-2);margin-top:7px;line-height:1.5}
+.tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
+.receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
+  padding:16px 18px;margin:18px 0 4px}
+.receipt h3{font:600 16px var(--serif);margin:0 0 4px}
+.receipt .receipt-sub{font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.receipt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:12px;margin:0}
+.receipt-grid>div{border-top:2px solid var(--rule);padding-top:8px;min-width:0}
+.receipt-grid dt{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.receipt-grid dd{margin:2px 0 0;font:600 19px/1.2 var(--serif);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.receipt-grid dd small{display:block;font:400 12px var(--sans);color:var(--muted)}
+.receipt-absent{font-size:13px;color:var(--muted);font-style:italic;margin:0}
+.doors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin:0 0 20px;padding:0;list-style:none}
+.doors li{border-top:1px solid var(--rule-soft);padding:12px 0;margin:0}
+.doors b{font-family:var(--serif)}
+.doors span{display:block;color:var(--ink-2);font-size:14.5px;margin-top:2px}
+/* Urdu RTL: mirror layout with logical properties; code/paths stay LTR. */
+[dir="rtl"] body{text-align:start}
+[dir="rtl"] pre,[dir="rtl"] code,[dir="rtl"] .package,[dir="rtl"] .cite,
+[dir="rtl"] .roots li,[dir="rtl"] .doc .p,[dir="rtl"] input[type="number"]{direction:ltr;text-align:left}
+[dir="rtl"] .sheet::before{inset:0 30px 0 auto}
+[dir="rtl"] section.block{padding-left:0;padding-right:34px}
+[dir="rtl"] .sec-no{left:auto;right:-6px}
+[dir="rtl"] hr.rule{margin:0 34px 40px 0}
+[dir="rtl"] .evidence li{padding:13px 38px 13px 0}
+[dir="rtl"] .evidence li::before{left:auto;right:2px}
+[dir="rtl"] .evidence .text{border-left:0;border-right:2px solid var(--rule);padding:4px 14px 4px 0}
+[dir="rtl"] .steps li+li{border-left:0;border-right:1px solid var(--rule-soft)}
+[dir="rtl"] .steps a{padding:16px 42px 10px 14px}
+[dir="rtl"] .steps a::before{left:auto;right:8px}
+[dir="rtl"] .public-warning{border-left:0;border-right:2px solid var(--rust);padding:2px 16px 2px 0}
+[dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
+[dir="rtl"] .contents ol{padding-right:0}
+[dir="rtl"] .label,[dir="rtl"] .tiers legend{letter-spacing:0}
+@media (max-width:640px){
+  .tier-grid{grid-template-columns:1fr}
+  .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .doors{grid-template-columns:1fr}
+  .onboard{padding:16px}
+  .onboard .row-actions .btn{flex:1 1 100%}
+  [dir="rtl"] section.block{padding-right:0}
+  [dir="rtl"] hr.rule{margin:0 0 34px}
+  [dir="rtl"] .evidence li{padding-right:30px}
+  [dir="rtl"] .steps li+li{border-right:0}
+  [dir="rtl"] .steps a{padding:12px 40px 10px 4px}
+  [dir="rtl"] .steps a::before{right:8px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
+@media (forced-colors:active){
+  .tier-card,.receipt,.onboard,.btn,.lang-btn{border:1px solid ButtonText}
+  .dot{forced-color-adjust:none}
+}
+
+.modes{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 4px}
+.modes button{flex:1 1 140px;min-height:52px;border:1px solid var(--rule);background:var(--sheet);
+  color:var(--ink-2);border-radius:8px;padding:10px 14px;cursor:pointer;text-align:start;font:inherit}
+.modes button b{display:block;font:600 16px var(--serif);color:var(--ink)}
+.modes button span{font-size:12.5px;color:var(--muted)}
+.modes button[aria-pressed="true"]{border-color:var(--green);background:var(--green-wash)}
+.modes button[aria-pressed="true"] b{color:var(--green)}
+.modes button:focus-visible{outline:2px solid var(--focus,var(--green));outline-offset:2px}
+
+/* ===== 9.0 quality pass — screenshot-reviewed polish (2026-12-19) =====
+   Same material, tightened by looking at renders at 360/390/430/1280,
+   light and dark. What the screenshots showed and this block fixes:
+   - phone mastheads wrapped by accident (orphaned nav item, language
+     pill stranded on its own row, Dark button dropped below the wordmark);
+     they now break on purpose — wordmark row, then a ruled index row.
+   - tier "pack status" stamps wrapped to two lines inside their pills on
+     desktop, making the three cards uneven; the stamp now sits on its own
+     line under the tier name, like a library stamp, identical on each card.
+   - mode buttons went 2 + 1 with the third stretched and cramped on
+     phones; Goal (the main mode) now takes the full second row on purpose.
+   - anchor-buttons were underlined like text links; buttons are buttons.
+   - the proof receipt's fifth cell (Engine) hung as a wide orphan; the
+     grid is now a deliberate 3 + 2 on desktop, 2 + 2 + full-width on phone.
+   - the model-profile select clipped mid-word ("8% margir"); it now
+     ellipsises cleanly with room for its chevron.
+   Colour jobs are unchanged (see the palette note at the top): green is
+   the only cool signal and marks the chosen/verified thing — now also as
+   a 3px clothbound spine on the selected tier and mode, echoing the sheet's
+   margin line. Rust stays rationed to margin notes. No gradients (the
+   meter's tick marks aside), no glass, no emoji, no floating cards. */
+h1,h2,h3,.wordmark{text-wrap:balance}
+p,li,.lede,.sec-sub,.tier-note{text-wrap:pretty}
+a.btn,.btn{text-decoration:none}
+.btn:hover{text-decoration:none}
+::selection{color:var(--ink)}
+:focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
+.label,.tiers legend{letter-spacing:.12em}
+.tier-card .pack-status{display:block;width:fit-content;max-width:100%;
+  white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
+[dir="rtl"] .tier-card .pack-status{margin:7px 0 0}
+.tier-card:has(input:checked){box-shadow:inset 3px 0 0 var(--green)}
+[dir="rtl"] .tier-card:has(input:checked){box-shadow:inset -3px 0 0 var(--green)}
+.modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
+[dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
+.receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.receipt-grid dd{font-size:18px}
+select{text-overflow:ellipsis;padding-inline-end:32px}
+@media (max-width:640px){
+  .tiers legend{font-size:10.5px;letter-spacing:.1em;line-height:1.6}
+  .modes{display:grid;grid-template-columns:1fr 1fr}
+  .modes button{min-height:64px}
+  .modes button:last-child{grid-column:1/-1;min-height:56px}
+  .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .receipt-grid>div:last-child{grid-column:1/-1}
+  .receipt-grid>div:last-child dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* Demo masthead on a phone: wordmark + version + language on one row,
+   then the four nav links as a ruled two-by-two index. */
+.masthead{padding-inline:28px}
+.btn:hover{background:#17452f;border-color:#17452f}
+.btn.quiet:hover{background:var(--green-wash);border-color:var(--green)}
+@media (prefers-color-scheme:dark){
+  .btn:hover{background:#a9d4ba;border-color:#a9d4ba}
+  .btn.quiet:hover{background:var(--green-wash)}
+}
+@media (max-width:640px){
+  .masthead{align-items:center;gap:4px 10px;padding-bottom:10px;padding-inline:20px}
+  .lang-btn{order:2;margin-inline-start:auto}
+  .masthead nav{order:3;display:grid;grid-template-columns:1fr 1fr;
+    gap:0 12px;flex-basis:100%;justify-content:start;padding-top:4px;
+    border-top:1px solid var(--rule-soft);margin-top:10px;margin-left:0}
+  .masthead nav a{min-height:46px;font-size:14.5px}
+}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to the demo</a>
 
 <header>
   <div class="wrap masthead">
     <p class="wordmark"><a href="index.html"><span class="fold">Fold</span>mark Studio</a></p>
-    <span class="version">8.0</span>
+    <span class="version">9.0</span>
     <nav aria-label="Site">
-      <a href="index.html#how">How it works</a>
-      <a href="demo.html" aria-current="page">Sample demo</a>
-      <a href="index.html#get">Get it</a>
-      <a href="index.html#support">Support</a>
+      <a href="index.html#how" data-i18n="how">How it works</a>
+      <a href="demo.html" aria-current="page" data-i18n="demo">Sample demo</a>
+      <a href="index.html#get" data-i18n="get">Get it</a>
+      <a href="index.html#support" data-i18n="support">Support</a>
     </nav>
+    <button class="lang-btn" id="lang-btn" type="button" aria-pressed="false" aria-label="زبان اردو میں بدلیں">اردو</button>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="main" tabindex="-1">
   <div class="opening">
     <p class="kicker">Not a screenshot. Not a video. The real loop, on sample files.</p>
     <h1>Try the idea here: <em>a goal, a budget, a cited package.</em></h1>
@@ -243,17 +405,48 @@ footer .spacer{flex:1}
       audit trail. If this page ever fails to demonstrate anything, that is a bug —
       <a href="index.html#complaints">tell us</a>.</p>
 
+    
+    <section class="onboard" id="onboard" aria-labelledby="onboard-h">
+      <h2 id="onboard-h" data-i18n="onboard-h">First cited package in under a minute</h2>
+      <p>This demo is the Core experience: offline, no account, no model download.
+        In the installed app the same loop runs on your own folders, and context can
+        arrive from your editor, browser, notes or phone share sheet.</p>
+      <ol>
+        <li data-i18n="onboard-1">Pick a tier (Core is enough — offline, no account).</li>
+        <li data-i18n="onboard-2">Pick a folder, or use the sample corpus.</li>
+        <li data-i18n="onboard-3">State one goal, set a budget, get a cited package with a receipt.</li>
+      </ol>
+
+        <fieldset class="tiers" aria-describedby="tier-note">
+          <legend data-i18n="tier-legend">Choose a tier — Core is included; Smart and Pro are optional downloads, not bundled</legend>
+          <div class="tier-grid">
+            <label class="tier-card"><input type="radio" name="fm-tier" value="core" checked><b>Core</b><span class="pack-status included">Included · offline</span>
+              <span class="desc" data-i18n="tier-core-desc">Included and fully offline. BM25 + concept vectors, citations, masking, receipts. No model download, works on low-end phones.</span></label>
+            <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">Optional pack · not bundled</span>
+              <span class="desc" data-i18n="tier-smart-desc">Optional neural model pack (~25–40 MB) downloaded separately, only if you ask. Not included in this download; Core works without it.</span></label>
+            <label class="tier-card"><input type="radio" name="fm-tier" value="pro"><b>Pro</b><span class="pack-status">Optional pack · not bundled</span>
+              <span class="desc" data-i18n="tier-pro-desc">Optional larger pack (~120–180 MB: multilingual/Urdu embeddings, reranker, OCR) downloaded separately. Not bundled; never required.</span></label>
+          </div>
+          <p class="tier-note" id="tier-note" aria-live="polite">Core is the default and is complete on its own. Choosing Smart or Pro here only records a preference — nothing is downloaded from this page.</p>
+        </fieldset>
+
+      <div class="row-actions">
+        <a class="btn" href="#goal" data-i18n="start-goal">Write the goal</a>
+        <button class="btn quiet" type="button" id="onboard-dismiss" data-i18n="dismiss">Got it, hide this</button>
+      </div>
+      <p class="note" id="lang-note" data-i18n="lang-note" hidden>Key headings are in Urdu; detailed copy is still in English.</p>
+    </section>
     <ol class="steps" aria-label="How Foldmark works, in three steps">
-      <li><b>Pick a folder</b><span>Here, the sample folder below. In the app, any folder on your disk.</span></li>
-      <li><b>Set a goal &amp; budget</b><span>Say what you need evidence for, and the most tokens it may use.</span></li>
-      <li><b>Copy the package</b><span>One cited package, ready to paste into any AI chat.</span></li>
+      <li><b data-i18n="pick-folder">Pick a folder</b><span>Here, the sample folder below. In the app, any folder on your disk.</span></li>
+      <li><b data-i18n="set-goal">Set a goal &amp; budget</b><span>Say what you need evidence for, and the most tokens it may use.</span></li>
+      <li><b data-i18n="copy-package">Copy the package</b><span>One cited package, ready to paste into any AI chat.</span></li>
     </ol>
   </div>
 
   <div class="sheet">
     <section class="block" aria-labelledby="folder-h">
       <span class="sec-no" aria-hidden="true">1.</span>
-      <h2 class="sec" id="folder-h">The sample folder</h2>
+      <h2 class="sec" id="folder-h" data-i18n="sample-folder">The sample folder</h2>
       <p class="sec-sub">Seven documents a small studio might actually have — decisions, code,
         a budget, meeting notes. Open any of them to read the source the citations point into.</p>
       <div class="folder" id="folder"></div>
@@ -263,26 +456,43 @@ footer .spacer{flex:1}
     <hr class="rule">
     <section class="block" aria-labelledby="goal-h">
       <span class="sec-no" aria-hidden="true">2.</span>
-      <h2 class="sec" id="goal-h">State a goal, set a budget</h2>
+      <h2 class="sec" id="goal-h" data-i18n="goal-h">State a goal, set a budget</h2>
       <p class="sec-sub">Start from a ready-made goal, or write your own — try words the
         documents actually use, then try shrinking the budget and watch the choices get harder.</p>
       <div class="presets" id="presets" role="group" aria-label="Ready-made goals"></div>
+      
+      <div class="modes" role="group" aria-label="Mode: Convert, Optimize, or Goal">
+        <button type="button" data-mode="convert" aria-pressed="false"><b>Convert</b><span>Sample folder → clean cited Markdown. No question.</span></button>
+        <button type="button" data-mode="optimize" aria-pressed="false"><b>Optimize</b><span>Same folder, smaller — coverage-fitted to budget.</span></button>
+        <button type="button" data-mode="goal" aria-pressed="true"><b>Goal</b><span>Only evidence for your goal, cited, within budget.</span></button>
+      </div>
+      <p class="note" id="mode-note" aria-live="polite">Goal mode: state what you need evidence for.</p>
       <form id="demo-form">
         <div class="field">
-          <label class="label" for="goal">Your goal</label>
+          <label class="label" for="goal" data-i18n="your-goal">Your goal</label>
           <textarea id="goal" placeholder="e.g. What did we decide about pricing, and what would change our minds?"></textarea>
         </div>
         <div class="controls">
           <div>
             <label class="label" for="budget">Token budget — a ceiling, not a target</label>
             <div class="budget-row">
-              <input type="range" id="budget-range" min="200" max="4000" step="100" value="900" aria-label="Token budget slider">
+              <input type="range" id="budget-range" min="200" max="4000" step="50" value="900" aria-label="Token budget slider">
               <span class="budget-num"><input type="number" id="budget" min="100" max="100000" step="50" value="900"></span>
             </div>
             <p class="note" id="budget-note"></p>
           </div>
           <div>
-            <span class="label" id="budget-presets-label">Try a size</span>
+            <label class="label" for="model-profile" data-i18n="model-profile">Model token profile</label>
+              <select id="model-profile" style="margin:8px 0 14px;width:100%;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:9px 11px;min-height:44px;color:var(--ink)" aria-describedby="profile-note">
+                <option value="any" data-margin="8">Any model — conservative (8% margin)</option>
+                <option value="openai" data-margin="4">OpenAI GPT / o-series (4% margin)</option>
+                <option value="anthropic" data-margin="6">Anthropic Claude (6% margin)</option>
+                <option value="gemini" data-margin="6">Google Gemini (6% margin)</option>
+                <option value="llama" data-margin="6">Llama / local models (6% margin)</option>
+                <option value="urdu" data-margin="12">Urdu / multilingual-heavy (12% margin)</option>
+              </select>
+              <p class="note" id="profile-note" aria-live="polite">A safety margin is withheld from your ceiling before assembly, so estimator error eats the margin, not the budget.</p>
+              <span class="label" id="budget-presets-label">Try a size</span>
             <div class="budget-presets" role="group" aria-labelledby="budget-presets-label">
               <button type="button" class="preset" data-budget="350">Tight · 350</button>
               <button type="button" class="preset" data-budget="900">Usual · 900</button>
@@ -293,7 +503,7 @@ footer .spacer{flex:1}
           </div>
         </div>
         <div class="actions">
-          <button class="btn" type="submit" id="run-btn">Assemble the package</button>
+          <button class="btn" type="submit" id="run-btn" data-i18n="assemble">Assemble the package</button>
           <span class="note" style="margin:0"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> in the goal box works too.</span>
           <span class="note" id="run-note" aria-live="polite" style="margin:0"></span>
         </div>
@@ -303,7 +513,7 @@ footer .spacer{flex:1}
     <hr class="rule" id="result-rule" hidden>
     <section class="block result" id="result" aria-labelledby="result-h">
       <span class="sec-no" aria-hidden="true">3.</span>
-      <h2 class="sec" id="result-h">The package</h2>
+      <h2 class="sec" id="result-h" data-i18n="package">The package</h2>
       <p class="sec-sub">Assembled just now, in this tab, from the sample folder above.
         Read it before you would paste it anywhere — that habit is the point.</p>
       <div class="meter-top">
@@ -313,6 +523,12 @@ footer .spacer{flex:1}
       <div class="meter" id="meter" role="progressbar" aria-label="Tokens used against budget"
         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="meter-fill" style="width:0%"></i></div>
       <div class="manifest" id="manifest"></div>
+        <div class="receipt" id="receipt" aria-live="polite">
+          <h3 data-i18n="proof">Proof receipt</h3>
+          <p class="receipt-sub" data-i18n="receipt-note">Token counts are estimates; savings are versus sending the whole indexed folder.</p>
+          <div id="receipt-body"><p class="receipt-absent" data-i18n="receipt-absent">Receipt figures appear here when the engine provides them.</p></div>
+        </div>
+
       <pre class="package" id="package" tabindex="0" aria-label="Assembled sample context package"></pre>
       <div class="actions" style="margin-top:16px">
         <button class="btn" type="button" id="copy-btn">Copy package</button>
@@ -335,10 +551,10 @@ footer .spacer{flex:1}
   </div>
 
   <p class="next">That loop — folder, goal, budget, cited package, leftovers explained — is
-    Foldmark. The <a href="index.html#get">installed 8.0 app</a> runs it on your own files,
+    Foldmark. The <a href="index.html#get">installed 9.0 app</a> runs it on your own files,
     offline, with the full engine: more formats, a living index that notices edits, secret
     masking, sessions that send only what changed, and an audit trail.
-    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0">Download Foldmark Studio 8.0.0</a>
+    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0">Download Foldmark Studio 9.0.0</a>
     when the sample folder stops being enough — it will, quickly, and that is rather the point.</p>
 
   <p class="ornament" aria-hidden="true">§ &nbsp;§ &nbsp;§</p>
@@ -346,7 +562,7 @@ footer .spacer{flex:1}
 
 <footer>
   <div class="wrap">
-    <span>Foldmark Studio 8.0 — sample demo</span>
+    <span>Foldmark Studio 9.0 — sample demo</span>
     <span class="colophon">Paper, ink, clothbound green, pencil rust.</span>
     <span class="spacer"></span>
     <span><a href="index.html">Website</a> · <a href="index.html#support">Support</a> ·
@@ -584,12 +800,14 @@ function rank(goal){
     const phraseHit = phrase.length > 8 && c.text.toLowerCase().includes(phrase);
     if(phraseHit) score *= 1.25;
     const headingHits = qTerms.filter(t => c.headingTerms.has(t));
-    return {chunk:c, score, matched, headingHits, phraseHit};
+    const coverage = qTerms.length ? matched.length / qTerms.length : 0;
+    return {chunk:c, score, matched, headingHits, phraseHit, coverage, goalTermCount:qTerms.length};
   }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
 }
 
 let lastGoalWords = [];
 function whyIn(r){
+  if(r.whyText) return [r.whyText];
   const bits = [];
   const surface = t => lastGoalWords.find(w => stem(w) === t) || t;
   const top = [...r.matched].sort((a, b) => b.count - a.count).slice(0, 3);
@@ -642,8 +860,12 @@ function assemble(goal, budget){
   const pkg = header + "\n" + included.map((i, n) =>
       "## [" + (n + 1) + "] " + i.r.chunk.citation + "\n" + i.r.chunk.text)
       .join("\n\n") + "\n" + footer;
+  const topCoverage = ranked.length ? ranked[0].coverage : 0;
+  const confidence = !ranked.length || topCoverage < 0.34 ? "none"
+    : topCoverage < 0.6 ? "low" : "ok";
   return {included, omitted, untouched, used, budget, pkg, best,
-          consideredCount: ranked.length};
+          consideredCount: ranked.length, topCoverage, confidence,
+          goalTermCount: ranked.length ? ranked[0].goalTermCount : 0};
 }
 
 /* ---------- render: folder ledger ---------- */
@@ -687,22 +909,90 @@ budgetEl.addEventListener("input", () => {
   range.value = Math.min(4000, Math.max(200, Number(budgetEl.value) || 900)); budgetHint();
 });
 document.querySelectorAll("[data-budget]").forEach(b => b.addEventListener("click", () => {
-  budgetEl.value = b.dataset.budget; range.value = b.dataset.budget; budgetHint(); run();
+  budgetEl.value = b.dataset.budget; range.value = b.dataset.budget; document.querySelectorAll("[data-budget]").forEach(x=>x.setAttribute("aria-pressed", x===b ? "true":"false")); budgetHint(); run();
 }));
 budgetHint();
 
 /* ---------- run + render result ---------- */
 let lastPackage = "";
+
+/* Three modes: Convert / Optimize / Goal. Convert and Optimize run for
+   real on the sample folder below; no goal required. */
+let fmMode = "goal";
+const MODE_NOTES = {
+  convert: "Convert mode: the whole sample folder as clean cited Markdown. Budget is shown for scale; nothing is dropped.",
+  optimize: "Optimize mode: greedy coverage selection — most distinct information per token, fitted to your budget. Dropped chunks are listed.",
+  goal: "Goal mode: state what you need evidence for."
+};
+document.querySelectorAll(".modes button[data-mode]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    fmMode = btn.dataset.mode;
+    document.querySelectorAll(".modes button[data-mode]").forEach(b =>
+      b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+    $("mode-note").textContent = MODE_NOTES[fmMode];
+    $("run-btn").textContent = fmMode === "convert" ? "Convert the folder"
+      : fmMode === "optimize" ? "Optimize to budget" : "Assemble the package";
+  });
+});
+function assembleMode(mode, budget){
+  const header = `# Foldmark ${mode} package (sample demo)\nBudget: ${fmt(budget)} tokens (estimated)\n` +
+    "Cite passages inline as [n]. Say plainly where evidence runs out.\n";
+  const footer = "\n— Assembled locally in your browser by the Foldmark sample demo. Nothing was uploaded.";
+  const overhead = estTokens(header + footer) + 12;
+  let chosen = [], omitted = [], used = overhead;
+  if(mode === "convert"){
+    chosen = CHUNKS.map(c => ({chunk:c, score:1, matched:[], headingHits:[], phraseHit:false,
+      whyText:"converted verbatim with citation"}));
+    used += chosen.reduce((a,i) => a + i.chunk.tokens + 14, 0);
+  } else { /* optimize: greedy distinct-term coverage per token */
+    const covered = new Set();
+    const pool = CHUNKS.map(c => ({chunk:c, terms:new Set(terms(c.text))}));
+    while(pool.length){
+      let bestI = -1, bestGain = 0;
+      pool.forEach((cand,i) => {
+        let fresh = 0; cand.terms.forEach(w => { if(!covered.has(w)) fresh++; });
+        const gain = fresh / Math.max(1, cand.chunk.tokens);
+        if(gain > bestGain){ bestGain = gain; bestI = i; }
+      });
+      if(bestI < 0) break;
+      const cand = pool.splice(bestI,1)[0];
+      const cost = cand.chunk.tokens + 14;
+      if(used + cost > budget && chosen.length){
+        omitted.push({r:{chunk:cand.chunk,score:bestGain,matched:[],headingHits:[],phraseHit:false},
+                      reason:"would have crossed the budget; lower coverage per token"});
+        continue;
+      }
+      cand.terms.forEach(w => covered.add(w));
+      chosen.push({chunk:cand.chunk, score:bestGain, matched:[], headingHits:[],
+        phraseHit:false, whyText:"high distinct-information coverage per token"});
+      used += cost;
+    }
+    pool.forEach(cand => omitted.push({
+      r:{chunk:cand.chunk,score:0,matched:[],headingHits:[],phraseHit:false},
+      reason:"not selected by coverage optimization"}));
+  }
+  const included = chosen.map(r => ({r, cost:r.chunk.tokens + 14}));
+  const pkg = header + "\n" + included.map((i,n) =>
+    "## [" + (n+1) + "] " + i.r.chunk.citation + "\n" + i.r.chunk.text).join("\n\n") +
+    "\n" + footer;
+  return {included, omitted, untouched:[], used, budget, pkg,
+          best: Math.max(...chosen.map(c => c.score), 0.0001),
+          consideredCount: CHUNKS.length};
+}
+
 function run(){
   const goal = goalEl.value.trim(), note = $("run-note");
-  if(!goal){
+  if(!goal && fmMode === "goal"){
     note.textContent = "State a goal first — or tap a ready-made one above.";
     note.className = "note err"; goalEl.focus(); return;
   }
-  const budget = Math.max(100, Number(budgetEl.value) || 900);
+  const requested = Math.max(100, Number(budgetEl.value) || 900);
+  const profileSel = $("model-profile");
+  const margin = Number(profileSel.options[profileSel.selectedIndex].dataset.margin) || 8;
+  const budget = Math.max(100, Math.floor(requested * (1 - margin / 100)));
   lastGoalWords = goal.toLowerCase().match(/[a-z0-9]+/g) || [];
   const t0 = performance.now();
-  const r = assemble(goal, budget);
+  const r = fmMode === "goal" ? assemble(goal, budget) : assembleMode(fmMode, budget);
   const ms = Math.max(1, Math.round(performance.now() - t0));
   lastPackage = r.pkg;
   note.textContent = ""; note.className = "note";
@@ -718,11 +1008,30 @@ function run(){
     `<span><b>${r.included.length}</b> passages in · <b>${r.omitted.length}</b> set aside · ` +
     `<b>${r.untouched.length}</b> never matched</span>` +
     `<span>Ranking: <b>BM25</b> over ${CHUNKS.length} sample chunks</span>`;
+  const totalSample = CHUNKS.reduce((a,c)=>a+c.tokens,0);
+  const saved = Math.max(0, totalSample - r.used);
+  $("receipt-body").innerHTML = '<dl class="receipt-grid">' +
+    `<div><dt data-i18n="tokens-used">Tokens used</dt><dd>${fmt(r.used)}<small>of ${fmt(r.budget)} budget</small></dd></div>` +
+    `<div><dt data-i18n="tokens-saved">Tokens saved</dt><dd>${fmt(saved)}<small>vs sending all ~${fmt(totalSample)} sample tokens</small></dd></div>` +
+    `<div><dt data-i18n="masked">Secrets masked</dt><dd>0<small>sample folder has none; real app masks before packaging</small></dd></div>` +
+    `<div><dt data-i18n="profile">Profile + margin</dt><dd>${profileSel.value} · ${margin}%<small>${fmt(budget)} effective of ${fmt(requested)} requested</small></dd></div>` +
+    `<div><dt data-i18n="engine">Engine</dt><dd>core (sample)<small>BM25 in this tab, ${ms} ms — not a model pack</small></dd></div></dl>`;
+  if(window.__fmApplyLang) window.__fmApplyLang();
   $("package").textContent = r.pkg;
 
-  $("evidence-empty").hidden = r.included.length > 0;
+  $("evidence-empty").hidden = r.included.length > 0 && r.confidence === "ok";
+  if(r.confidence !== "ok"){
+    $("evidence-empty").hidden = false;
+    $("evidence-empty").textContent = r.confidence === "none"
+      ? "No good evidence for this goal in the sample folder — only " +
+        Math.round((r.topCoverage||0)*100) + "% of your goal terms matched anything. " +
+        "Anything shown below is weak and should not be treated as an answer."
+      : "Low confidence: only part of your goal matched (" +
+        Math.round((r.topCoverage||0)*100) + "% of goal terms). Relevance below is " +
+        "normalised by goal-term coverage, so a single matched word cannot read as 100%.";
+  }
   $("evidence").innerHTML = r.included.map(i => {
-    const rel = r.best ? Math.round(i.r.score / r.best * 100) : 0;
+    const rel = r.best ? Math.round(i.r.score / r.best * (i.r.coverage ?? 1) * 100) : 0;
     return `<li>
       <span class="cite">${esc(i.r.chunk.citation)}</span>
       <span class="facts">relevance ${rel}% <span class="scorebar" aria-hidden="true"><i style="width:${rel}%"></i></span> · ~${fmt(i.r.chunk.tokens)} tok</span>
@@ -746,7 +1055,7 @@ function run(){
 
   $("result-rule").hidden = false;
   $("result").classList.add("on");
-  $("result").scrollIntoView({behavior:"smooth", block:"start"});
+  $("result").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth", block:"start"});
 }
 $("demo-form").addEventListener("submit", e => { e.preventDefault(); run(); });
 goalEl.addEventListener("keydown", e => {
@@ -780,6 +1089,97 @@ document.querySelector('[data-preset="0"]').setAttribute("aria-pressed", "true")
   const scrollY = window.scrollY;
   run();
   window.scrollTo(0, scrollY);
+})();
+</script>
+
+<script>
+/* Foldmark 9.0 language toggle: English default; Urdu (proper RTL) for key
+   strings. Long-form copy stays English and is labelled as such in the note.
+   No Hindi/Devanagari anywhere. Choice persists locally only. */
+(function(){
+"use strict";
+var UR = {
+ "tagline":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
+ "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
+ "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
+ "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
+ "support":"مدد","faq":"سوالات","get9":"Foldmark 9.0 حاصل کریں",
+ "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
+ "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
+ "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
+ "tokens-saved":"بچائے گئے ٹوکن","tokens-used":"استعمال شدہ ٹوکن",
+ "masked":"چھپائے گئے راز","engine":"انجن","model-profile":"ماڈل ٹوکن پروفائل","profile":"پروفائل اور حفاظتی مارجن","included":"شامل","omitted":"چھوڑا گیا",
+ "tier-legend":"درجہ منتخب کریں — کور شامل ہے؛ اسمارٹ اور پرو اختیاری ڈاؤن لوڈ ہیں، شامل نہیں",
+ "tier-core-desc":"شامل ہے اور مکمل آف لائن کام کرتا ہے۔ کوئی ماڈل ڈاؤن لوڈ نہیں۔",
+ "tier-smart-desc":"اختیاری ماڈل پیک (تقریباً 25–40 MB) الگ سے ڈاؤن لوڈ ہوگا۔ اس صفحے میں شامل نہیں، اور کور اس کے بغیر بھی کام کرتا ہے۔",
+ "tier-pro-desc":"اختیاری بڑا پیک (کثیر لسانی/OCR، تقریباً 120–180 MB) الگ سے ڈاؤن لوڈ ہوگا۔ شامل نہیں۔",
+ "onboard-h":"ایک منٹ سے کم میں پہلا پیکج",
+ "onboard-1":"درجہ منتخب کریں (کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں)۔",
+ "onboard-2":"فولڈر منتخب کریں، یا نمونہ فولڈر استعمال کریں۔",
+ "onboard-3":"ایک مقصد لکھیں، بجٹ مقرر کریں، اور رسید سمیت حوالہ جات والا پیکج حاصل کریں۔",
+ "start-folder":"فولڈر سے شروع کریں","start-goal":"مقصد لکھیں","dismiss":"ٹھیک ہے، چھپائیں",
+ "index-h":"انڈیکس","add-folder":"فولڈر شامل کریں","documents":"دستاویزات",
+ "search-h":"انڈیکس میں تلاش کریں","audit-h":"آڈٹ کا ریکارڈ",
+ "complaints-h":"ہمیں لکھیں — شکایات اور رائے",
+ "sample-folder":"نمونہ فولڈر","goal-h":"مقصد بیان کریں، بجٹ مقرر کریں",
+ "receipt-note":"ٹوکن گنتی اندازہ ہے؛ بچت کا موازنہ پورے فولڈر کو بھیجنے سے ہے۔",
+ "receipt-absent":"اس انجن نے رسید کے اعداد نہیں دیے — اوپر بجٹ اور خلاصہ ہی دستیاب ثبوت ہے۔",
+ "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن ابھی انگریزی میں ہے۔"
+};
+var EN = {};
+document.querySelectorAll("[data-i18n]").forEach(function(el){
+  EN[el.getAttribute("data-i18n")] = el.textContent;
+});
+var btn = document.getElementById("lang-btn");
+function apply(lang){
+  var ur = lang === "ur";
+  document.documentElement.lang = ur ? "ur" : "en";
+  document.documentElement.dir = ur ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(function(el){
+    var k = el.getAttribute("data-i18n");
+    el.textContent = ur && UR[k] ? UR[k] : (EN[k] != null ? EN[k] : el.textContent);
+  });
+  if(btn){ btn.textContent = ur ? "English" : "اردو";
+    btn.setAttribute("aria-pressed", ur ? "true" : "false");
+    btn.setAttribute("aria-label", ur ? "Switch language to English" : "زبان اردو میں بدلیں"); }
+  var note = document.getElementById("lang-note");
+  if(note) note.hidden = !ur;
+  try{ localStorage.setItem("foldmark-lang", lang); }catch(e){}
+}
+window.__fmApplyLang = function(){
+  apply(document.documentElement.lang === "ur" ? "ur" : "en");
+};
+if(btn) btn.addEventListener("click", function(){
+  apply(document.documentElement.lang === "ur" ? "en" : "ur");
+});
+var saved = null;
+try{ saved = localStorage.getItem("foldmark-lang"); }catch(e){}
+apply(saved === "ur" ? "ur" : "en"); /* English is the default */
+/* Tier picker: records a local preference only. It never downloads a pack
+   and never pretends Smart/Pro is installed. */
+var tierNote = document.getElementById("tier-note");
+document.querySelectorAll('input[name="fm-tier"]').forEach(function(r){
+  r.addEventListener("change", function(){
+    try{ localStorage.setItem("foldmark-tier", r.value); }catch(e){}
+    if(!tierNote) return;
+    tierNote.textContent = r.value === "core"
+      ? "Core selected: included, fully offline, nothing to download."
+      : (r.value === "smart" ? "Smart" : "Pro") +
+        " selected as a preference. The model pack is an optional separate download and is NOT bundled or installed by this page; Core keeps working offline meanwhile.";
+  });
+});
+try{
+  var t = localStorage.getItem("foldmark-tier");
+  if(t){ var el = document.querySelector('input[name="fm-tier"][value="'+t+'"]');
+    if(el){ el.checked = true; el.dispatchEvent(new Event("change")); } }
+}catch(e){}
+/* Onboarding dismiss (local only) */
+var ob = document.getElementById("onboard"), dismiss = document.getElementById("onboard-dismiss");
+try{ if(ob && localStorage.getItem("foldmark-onboard-done") === "1") ob.hidden = true; }catch(e){}
+if(dismiss) dismiss.addEventListener("click", function(){
+  if(ob) ob.hidden = true;
+  try{ localStorage.setItem("foldmark-onboard-done","1"); }catch(e){}
+});
 })();
 </script>
 </body>

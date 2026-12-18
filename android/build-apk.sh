@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Foldmark Studio 8.0 Android APK without Gradle.
+# Build the Foldmark Studio 9.0 Android APK without Gradle.
 #
 # Why no Gradle: the app is one Java file, one HTML file and the Rust core
 # compiled to WebAssembly. The Android build-tools alone (aapt2, d8,
@@ -15,7 +15,7 @@
 #       sdkmanager "platforms;android-34" "build-tools;34.0.0"
 #   - ANDROID_HOME set (or ANDROID_SDK_ROOT), JAVA_HOME optional
 #
-# Output: android/foldmark-studio-8.0.0.apk (debug-signed; installable by
+# Output: android/foldmark-studio-9.0.0.apk (versionName 9.0.0, versionCode 900) (debug-signed; installable by
 # sideloading, NOT a Play Store release build).
 set -euo pipefail
 
@@ -25,7 +25,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BUILD_TOOLS="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 WORK="$ANDROID_DIR/build"
-APK="$ANDROID_DIR/foldmark-studio-8.0.0.apk"
+APK="$ANDROID_DIR/foldmark-studio-9.0.0.apk"
 
 for tool in "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/d8" "$BUILD_TOOLS/zipalign" "$BUILD_TOOLS/apksigner"; do
   [ -x "$tool" ] || { echo "Missing $tool — install build-tools 34.0.0" >&2; exit 1; }
@@ -42,6 +42,9 @@ echo "== Assemble assets =="
 rm -rf "$WORK"
 mkdir -p "$WORK/assets" "$WORK/classes"
 cp "$ROOT/mobile/index.html" "$WORK/assets/index.html"
+# Stamp 9.0.0 into the APK copy only (never edits mobile/ itself).
+sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 9.0/g; s/>8\.0</>9.0</g; s/8\.0\.0/9.0.0/g' \
+  "$WORK/assets/index.html"
 python3 - "$WASM" "$WORK/assets/foldmark-wasm.js" <<'PY'
 import base64, sys
 data = open(sys.argv[1], "rb").read()
@@ -52,19 +55,24 @@ with open(sys.argv[2], "w") as f:
 print(f"wasm {len(data)} bytes embedded as base64")
 PY
 
-echo "== Compile Java shell =="
-javac -encoding UTF-8 -source 17 -target 17 -cp "$PLATFORM" -d "$WORK/classes" \
-  "$ANDROID_DIR/app/src/main/java/com/foldmark/studio/MainActivity.java"
-"$BUILD_TOOLS/d8" --lib "$PLATFORM" --min-api 26 --output "$WORK" \
-  "$WORK/classes/com/foldmark/studio/"*.class
-
-echo "== Package APK =="
+echo "== Compile resources (generates R.java for the widget) =="
+mkdir -p "$WORK/gen"
 "$BUILD_TOOLS/aapt2" compile --dir "$ANDROID_DIR/app/src/main/res" -o "$WORK/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$PLATFORM" "$WORK/res.zip" \
   --manifest "$ANDROID_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 800 --version-name 8.0.0 \
+  --version-code 900 --version-name 9.0.0 \
+  --java "$WORK/gen" \
   -o "$WORK/unsigned.apk"
+
+echo "== Compile Java shell (MainActivity + QuickGoalWidget) =="
+find "$ANDROID_DIR/app/src/main/java" "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
+javac -encoding UTF-8 -source 17 -target 17 -cp "$PLATFORM" -d "$WORK/classes" \
+  @"$WORK/sources.txt"
+"$BUILD_TOOLS/d8" --lib "$PLATFORM" --min-api 26 --output "$WORK" \
+  $(find "$WORK/classes" -name '*.class')
+
+echo "== Package APK =="
 (cd "$WORK" && zip -q unsigned.apk classes.dex && zip -q -r unsigned.apk assets)
 "$BUILD_TOOLS/zipalign" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
@@ -78,6 +86,16 @@ fi
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
   --key-pass pass:android --out "$APK" "$WORK/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify "$APK"
+
+echo "== Verify zero permissions (hard gate) =="
+PERMS="$("$BUILD_TOOLS/aapt2" dump permissions "$APK" || true)"
+echo "$PERMS"
+if echo "$PERMS" | grep -q "uses-permission"; then
+  echo "FAIL: APK declares permissions; Foldmark Android must declare zero." >&2
+  exit 1
+fi
+echo "Zero permissions confirmed."
+"$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -E "package:|uses-permission" || true
 
 echo "Built $APK ($(du -h "$APK" | cut -f1))"
 echo "Install with: adb install -r $APK   (or copy to the phone and open it)"

@@ -166,7 +166,7 @@ pub unsafe extern "C" fn fm_search(ptr: *const u8, len: usize, limit: usize) -> 
 }
 
 /// Goal package. Result JSON mirrors the desktop /api/goal response:
-/// {package, used, budget, evidence[], omitted[], manifest{sha256}}
+/// {package, used, budget, evidence[], omitted[], manifest{sha256}, confidence, receipt}
 #[no_mangle]
 pub unsafe extern "C" fn fm_goal(ptr: *const u8, len: usize, budget: usize) -> i32 {
     let goal = read_str(ptr, len);
@@ -212,6 +212,22 @@ pub unsafe extern "C" fn fm_goal(ptr: *const u8, len: usize, budget: usize) -> i
             (
                 "manifest",
                 Value::obj(vec![("sha256", Value::s(result.manifest_sha256.clone()))]),
+            ),
+            ("confidence", Value::n(result.confidence)),
+            ("confidence_label", Value::s(result.confidence_label.clone())),
+            (
+                "receipt",
+                Value::obj(vec![
+                    ("tokens_used", Value::n(result.receipt.tokens_used as f64)),
+                    ("naive_dump_tokens", Value::n(result.receipt.naive_dump_tokens as f64)),
+                    ("saved_pct", Value::n(result.receipt.saved_pct)),
+                    ("citations", Value::n(result.receipt.citations as f64)),
+                    ("citations_verified", Value::n(result.receipt.citations_verified as f64)),
+                    ("masked_count", Value::n(result.receipt.masked_count as f64)),
+                    ("engine", Value::s(result.receipt.engine.clone())),
+                    ("model_profile", Value::s(result.receipt.model_profile.clone())),
+                    ("token_exact", Value::Bool(result.receipt.token_exact)),
+                ]),
             ),
         ])
         .to_string_compact()

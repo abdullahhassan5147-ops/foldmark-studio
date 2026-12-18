@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Foldmark Studio \u2014 clip & package (skeleton)",
+  "version": "0.1.0",
+  "description": "Clip the current page or selection into a local vault list and assemble a cited Markdown package for any AI. No account, no login scraping, nothing uploaded.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Foldmark: clip & package"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "clip-selection": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+F"
+      },
+      "description": "Clip selection (or page title/URL) to Foldmark"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "foldmark-studio@example.invalid",
+      "strict_min_version": "121.0"
+    }
+  }
+}

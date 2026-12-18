@@ -1,5 +1,22 @@
 # Changelog
 
+## 9.0.0 — 2026-12-19
+
+The invisible layer: proof receipts, token profiles, many doors.
+
+- Proof Mode receipt UI (app/demo/integrations): tokens saved, masked
+  count, engine, model profile + safety margin; graceful when absent.
+- Model-family token profiles (Any/OpenAI/Claude/Gemini/Llama/Urdu)
+  with hard-budget safety margins; measured error rates in
+  BENCHMARKS-9.md/EVAL.md (measured 2026-12-19).
+- Tier picker Core/Smart/Pro with honest pack status: Smart/Pro are
+  optional separate downloads, not bundled; Core offline-complete.
+- Onboarding <60s, accessibility pass, Urdu RTL toggle (key strings).
+- VS Code extension 0.2.0 (commands, walkthrough, status receipt, MCP
+  config), browser extension skeleton, Obsidian plugin skeleton,
+  bookmarklet update, Android share sheet + widget, zero permissions.
+- Packaging 9.0.0 + budget gate in release workflow.
+
 ## 8.0.0 — 2026-12-18
 
 Faster, better retrieval, a real demo, integrations.

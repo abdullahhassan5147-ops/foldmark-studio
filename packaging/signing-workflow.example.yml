@@ -99,8 +99,8 @@ jobs:
       - name: Build installer around the signed exe
         run: |
           mkdir -p dist
-          makensis -DEXE_PATH=signed-exe/foldmark.exe \
-                   -DOUTFILE=dist/Foldmark-Studio-7.0.0-Setup.exe \
+          makensis -DEXE_PATH=../../signed-exe/foldmark.exe \
+                   -DOUTFILE=../../dist/Foldmark-Studio-7.0.0-Setup.exe \
                    packaging/windows/foldmark.nsi
 
       - name: Upload unsigned installer

@@ -1,0 +1,10 @@
+{
+  "id": "foldmark-studio",
+  "name": "Foldmark Studio",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Build cited, token-budgeted context packages from your vault with the local Foldmark CLI. Desktop only; nothing uploaded.",
+  "author": "Foldmark Studio",
+  "authorUrl": "https://github.com/abdullahhassan5147-ops/foldmark-studio",
+  "isDesktopOnly": true
+}

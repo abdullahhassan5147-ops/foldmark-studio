@@ -29,6 +29,17 @@ every few hours, verified for whether it is genuine and reproducible, and
 answered on the issue. A private route may be added later if a suitable
 free endpoint is approved; until then, the public warning above stands.
 
+## 9.0 specifics that help us help you
+
+- Which **door** you used: app, CLI, MCP, VS Code, browser extension/
+  bookmarklet, Obsidian, or Android share sheet/widget.
+- Your **tier** (Core/Smart/Pro) and, for package problems, the proof
+  receipt figures (tokens used/saved, masked count, engine, model token
+  profile + margin) — these contain no document content.
+- Token-count surprises: tell us the profile, requested budget and what
+  the destination model reported. That feeds the measured error-rate
+  table in BENCHMARKS-9.md; accuracy complaints are first-class bugs.
+
 ## What to include
 
 - Foldmark version (app header, or `foldmark version`)

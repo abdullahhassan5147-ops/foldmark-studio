@@ -307,3 +307,56 @@ Remaining honest weaknesses:
   preview-only by design.
 - CLI flags on the website (`--budget`) follow the 6.0 conventions; if the
   7.0 CLI spells anything differently, the snippets need a matching pass.
+
+## 9.0 quality pass (2026-12-19, screenshot-reviewed)
+
+The 9.0 surfaces (modes, tiers, proof receipt, Urdu RTL) inherited the
+7.0 material above — same warm analogous base, clothbound green as the
+only cool signal, pencil rust rationed to margin notes. This pass was
+CSS-only (no IDs, JS or copy changed; verified byte-identical outside
+`<style>`) and was driven by headless-Chromium renders of the app, site
+and demo at 360/390/430/1280px, light and dark, plus Urdu RTL. Final
+renders: `documentation/screenshots/9.0-*.png`. Overflow audit: zero
+overflowing elements, `scrollWidth == innerWidth`, every width, every
+surface. `node packaging/demo-regression.mjs` passes.
+
+What the screenshots exposed, and what changed:
+
+1. **Phone mastheads wrapped by accident** — the site nav orphaned "FAQ"
+   and stranded the Urdu pill on its own row; the app dropped "Dark"
+   below the wordmark. Now each breaks on purpose: wordmark row
+   (wordmark, version, language/theme), then a ruled index row — the
+   site nav as a three-column contents grid (two even rows), the demo
+   nav two-by-two, the daemon line on its own row in the app. All
+   targets stay ≥44px.
+2. **Site/demo masthead padding** was overridden by shorthand, so the
+   wordmark sat flush to the phone's edge and 28px left of the text
+   column on desktop. Aligned to the column; desktop nav tightened
+   slightly so the language pill stays on the row.
+3. **Tier pack-status stamps** wrapped to two lines inside their pills
+   on desktop, making the three cards uneven. The stamp now sits on its
+   own line under the tier name, identical on each card — a library
+   stamp, not a badge. The selected tier and mode also gain a 3px green
+   spine (inset, mirrored in RTL), echoing the sheet's margin line:
+   green still means exactly one thing, *this is the chosen/verified
+   one*.
+4. **Mode buttons** went 2 + 1 cramped on phones; Goal, the main mode,
+   now takes the full second row deliberately.
+5. **Anchor-buttons were underlined** like text links, and site/demo
+   buttons underlined on hover. Buttons are buttons: hover deepens the
+   green instead (Material-style state change, no decoration).
+6. **Proof receipt** fifth cell (Engine) hung as a wide orphan; the
+   grid is now a deliberate 3 + 2 on desktop, 2 + 2 + full-width on
+   phone.
+7. **Model-profile select** clipped mid-word ("8% margir"); it now
+   ellipsises cleanly with chevron room.
+8. **Typography rhythm**: headings `text-wrap:balance`, body
+   `text-wrap:pretty`, label tracking eased (.14em → .12em), contents
+   numerals given a fixed measure so 1. and 10. align, drop cap
+   re-seated, focus rings gain a soft green-wash halo (still 2px solid
+   green, visible in both themes).
+
+Refused, as before: gradients (meter ticks aside), glassmorphism,
+emoji icons, floating cards, hero-plus-three-features. The Figma file
+above still shows the 7.0 boards; code is the source of truth and the
+9.0 renders in `documentation/screenshots/` are the current reference.

@@ -1,6 +1,9 @@
 [package]
 name = "foldmark-core"
-version = "8.0.0"
+version = "9.0.0"
 edition = "2021"
 license = "MIT"
-description = "Foldmark 8.0 core: living local index, hybrid retrieval, sessions, audit"
+description = "Foldmark 9.0 core: living local index, hybrid retrieval, Proof Mode receipts, sessions, audit"
+
+[dependencies]
+foldmark-embed = { path = "../foldmark-embed" }

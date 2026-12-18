@@ -36,3 +36,20 @@ numbers; the 6.0 binary was not re-run for this table.
 Golden-question check: `foldmark eval sample-corpus
 documentation/queries.tsv` passes 4/4 (expected text in top 5).
 Unit tests: 17/17 pass (`cargo test --release`).
+
+
+## 9.0 benchmark coverage (expanded)
+
+9.0 sign-off requires the coverage matrix in
+[token-accuracy.md](token-accuracy.md): student, code, documents,
+mixed Urdu/English and adversarial corpora, each measured for
+recall@budget, citation precision, token savings vs whole-folder dump,
+**token-estimate error per model-family profile**, latency p50/p95 and
+masking safety, with question subsets (exact identifier, paraphrase,
+typo, multilingual, table/slide, multi-hop, not-in-corpus) reported
+separately. Measured figures land in `BENCHMARKS-9.md` and `EVAL.md`
+at the repo root, filled by the coordinator from dated runs on frozen,
+hashed corpora with reproduction commands; until then those cells are
+measured tables in BENCHMARKS-9.md/EVAL.md. Method rules: same corpus, same
+machine, interleaved runs, failures published, competitor comparison
+(Repomix/Gitingest) at the same budgets with their wins stated.

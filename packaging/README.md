@@ -9,7 +9,7 @@ same commands run on a developer machine and on a GitHub-hosted runner.
 | Artifact | What it is |
 |---|---|
 | `foldmark.exe` | Single-file Windows x86_64 binary (CLI + daemon/UI + MCP, UI embedded). No DLLs to install: the MinGW CRT is statically linked and only Windows system DLLs are used. |
-| `Foldmark-Studio-8.0.0-Setup.exe` | NSIS installer. Per-user install to `%LOCALAPPDATA%\Programs\Foldmark Studio`, **no administrator rights needed**. Start Menu shortcuts (app = daemon + browser, daemon console, command-line help, README, uninstall), registered uninstaller in Settings → Apps, optional user-PATH entry and desktop shortcut. Uninstall never touches `%USERPROFILE%\.foldmark8` (your index/data). |
+| `Foldmark-Studio-9.0.0-Setup.exe` | NSIS installer. Per-user install to `%LOCALAPPDATA%\Programs\Foldmark Studio`, **no administrator rights needed**. Start Menu shortcuts (app = daemon + browser, daemon console, command-line help, README, uninstall), registered uninstaller in Settings → Apps, optional user-PATH entry and desktop shortcut. Uninstall never touches your Foldmark data directory (index/data; see `foldmark status`). |
 
 Both are **unsigned** for now. Windows SmartScreen will show
 "Windows protected your PC" for the downloaded installer because the
@@ -18,7 +18,7 @@ release, not a sign the file is known harmful. From the official release
 page: **More info → Run anyway**. See [SIGNING.md](SIGNING.md) for the
 plan to fix this properly (free, via SignPath Foundation).
 
-## Build locally (Linux cross-compile, as used for the 8.0.0/8.0.0 artifacts)
+## Build locally (Linux cross-compile, as used for the 8.0.0 artifacts; same steps for 9.0.0)
 
 Prerequisites (Debian/Ubuntu names):
 
@@ -37,12 +37,12 @@ RUSTFLAGS="-C target-feature=+crt-static" \
 # 2. Installer (output directory must exist first).
 mkdir -p dist
 makensis packaging/windows/foldmark.nsi
-# -> dist/Foldmark-Studio-8.0.0-Setup.exe
+# -> dist/Foldmark-Studio-9.0.0-Setup.exe
 
 # 3. Collect release artifacts + checksums.
 cp target/x86_64-pc-windows-gnu/release/foldmark.exe dist/
-cp android/foldmark-studio-8.0.0.apk dist/          # if built; see android/build-apk.sh
-cp foldmark-studio-8.0.0-source.zip dist/           # if present
+cp android/foldmark-studio-9.0.0.apk dist/          # if built; see android/build-apk.sh
+cp foldmark-studio-9.0.0-source.zip dist/           # if present
 (cd dist && sha256sum * > SHA256SUMS)
 ```
 
@@ -58,9 +58,9 @@ The NSIS script (`packaging/windows/foldmark.nsi`) takes overridable
 defines; defaults are relative to the script itself:
 
 ```sh
-makensis -DVERSION=8.0.0 \
+makensis -DVERSION=9.0.0 \
          -DEXE_PATH=../../target/x86_64-pc-windows-gnu/release/foldmark.exe \
-         -DOUTFILE=../../dist/Foldmark-Studio-8.0.0-Setup.exe \
+         -DOUTFILE=../../dist/Foldmark-Studio-9.0.0-Setup.exe \
          packaging/windows/foldmark.nsi
 ```
 
@@ -69,7 +69,7 @@ makensis -DVERSION=8.0.0 \
 Silent install / uninstall (per-user, still no admin):
 
 ```bat
-Foldmark-Studio-8.0.0-Setup.exe /S
+Foldmark-Studio-9.0.0-Setup.exe /S
 "%LOCALAPPDATA%\Programs\Foldmark Studio\Uninstall.exe" /S
 ```
 
@@ -82,7 +82,7 @@ rustup target add x86_64-pc-windows-msvc
 cargo build --release -p foldmark --target x86_64-pc-windows-msvc
 mkdir dist
 makensis /DEXE_PATH=..\..\target\x86_64-pc-windows-msvc\release\foldmark.exe ^
-         /DOUTFILE=..\..\dist\Foldmark-Studio-8.0.0-Setup.exe ^
+         /DOUTFILE=..\..\dist\Foldmark-Studio-9.0.0-Setup.exe ^
          packaging\windows\foldmark.nsi
 ```
 
@@ -137,7 +137,7 @@ Notes for CI:
 | File | Purpose |
 |---|---|
 | `windows/foldmark.nsi` | NSIS installer script (the source of truth for the installer). |
-| `windows/launch-foldmark.cmd` | Installed launcher: starts `foldmark.exe serve` minimized, opens http://128.0.0.1:8765. |
+| `windows/launch-foldmark.cmd` | Installed launcher: starts `foldmark.exe serve` minimized, opens http://127.0.0.1:8765. |
 | `windows/foldmark.ico` | App/installer icon (paper, clothbound green, rust margin line — same palette as the UI). |
 | `SIGNING.md` | Code-signing research, recommendation, and the exact steps the maintainer must do personally. |
 | `signing-workflow.example.yml` | Inactive GitHub Actions skeleton for SignPath signing once approved. |
@@ -152,16 +152,16 @@ automation that pushes code here does not have GitHub's separate
 `.github/workflows/release.yml` → paste the contents → commit). That push
 triggers the workflow, which tests, builds the Windows installer,
 `foldmark.exe`, the Android APK and the source zip, and creates the
-`v8.0.0` GitHub release with checksums.
+`v9.0.0` GitHub release with checksums.
 
-## 8.0.0 release assets
+## 9.0.0 release assets
 
 | Asset | Built by |
 |---|---|
-| `Foldmark-Studio-8.0.0-Setup.exe` | NSIS (`packaging/windows/foldmark.nsi`, default VERSION 8.0.0) |
+| `Foldmark-Studio-9.0.0-Setup.exe` | NSIS (`packaging/windows/foldmark.nsi`, default VERSION 9.0.0) |
 | `foldmark.exe` | `cargo build --release -p foldmark --target x86_64-pc-windows-gnu` (static CRT) |
-| `foldmark-studio-8.0.0.apk` | `bash android/build-apk.sh` (versionCode 800, zero permissions, debug-signed) |
-| `foldmark-studio-8.0.0-source.zip` | `git archive --format=zip --prefix="foldmark-studio-8.0.0/" HEAD` |
+| `foldmark-studio-9.0.0.apk` | `bash android/build-apk.sh` (versionCode 900, zero permissions, debug-signed) |
+| `foldmark-studio-9.0.0-source.zip` | `git archive --format=zip --prefix="foldmark-studio-9.0.0/" HEAD` |
 | `SHA256SUMS.txt` | `sha256sum` over the four assets above |
 
 The VS Code extension (`integrations/vscode/`) is **not** a release asset
@@ -170,6 +170,18 @@ yet: it is alpha and install-from-source (`npm run package` there produces a
 
 Reminder: the live workflow is `.github/workflows/release.yml`, and the
 GitHub App used for automation lacks the "workflows" permission — updating
-the live copy of this file for 8.0.0 needs the repo owner (web UI edit on
+the live copy of this file for 9.0.0 needs the repo owner (web UI edit on
 his laptop), exactly as in 7.0. Prepare `packaging/release-workflow.yml`,
 do not try to push the workflow path.
+
+
+## 9.0.0 budget gate
+
+`bash packaging/budget-gate.sh dist` enforces the Core resource budgets
+(installer ≤ 3 MiB, APK ≤ 1 MiB, exe ≤ 1.5 MiB, each HTML surface ≤ 160 KiB),
+zero-permission APK (when `aapt2` is available), no Smart/Pro model pack
+bundled into Core `dist/`, correct `127.0.0.1` loopback, no Devanagari in
+surfaces, and 9.0.0 version consistency. Missing artifacts report SKIP, not
+PASS. Waivers must be explicit: `FM_BUDGET_WAIVE=name:reason`.
+The release workflow runs the gate before creating/updating the release.
+Coordinator publishes; this file only prepares packaging.

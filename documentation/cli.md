@@ -6,7 +6,7 @@ foldmark goal "<goal>" [options]    Cited evidence package within a token budget
 foldmark search "<query>"           Ranked search with reasons
 foldmark status                     Index, sessions, audit and watcher state
 foldmark serve [--port 8765] [--root FOLDER]
-                                    Local daemon + UI at http://128.0.0.1:8765
+                                    Local daemon + UI at http://127.0.0.1:8765
 foldmark mcp                        MCP server over stdio (for AI agents)
 foldmark bench <folder>             Honest speed numbers
 foldmark eval <folder> <queries>    Golden-question retrieval check
@@ -29,7 +29,7 @@ foldmark help                       This list (--help, -h also work)
 | `--out FILE` | Write the package to a file instead of stdout. |
 | `--json` | Machine-readable result: package, evidence, omitted, manifest. |
 
-## Notes verified against the 8.0.0 binary
+## Notes (verified against 8.0.0; re-verify against 9.0.0)
 
 - There is no per-command help: `foldmark goal --help` treats `--help` as
   the goal text, and `foldmark serve --help` starts the server. Use
@@ -46,10 +46,10 @@ foldmark help                       This list (--help, -h also work)
 
 ## Data locations
 
-- Index, sessions and audit log live in `~/.foldmark8`
-  (`%USERPROFILE%\.foldmark8` on Windows). Override with `FOLDMARK_HOME`.
-- A 6.0 index in `~/.foldmark6` is migrated read-only on first run; 6.0
-  itself is never modified.
+- Index, sessions and audit log live in Foldmark's local data directory
+  (override with `FOLDMARK_HOME`; `foldmark status` shows where).
+- Earlier indexes are migrated read-only on first run; earlier
+  installations are never modified.
 - Put patterns in `.foldmarkignore` inside a folder and matching files are
   never indexed. One pattern per line; `#` starts a comment; a trailing
   `/` matches a folder; `*` is a wildcard.
@@ -61,3 +61,12 @@ is `query<TAB>expected substring`. It reports pass/fail per question
 (expected text in the top 5 hits) and exits non-zero on any failure, so it
 can gate a release. A sample corpus and queries ship in `sample-corpus/`
 and `documentation/queries.tsv`.
+
+## Token profiles and safety margin (9.0)
+
+`--model NAME` records the destination; the app/demo model-profile
+selector (any/openai/anthropic/gemini/llama/urdu) additionally withholds
+a hard-budget safety margin (4–12%) from the requested ceiling before
+assembly. Receipts record profile + margin. Measured per-profile error
+rates: BENCHMARKS-9.md / EVAL.md (measured 2026-12-19);
+method in token-accuracy.md.

@@ -1,26 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Foldmark Studio 8.0 for Android.
-     Deliberately NO android.permission.INTERNET: the engine runs entirely
-     on the phone, so the app cannot upload anything even if it wanted to.
-     Complaint links open in the user's browser, outside the app. -->
+<!-- Foldmark Studio 9.0 for Android.
+     Deliberately ZERO permissions: no INTERNET, no storage, no notifications.
+     The engine runs entirely on the phone, so the app cannot upload anything
+     even if it wanted to. Files arrive only through the system picker or the
+     share sheet, both user-initiated. Complaint links open in the browser.
+     Version (9.0.0 / code 900) is set in build-apk.sh via aapt2, one place. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.foldmark.studio">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
     <application
-        android:label="Foldmark Studio"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:allowBackup="true">
+        android:allowBackup="true"
+        android:supportsRtl="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Share-sheet target: "Share to Foldmark" from any app.
+                 Text lands in the goal box; shared text files are read
+                 (small, text only) and shown for review before use. -->
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
+
+        <!-- Quick-goal widget: opens the app at the goal box. No background
+             updates, no data displayed, no permissions. -->
+        <receiver
+            android:name=".QuickGoalWidget"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_goal_widget_info" />
+        </receiver>
     </application>
 </manifest>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foldmark — clip &amp; package</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main>
+  <h1><span class="fold">Fold</span>mark</h1>
+  <p class="sub">Clip this page or selection, then package your clips for any AI.
+  Everything stays in this browser until you copy or download it.</p>
+
+  <button id="clip" type="button">Clip selection / page</button>
+  <p class="note" id="clip-note" aria-live="polite"></p>
+
+  <h2>Your clips <span id="clip-count" class="small"></span></h2>
+  <ul id="clips"></ul>
+  <p class="empty" id="clips-empty">No clips yet. Select text on a page, then clip it.</p>
+
+  <label for="goal">Goal for the package</label>
+  <textarea id="goal" placeholder="e.g. Summarise what these pages say about token budgets"></textarea>
+  <label for="budget">Token budget (estimate)</label>
+  <input id="budget" type="number" value="8000" min="200" step="100">
+
+  <div class="actions">
+    <button id="copy" type="button">Copy package</button>
+    <button id="download" type="button" class="quiet">Download .md</button>
+    <button id="clear" type="button" class="quiet">Clear clips</button>
+  </div>
+  <p class="note" id="pkg-note" aria-live="polite"></p>
+  <p class="receipt" id="receipt" aria-live="polite"></p>
+  <p class="small">Honest scope: this skeleton packages clips locally as Markdown.
+  Save the .md into a folder Foldmark indexes, or paste the package into any AI chat.
+  It does not scrape pages behind logins, read other tabs, or upload anything.
+  Support: <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml" target="_blank" rel="noopener">write to us</a>
+  (GitHub issues are public).</p>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

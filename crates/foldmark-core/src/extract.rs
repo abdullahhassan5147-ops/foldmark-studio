@@ -1,6 +1,6 @@
 //! Extraction, chunking, token estimation, stemming and masking.
 //!
-//! 8.0: allocation-light tokenisation (terms counted in place, binary-search
+//! 9.0: allocation-light tokenisation (terms counted in place, binary-search
 //! stopwords, ASCII fast paths) and a masking fast path that leaves ordinary
 //! lines untouched without lowercasing or copying them. Extraction formats
 //! are unchanged from 7.0 (Office/OpenDocument, EPUB, PDF, HTML, email,
@@ -192,9 +192,17 @@ pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
                 let mut end = start + end_rel;
                 while end > start && matches!(bytes[end - 1], b'\n' | b'\r') { end -= 1; }
                 let raw = &bytes[start..end];
-                if let Ok(decoded) = unzlib(raw) {
-                    pdf_text_from_content(&decoded, &mut out);
-                    out.push('\n');
+                // FlateDecode streams inflate; uncompressed streams
+                // are parsed directly (both occur in real PDFs).
+                match unzlib(raw) {
+                    Ok(decoded) => {
+                        pdf_text_from_content(&decoded, &mut out);
+                        out.push('\n');
+                    }
+                    Err(_) => {
+                        pdf_text_from_content(raw, &mut out);
+                        out.push('\n');
+                    }
                 }
                 i = start + end_rel + 9;
                 continue;
@@ -783,19 +791,33 @@ pub fn estimate_tokens(text: &str) -> usize {
 
 /// Sorted for binary search (checked by a unit test).
 const STOPWORDS: &[&str] = &[
-    "a", "about", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been",
-    "between", "but", "by", "can", "could", "did", "do", "does", "down", "each", "for",
-    "from", "had", "has", "have", "he", "her", "here", "him", "his", "how", "i", "if",
-    "in", "into", "is", "it", "just", "may", "me", "might", "more", "most", "my", "no",
-    "not", "of", "off", "on", "only", "or", "other", "our", "out", "over", "own", "per",
-    "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "them",
-    "then", "there", "these", "they", "this", "those", "through", "to", "too", "under",
-    "up", "us", "use", "used", "using", "very", "via", "was", "we", "were", "what", "when",
-    "where", "which", "who", "whom", "why", "will", "with", "within", "would", "you", "your",
+    "a", "aap", "ab", "about", "agar", "all", "also", "an", "and", "any", "are", "as",
+    "at", "aur", "be", "been", "between", "bhi", "but", "by", "can", "could", "did", "do",
+    "does", "down", "each", "for", "from", "had", "hai", "hain", "has", "have", "he", "her",
+    "here", "him", "his", "ho", "how", "i", "if", "in", "into", "is", "it", "just",
+    "kab", "kahan", "kaise", "kar", "karo", "ke", "ki", "ko", "kuch", "kya", "kyun", "lekin",
+    "main", "may", "me", "mein", "mera", "meri", "might", "more", "most", "mujhe", "my", "nahi",
+    "no", "not", "of", "off", "on", "only", "or", "other", "our", "out", "over", "own",
+    "par", "per", "phir", "same", "se", "she", "should", "so", "some", "such", "tha", "than",
+    "that", "the", "their", "them", "then", "there", "these", "they", "thi", "this", "those", "through",
+    "to", "toh", "too", "tum", "under", "up", "us", "use", "used", "using", "very", "via",
+    "was", "we", "were", "what", "when", "where", "which", "who", "whom", "why", "will", "with",
+    "within", "woh", "would", "yeh", "you", "your",
+];
+
+/// Urdu-script function words (2 bytes/char, so the ASCII length gate
+/// below cannot cover them).
+const URDU_STOPWORDS: &[&str] = &[
+    "ہے", "ہیں", "کا", "کی", "کے", "کو", "میں", "سے", "اور", "یا", "بھی",
+    "نہیں", "کیا", "کب", "کہاں", "کیسے", "کیوں", "میرا", "میری", "مجھے",
+    "یہ", "وہ", "پر", "تھا", "تھی", "اگر", "لیکن", "پھر", "اب",
 ];
 
 fn is_stopword(w: &str) -> bool {
-    // every stopword is 1-7 chars; skip the search for longer terms
+    if !w.is_ascii() {
+        return URDU_STOPWORDS.contains(&w);
+    }
+    // every ASCII stopword is 1-7 chars; skip the search for longer terms
     w.len() <= 7 && STOPWORDS.binary_search(&w).is_ok()
 }
 
@@ -908,6 +930,16 @@ pub fn terms(text: &str) -> Vec<String> {
 
 // ---------- masking: secrets + PII ----------
 
+/// Mask and report how many spans were masked (Proof Mode receipt).
+/// Count = mask markers introduced by masking (pre-existing "[MASKED]"
+/// text in the source is not counted).
+pub fn mask_secrets_counted(text: &str) -> (String, usize) {
+    let masked = mask_secrets(text);
+    let count = |t: &str| t.matches("[MASKED]").count() + t.matches("[EMAIL]").count();
+    let n = count(&masked).saturating_sub(count(text));
+    (masked, n)
+}
+
 pub fn mask_secrets(text: &str) -> String {
     // Fast path: most lines contain nothing maskable. A line needs the
     // full treatment only if it has an '@' (email), a digit (card/CNIC),
@@ -934,6 +966,7 @@ const MASK_KEYWORDS: &[&str] = &[
 const MASK_PREFIXES: &[&str] = &[
     "sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghu_", "github_pat_",
     "AKIA", "xoxb-", "xoxp-", "AIza", "-----BEGIN", "glpat-",
+    "hf_", "npm_", "pypi-", "dop_v1_", "sk-proj-",
 ];
 
 fn line_needs_masking(line: &str) -> bool {
@@ -942,7 +975,7 @@ fn line_needs_masking(line: &str) -> bool {
         if b == b'@' || b.is_ascii_digit() { return true; }
         // only positions that can start a keyword/prefix pay for matching
         let lower = b.to_ascii_lowercase();
-        if matches!(lower, b'a' | b'b' | b'c' | b'g' | b'p' | b's' | b'x' | b'-') {
+        if matches!(lower, b'a' | b'b' | b'c' | b'd' | b'g' | b'h' | b'n' | b'p' | b's' | b'x' | b'-') {
             let rest = &line[i..];
             for kw in MASK_KEYWORDS {
                 if rest.len() >= kw.len()
@@ -982,7 +1015,8 @@ fn mask_line(line: &str) -> String {
     }
     let mut result = line.to_string();
     for prefix in ["sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghu_", "github_pat_",
-                   "AKIA", "xoxb-", "xoxp-", "AIza", "-----BEGIN", "glpat-"] {
+                   "AKIA", "xoxb-", "xoxp-", "AIza", "-----BEGIN", "glpat-",
+                   "hf_", "npm_", "pypi-", "dop_v1_", "sk-proj-"] {
         let mut search_from = 0;
         while let Some(rel) = result[search_from..].find(prefix) {
             let pos = search_from + rel;
@@ -1002,13 +1036,18 @@ fn mask_line(line: &str) -> String {
 /// Mask emails, card-like numbers, CNIC-like IDs and long phone numbers.
 /// Conservative on purpose: course codes and dates must survive.
 fn mask_pii(line: &str) -> String {
+    // Multi-token shapes first (spaced IBAN / CNIC / phone), which a
+    // per-token pass cannot see.
+    let line_owned = mask_spaced_pii(line);
+    let line = &line_owned;
     let mut out = String::with_capacity(line.len());
     for token in line.split_inclusive(char::is_whitespace) {
         let trimmed = token.trim();
         let core = trimmed.trim_matches(|c| matches!(c, '"' | '\'' | '(' | ')' | ',' | ';' | '<' | '>'));
         let masked = if is_email(core) {
             "[EMAIL]".to_string()
-        } else if is_card_like(core) || is_cnic_like(core) {
+        } else if is_card_like(core) || is_cnic_like(core) || is_cnic_plain(core)
+            || is_iban_like(core) || is_phone_like(core) {
             "[MASKED]".to_string()
         } else {
             token.to_string()
@@ -1025,6 +1064,180 @@ fn mask_pii(line: &str) -> String {
         }
     }
     out
+}
+
+
+/// Scan a line for spaced/dashed PII shapes and replace each span with
+/// [MASKED]: IBAN in groups of 4, CNIC 5-7-1 with '-' or ' ', Pakistani
+/// mobile numbers (+92 / 0092 / 03xx with optional separators).
+/// Validators (IBAN mod-97, exact digit counts) keep course codes,
+/// dates and ordinary numbers intact.
+fn mask_spaced_pii(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        // candidate starts at a word boundary
+        let boundary = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'+');
+        if boundary {
+            if let Some(end) = match_iban_span(&line[i..]) {
+                out.push_str("[MASKED]");
+                i += end;
+                continue;
+            }
+            if let Some(end) = match_cnic_span(&line[i..]) {
+                out.push_str("[MASKED]");
+                i += end;
+                continue;
+            }
+            if let Some(end) = match_phone_span(&line[i..]) {
+                out.push_str("[MASKED]");
+                i += end;
+                continue;
+            }
+        }
+        // copy one char (UTF-8 safe)
+        let ch_len = line[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        out.push_str(&line[i..i + ch_len]);
+        i += ch_len;
+    }
+    out
+}
+
+fn digit_run(s: &str, start: usize, count: usize) -> bool {
+    s.as_bytes().get(start..start + count)
+        .map(|b| b.iter().all(|c| c.is_ascii_digit()))
+        .unwrap_or(false)
+}
+
+/// CNIC: 5 digits, sep, 7 digits, sep, 1 digit (sep '-' or ' ', same both).
+fn match_cnic_span(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    if b.len() < 15 || !digit_run(s, 0, 5) {
+        return None;
+    }
+    let sep = b[5];
+    if sep != b'-' && sep != b' ' {
+        return None;
+    }
+    if !digit_run(s, 6, 7) || b.get(13) != Some(&sep) || !digit_run(s, 14, 1) {
+        return None;
+    }
+    // not part of a longer digit run
+    if b.get(15).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+        return None;
+    }
+    Some(15)
+}
+
+/// Pakistani mobile: (+92|0092|0) 3XX sep? XXXXXXX, sep '-' or ' ' or none.
+fn match_phone_span(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut i = 0usize;
+    if s.starts_with("+92") {
+        i = 3;
+    } else if s.starts_with("0092") {
+        i = 4;
+    } else if s.starts_with('0') {
+        i = 1;
+    } else {
+        return None;
+    }
+    if b.get(i) == Some(&b' ') || b.get(i) == Some(&b'-') {
+        i += 1;
+    }
+    // subscriber part must start with 3 (mobile ranges)
+    if b.get(i) != Some(&b'3') || !digit_run(s, i, 3) {
+        return None;
+    }
+    i += 3;
+    if b.get(i) == Some(&b' ') || b.get(i) == Some(&b'-') {
+        i += 1;
+    }
+    if !digit_run(s, i, 7) {
+        return None;
+    }
+    i += 7;
+    if b.get(i).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+        return None;
+    }
+    Some(i)
+}
+
+/// IBAN: 2 letters, 2 digits, then alnum groups (spaces allowed),
+/// total 15–34 alnum chars, mod-97 == 1.
+fn match_iban_span(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    if b.len() < 15
+        || !b[0].is_ascii_alphabetic()
+        || !b[1].is_ascii_alphabetic()
+        || !b[2].is_ascii_digit()
+        || !b[3].is_ascii_digit()
+    {
+        return None;
+    }
+    // Collect alnum chars allowing single spaces between groups of 4.
+    // Remember the longest prefix that is a valid IBAN (mod-97 == 1);
+    // trailing words after a spaced IBAN must not invalidate it.
+    let mut compact = String::new();
+    let mut i = 0usize;
+    let mut best: Option<usize> = None;
+    while i < b.len() && compact.len() < 34 {
+        if b[i].is_ascii_alphanumeric() {
+            compact.push((b[i] as char).to_ascii_uppercase());
+            i += 1;
+            if compact.len() >= 15 && iban_mod97_ok(&compact) {
+                best = Some(i);
+            }
+        } else if b[i] == b' ' && compact.len() >= 4 && compact.len() % 4 == 0
+            && b.get(i + 1).map(|c| c.is_ascii_alphanumeric()).unwrap_or(false)
+        {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    best
+}
+
+fn iban_mod97_ok(iban: &str) -> bool {
+    if iban.len() < 15 || iban.len() > 34 {
+        return false;
+    }
+    let rearranged: String = iban[4..].chars().chain(iban[..4].chars()).collect();
+    let mut rem: u32 = 0;
+    for c in rearranged.chars() {
+        if let Some(d) = c.to_digit(10) {
+            rem = (rem * 10 + d) % 97;
+        } else if c.is_ascii_alphabetic() {
+            let v = (c as u32) - ('A' as u32) + 10;
+            rem = (rem * 10 + v / 10) % 97;
+            rem = (rem * 10 + v % 10) % 97;
+        } else {
+            return false;
+        }
+    }
+    rem == 1
+}
+
+fn is_iban_like(s: &str) -> bool {
+    let compact: String = s.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    compact.len() == s.len()
+        && compact.len() >= 15
+        && compact.as_bytes()[0].is_ascii_alphabetic()
+        && compact.as_bytes()[1].is_ascii_alphabetic()
+        && iban_mod97_ok(&compact.to_ascii_uppercase())
+}
+
+fn is_phone_like(s: &str) -> bool {
+    match_phone_span(s) == Some(s.len())
+}
+
+/// CNIC without dashes: exactly 13 digits. (A 13-digit Luhn-valid card
+/// is masked either way; ordinary 13-digit references are rare enough
+/// that privacy wins — documented in EVAL/privacy notes.)
+fn is_cnic_plain(s: &str) -> bool {
+    s.len() == 13 && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn is_email(s: &str) -> bool {
@@ -1097,6 +1310,19 @@ mod tests {
         assert!(mask_secrets("id 35202-1234567-1 here").contains("[MASKED]"));
         assert_eq!(mask_secrets("normal text about tokens"), "normal text about tokens");
         assert_eq!(mask_secrets("MT1003 sessional on 2026-12-18"), "MT1003 sessional on 2026-12-18");
+        // 9.0: IBAN (spaced + compact, mod-97 validated), phone, CNIC forms
+        assert!(!mask_secrets("IBAN PK36 SCBL 0000 0011 2345 6702 please").contains("SCBL"));
+        assert!(!mask_secrets("iban PK36SCBL0000001123456702 ok").contains("SCBL"));
+        assert!(!mask_secrets("call 0300-1234567 today").contains("0300"));
+        assert!(!mask_secrets("call +92 300 1234567 today").contains("1234567"));
+        assert!(!mask_secrets("call 00923001234567 today").contains("1234567"));
+        assert!(!mask_secrets("cnic 35202 1234567 1 here").contains("35202"));
+        assert!(!mask_secrets("cnic 3520212345671 here").contains("35202"));
+        // lookalikes survive: invalid IBAN checksum, short numbers, dates
+        assert!(mask_secrets("ref PK36 SCBL 0000 0011 2345 6703 end").contains("SCBL"));
+        assert_eq!(mask_secrets("room 300, batch 2026, code MT1003"), "room 300, batch 2026, code MT1003");
+        let (_, n) = mask_secrets_counted("api_key = abc123xyz\nmail a@b.com");
+        assert_eq!(n, 2);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/foldmark-core", "crates/foldmark", "crates/foldmark-wasm"]
+members = ["crates/foldmark-core", "crates/foldmark", "crates/foldmark-wasm", "crates/foldmark-embed"]
 
 [profile.release]
 opt-level = 3

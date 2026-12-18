@@ -1,13 +1,19 @@
-//! Foldmark Studio 8.0 — one binary: CLI, local daemon + UI, MCP server.
+//! Foldmark Studio 9.0 — one binary: CLI, local daemon + UI, MCP server.
+//!
+//! Three modes: Convert (faithful extraction), Optimize (no-question
+//! token optimisation with measured preservation), Goal (cited
+//! evidence package with Proof Mode receipt + confidence).
 //!
 //! The living context layer under any AI. Everything runs on this machine;
 //! the daemon binds 127.0.0.1 only and there is no account, cloud or
 //! telemetry anywhere in this program.
 
 use foldmark_core::json::Value;
+use foldmark_core::tokens::ModelProfile;
 use foldmark_core::{
-    audit_append, audit_read, data_dir, git_context, now_secs, AuditEntry,
-    GoalOptions, GoalResult, Index, SessionStore, VERSION,
+    audit_append, audit_read, data_dir, doctor, embed, eval, git_context, modes,
+    now_secs, tokens, AuditEntry, GoalOptions, GoalResult, Index, SessionStore,
+    VERSION,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,13 +31,18 @@ fn main() {
         "index" => cli_index(&args),
         "goal" | "export" => cli_goal(&args),
         "search" => cli_search(&args),
-        "status" => cli_status(),
+        "status" => cli_status(&args),
         "serve" => serve(&args),
         "mcp" => mcp(),
         "bench" => cli_bench(&args),
         "eval" => cli_eval(&args),
+        "pack" => cli_pack(&args),
+        "doctor" => cli_doctor(&args),
+        "convert" => cli_convert(&args),
+        "optimize" | "optimise" => cli_optimize(&args),
+        "tokens" => cli_tokens(&args),
         "audit" => cli_audit(&args),
-        "sessions" => cli_sessions(),
+        "sessions" => cli_sessions(&args),
         "version" | "--version" | "-V" => println!("foldmark {VERSION}"),
         "help" | "--help" | "-h" => print_help(),
         other => {
@@ -45,35 +56,61 @@ fn main() {
 fn print_help() {
     println!("Foldmark Studio {VERSION} — your files, ready for any AI, without leaving your computer.
 
-USAGE
-  foldmark index <folder-or-file>     Index (incremental; unchanged files are reused)
-  foldmark goal \"<goal>\" [options]    Cited evidence package within a token budget
-  foldmark search \"<query>\"           Ranked search with reasons
-  foldmark status                     Index, sessions, audit and watcher state
+THREE MODES
+  foldmark convert <file> [--out FILE] [--json]
+                                      Faithful extraction to Markdown (tables/code/math preserved)
+  foldmark optimize <file> [--budget N] [--model-profile P] [--out FILE] [--json]
+                                      No-question optimisation: representation selection,
+                                      dedup/boilerplate removal, measured preservation %
+  foldmark goal \"<goal>\" [options]    Cited evidence package within a token budget,
+                                      with Proof Mode receipt + confidence
+
+COMMANDS
+  foldmark index <folder-or-file> [--json]
+                                      Index (incremental; unchanged files are reused)
+  foldmark search \"<query>\" [--limit N] [--json]
+                                      Ranked search with reasons + goal-term coverage
+  foldmark status [--json]            Index, sessions, audit, engine and pack state
+  foldmark doctor [--json]            Health checks (index integrity, masking, migration)
+  foldmark pack status|list [--json]  Smart-pack registry + honest runtime status
+  foldmark pack install <id>          (refuses honestly: runtime not bundled, exit 5)
+  foldmark tokens <file|-> [--model-profile P] [--json]
+                                      Token count (exact BPE for GPT profiles)
   foldmark serve [--port 8765] [--root FOLDER]
                                       Local daemon + UI at http://127.0.0.1:8765
   foldmark mcp                        MCP server over stdio (for AI agents)
-  foldmark bench <folder>             Honest speed numbers
-  foldmark eval <folder> <queries>    Golden-question retrieval check
-  foldmark audit [--limit N]          What context was given to which tool
-  foldmark sessions                   Agent sessions and delta state
+  foldmark bench <folder> [--json]    Honest speed numbers
+  foldmark eval [--json]              Built-in deterministic 200-question eval
+  foldmark eval <folder> <queries>    Golden-question retrieval check (TSV)
+  foldmark audit [--limit N] [--json] What context was given to which tool
+  foldmark sessions [--json]          Agent sessions and delta state
   foldmark version
 
-GOAL OPTIONS
-  --budget N        Token budget (default 8000, estimate-labelled)
-  --model NAME      Recorded in the package (default: any)
-  --session ID      Delta mode: only material not already sent in ID
-  --new-session     Start a session and print its id
-  --pin CHUNK_ID    Force-include a chunk (repeatable)
+GOAL / OPTIMIZE OPTIONS
+  --budget N          Token budget (default 8000; hard bound incl. safety margin)
+  --model NAME        Recorded in the package (default: any)
+  --model-profile P   gpt-o200k | gpt-cl100k | claude | gemini | llama | generic
+                      (GPT profiles count exactly via embedded BPE tables;
+                       others are calibrated estimators with a safety margin)
+  --session ID        Delta mode: only material not already sent in ID
+  --new-session       Start a session and print its id
+  --pin CHUNK_ID      Force-include a chunk (repeatable)
   --exclude CHUNK_ID  Force-exclude a chunk (repeatable)
-  --out FILE        Write the package to FILE instead of stdout
-  --json            Machine-readable result
+  --out FILE          Write output to FILE instead of stdout
+  --json              Machine-readable result (receipt + confidence included)
 
-Data lives in ~/.foldmark8 (override with FOLDMARK_HOME). A 7.0 index in
-~/.foldmark7 (or 6.0 in ~/.foldmark6) is migrated read-only on first run;
-older installs are untouched.
-Per-folder privacy: put patterns in .foldmarkignore inside a folder and
-matching files are never indexed.");
+EXIT CODES
+  0 ok · 1 error / unhealthy doctor / eval failures · 2 usage error
+  3 index missing or empty (goal/search) · 4 budget impossible
+  5 pack missing / not installable in this build · 6 permission error
+
+Data lives in ~/.foldmark9 (override with FOLDMARK_HOME). An 8.0 index in
+~/.foldmark8 (7.0 in ~/.foldmark7, 6.0 in ~/.foldmark6) is migrated
+read-only on first run; older installs are untouched.
+Per-folder privacy: put patterns in .foldmarkignore or .foldmark9ignore
+inside a folder and matching files are never indexed.
+Smart packs: registry + plumbing only in 9.0 core — model runtime not
+bundled, no download performed; receipts label the engine honestly.");
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -92,6 +129,20 @@ fn cli_index(args: &[String]) {
     let mut idx = Index::load();
     let stats = idx.index_path(Path::new(path));
     if let Err(e) = idx.save() { eprintln!("Warning: could not save index: {e}"); }
+    if has_flag(args, "--json") {
+        println!("{}", Value::obj(vec![
+            ("indexed", Value::n(stats.indexed as f64)),
+            ("unchanged", Value::n(stats.unchanged as f64)),
+            ("skipped", Value::n(stats.skipped as f64)),
+            ("removed", Value::n(stats.removed as f64)),
+            ("documents", Value::n(stats.documents as f64)),
+            ("chunks", Value::n(stats.chunks as f64)),
+            ("tokens", Value::n(stats.tokens as f64)),
+            ("ms", Value::n(stats.ms as f64)),
+            ("loaded_from", Value::s(idx.loaded_from.clone())),
+        ]).to_string_compact());
+        return;
+    }
     println!(
         "Indexed {} new/changed, {} unchanged (reused), {} skipped, {} removed — {} documents, {} chunks, ~{} tokens in {} ms",
         stats.indexed, stats.unchanged, stats.skipped, stats.removed,
@@ -105,6 +156,14 @@ fn cli_index(args: &[String]) {
 fn run_goal(idx: &Index, goal: &str, budget: usize, model: &str,
             pinned: Vec<String>, excluded: Vec<String>,
             session_id: Option<String>, tool: &str) -> (GoalResult, Option<String>) {
+    run_goal_profile(idx, goal, budget, model, pinned, excluded, session_id, tool, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_goal_profile(idx: &Index, goal: &str, budget: usize, model: &str,
+            pinned: Vec<String>, excluded: Vec<String>,
+            session_id: Option<String>, tool: &str,
+            profile: Option<ModelProfile>) -> (GoalResult, Option<String>) {
     let mut store = SessionStore::load();
     let (already_sent, sid) = match &session_id {
         Some(id) => {
@@ -117,7 +176,8 @@ fn run_goal(idx: &Index, goal: &str, budget: usize, model: &str,
     };
     let result = idx.goal_with(goal, &GoalOptions {
         budget, model: model.to_string(), pinned, excluded,
-        already_sent, session_id: sid.clone(),
+        already_sent, session_id: sid.clone(), dense_query: None,
+        model_profile: profile,
     });
     if let Some(id) = &sid {
         if let Some(session) = store.sessions.get_mut(id) {
@@ -150,10 +210,29 @@ fn cli_goal(args: &[String]) {
     } else {
         flag(args, "--session")
     };
+    let profile = flag(args, "--model-profile").map(|p| {
+        ModelProfile::parse(&p).unwrap_or_else(|| {
+            eprintln!("Unknown --model-profile {p} (gpt-o200k|gpt-cl100k|claude|gemini|llama|generic)");
+            std::process::exit(2);
+        })
+    });
     let idx = Index::load();
-    let (result, sid) = run_goal(&idx, goal, budget, &model,
-        flag_all(args, "--pin"), flag_all(args, "--exclude"), session_id, "cli");
+    if idx.chunks.is_empty() {
+        eprintln!("Index is empty. Index a folder first: foldmark index <folder>");
+        if !has_flag(args, "--json") { std::process::exit(3); }
+    }
+    let (result, sid) = run_goal_profile(&idx, goal, budget, &model,
+        flag_all(args, "--pin"), flag_all(args, "--exclude"), session_id, "cli", profile);
+    if result.receipt.tokens_upper_bound > result.budget_tokens {
+        eprintln!("Warning: budget {} could not be met (upper bound {}); pinned material may exceed it.",
+            result.budget_tokens, result.receipt.tokens_upper_bound);
+    }
     for w in &result.warnings { eprintln!("Note: {w}"); }
+    eprintln!("Confidence: {} ({:.0}% of goal terms matched) · receipt: ~{} tokens ({} profile{}), naive dump ~{}, saved {:.1}%",
+        result.confidence_label, result.confidence * 100.0,
+        result.receipt.tokens_used, result.receipt.model_profile,
+        if result.receipt.token_exact { ", exact" } else { ", estimate" },
+        result.receipt.naive_dump_tokens, result.receipt.saved_pct);
     if has_flag(args, "--json") {
         println!("{}", goal_json_value(&result).to_string_compact());
         return;
@@ -184,8 +263,14 @@ fn cli_search(args: &[String]) {
     let started = Instant::now();
     let hits = idx.search_hits_top(query, limit);
     let elapsed = started.elapsed();
+    if has_flag(args, "--json") {
+        println!("{}", search_json(&idx, query, limit).to_string_compact());
+        if idx.chunks.is_empty() { std::process::exit(3); }
+        return;
+    }
     if hits.is_empty() {
         println!("No matches. Index a folder first: foldmark index <folder>");
+        if idx.chunks.is_empty() { std::process::exit(3); }
         return;
     }
     for hit in hits.iter().take(limit) {
@@ -194,7 +279,7 @@ fn cli_search(args: &[String]) {
             .map(|d| foldmark_core::citation(d, chunk)).unwrap_or_default();
         let snippet: String = chunk.text.chars().take(180).collect::<String>()
             .replace('\n', " ");
-        println!("{:6.2}  {}", hit.score, citation);
+        println!("{:6.2}  (coverage {:.0}%)  {}", hit.score, hit.coverage * 100.0, citation);
         println!("        {snippet}…");
         if !hit.why.is_empty() {
             println!("        why: {}", hit.why.join("; "));
@@ -203,8 +288,13 @@ fn cli_search(args: &[String]) {
     println!("\n{} hits shown in {:.3} ms", hits.len(), elapsed.as_secs_f64() * 1000.0);
 }
 
-fn cli_status() {
+fn cli_status(args: &[String]) {
     let idx = Index::load();
+    if has_flag(args, "--json") {
+        let watcher = WatcherState { mode: "cli".into(), last_scan_ms: 0, changed_files: 0 };
+        println!("{}", status_json(&idx, Instant::now(), &watcher).to_string_compact());
+        return;
+    }
     let store = SessionStore::load();
     let audit = audit_read(1000);
     println!("Foldmark {VERSION}");
@@ -212,11 +302,20 @@ fn cli_status() {
         idx.documents.len(), idx.chunks.len(), idx.total_tokens());
     println!("Roots: {}", if idx.roots.is_empty() { "(none yet)".into() } else { idx.roots.join(", ") });
     println!("Sessions: {}   Audit entries: {}", store.sessions.len(), audit.len());
-    println!("Data: {}", data_dir().display());
+    println!("Data: {} (loaded from {})", data_dir().display(),
+        if idx.loaded_from.is_empty() { "new" } else { &idx.loaded_from });
+    println!("Engine: {}", idx.engine_label(false));
+    let pack = embed::pack_status();
+    println!("Smart pack: runtime bundled {}, download performed {}, installed {}",
+        pack.runtime_bundled, pack.download_performed, pack.installed.len());
 }
 
 fn cli_audit(args: &[String]) {
     let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(20);
+    if has_flag(args, "--json") {
+        println!("{}", audit_json(limit).to_string_compact());
+        return;
+    }
     let entries = audit_read(limit);
     if entries.is_empty() {
         println!("No packages handed out yet.");
@@ -230,8 +329,18 @@ fn cli_audit(args: &[String]) {
     }
 }
 
-fn cli_sessions() {
+fn cli_sessions(args: &[String]) {
     let store = SessionStore::load();
+    if has_flag(args, "--json") {
+        let sessions: Vec<Value> = store.sessions.values().map(|s| Value::obj(vec![
+            ("id", Value::s(s.id.clone())),
+            ("created_secs", Value::n(s.created_secs as f64)),
+            ("chunks_sent", Value::n(s.sent_hashes.len() as f64)),
+            ("goals", Value::n(s.goals.len() as f64)),
+        ])).collect();
+        println!("{}", Value::obj(vec![("sessions", Value::Arr(sessions))]).to_string_compact());
+        return;
+    }
     if store.sessions.is_empty() {
         println!("No sessions yet. Start one: foldmark goal \"...\" --new-session");
         return;
@@ -285,7 +394,7 @@ fn cli_bench(args: &[String]) {
         goal_total.as_secs_f64() * 1000.0 / goal_rounds as f64, goal_rounds);
 
     // persistence round-trip in a temp home
-    let tmp = std::env::temp_dir().join(format!("foldmark8-bench-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("foldmark9-bench-{}", std::process::id()));
     std::env::set_var("FOLDMARK_HOME", &tmp);
     let t = Instant::now();
     let _ = idx.save();
@@ -294,7 +403,7 @@ fn cli_bench(args: &[String]) {
     let loaded = Index::load();
     let load_ms = t.elapsed().as_secs_f64() * 1000.0;
     std::env::remove_var("FOLDMARK_HOME");
-    let index_bytes = std::fs::metadata(tmp.join("index.fm8")).map(|m| m.len()).unwrap_or(0);
+    let index_bytes = std::fs::metadata(tmp.join("index.fm9")).map(|m| m.len()).unwrap_or(0);
     println!("Persist:           save {:.1} ms, load {:.1} ms ({} docs, index file {} KB)",
         save_ms, load_ms, loaded.documents.len(), index_bytes / 1024);
     if let Ok(exe) = std::env::current_exe() {
@@ -307,8 +416,34 @@ fn cli_bench(args: &[String]) {
 /// Golden-question check: queries file with `query<TAB>expected substring`
 /// per line. Reports how often the expected text is in the top-5 hits.
 fn cli_eval(args: &[String]) {
+    if args.get(1).map(|a| a.starts_with("--")).unwrap_or(true) {
+        // Built-in deterministic 200-question eval (generated corpus;
+        // see EVAL.md for what this does and does not prove).
+        let report = eval::run_eval();
+        if has_flag(args, "--json") {
+            println!("{}", eval_json(&report).to_string_compact());
+        } else {
+            println!("Foldmark {VERSION} built-in eval: {} questions, corpus {} documents / {} chunks (generated, deterministic)",
+                report.total, report.corpus_documents, report.corpus_chunks);
+            for (cat, score) in &report.per_category {
+                println!("  {cat:<14} {}/{}", score.passed, score.total);
+            }
+            println!("  TOTAL          {}/{}", report.passed, report.total);
+            for b in &report.budgets {
+                println!("  budget {:>5}: answered {}/{} · citations verified {:.1}% · median saved {:.1}%",
+                    b.budget, b.answered, b.questions,
+                    b.citation_verified_pct, b.median_saved_pct);
+            }
+            if !report.failures.is_empty() {
+                println!("Failures ({}):", report.failures.len());
+                for f in &report.failures { println!("  FAIL {f}"); }
+            }
+        }
+        if report.passed < report.total { std::process::exit(1); }
+        return;
+    }
     let (Some(folder), Some(queries_path)) = (args.get(1), args.get(2)) else {
-        eprintln!("Usage: foldmark eval <folder> <queries.tsv>");
+        eprintln!("Usage: foldmark eval [--json] | foldmark eval <folder> <queries.tsv>");
         std::process::exit(2);
     };
     let mut idx = Index::new();
@@ -333,6 +468,253 @@ fn cli_eval(args: &[String]) {
     if total > 0 && passed < total { std::process::exit(1); }
 }
 
+
+// ---------- 9.0 commands: pack / doctor / convert / optimize / tokens ----------
+
+fn profile_flag(args: &[String]) -> ModelProfile {
+    match flag(args, "--model-profile") {
+        Some(p) => ModelProfile::parse(&p).unwrap_or_else(|| {
+            eprintln!("Unknown --model-profile {p} (gpt-o200k|gpt-cl100k|claude|gemini|llama|generic)");
+            std::process::exit(2);
+        }),
+        None => ModelProfile::Generic,
+    }
+}
+
+fn cli_pack(args: &[String]) {
+    let sub = args.get(1).map(|s| s.as_str()).unwrap_or("status");
+    match sub {
+        "status" | "list" => {
+            if has_flag(args, "--json") {
+                println!("{}", pack_json().to_string_compact());
+                return;
+            }
+            let pack = embed::pack_status();
+            println!("Smart pack status (Foldmark {VERSION})");
+            println!("  model runtime bundled: {}", pack.runtime_bundled);
+            println!("  download performed:    {}", pack.download_performed);
+            println!("  installed packs:       {}", pack.installed.len());
+            println!("  engine: {}", pack.engine_label);
+            println!("  {}", pack.detail);
+            println!("\nRegistry (planned packs; manifest hashes UNPINNED until a real artefact is released):");
+            for m in embed::registry() {
+                println!("  {:<28} {:<6} {:>5.0} MB int8  dim {}  {:<10} {}{}",
+                    m.id, m.tier.label(), m.int8_mb, m.dim, m.license, m.languages,
+                    if m.recommended { "  (recommended)" } else { "" });
+                println!("      {}", m.notes);
+            }
+        }
+        "install" => {
+            let id = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            if id.is_empty() {
+                eprintln!("Usage: foldmark pack install <id>  (see: foldmark pack list)");
+                std::process::exit(2);
+            }
+            eprintln!("{}", embed::install_hint(id));
+            std::process::exit(5);
+        }
+        "manifest" => {
+            let id = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            match embed::model_by_id(id) {
+                Some(m) => print!("{}", embed::Manifest::template(m).to_text()),
+                None => {
+                    eprintln!("Unknown pack {id}. Run: foldmark pack list");
+                    std::process::exit(5);
+                }
+            }
+        }
+        other => {
+            eprintln!("Unknown pack subcommand: {other} (status|list|install|manifest)");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn cli_doctor(args: &[String]) {
+    let idx = Index::load();
+    let report = doctor(&idx);
+    if has_flag(args, "--json") {
+        println!("{}", doctor_json(&report).to_string_compact());
+    } else {
+        println!("Foldmark {} doctor", report.version);
+        println!("Data: {} · loaded from {} · {} documents, {} chunks, ~{} tokens",
+            report.data_dir, report.loaded_from, report.documents,
+            report.chunks, report.tokens);
+        println!("Engine: {}", report.engine);
+        for c in &report.checks {
+            println!("  [{:<4}] {:<16} {}", c.status, c.name, c.detail);
+        }
+        println!("{}", if report.healthy() { "Healthy." } else { "Problems found (see fail checks)." });
+    }
+    if !report.healthy() { std::process::exit(1); }
+    if idx.chunks.is_empty() { std::process::exit(3); }
+}
+
+fn read_input_file(args: &[String], usage: &str) -> (String, Vec<u8>) {
+    let Some(path) = args.get(1) else {
+        eprintln!("{usage}");
+        std::process::exit(2);
+    };
+    if path == "-" {
+        let mut buf = Vec::new();
+        let _ = std::io::stdin().read_to_end(&mut buf);
+        return ("stdin.txt".to_string(), buf);
+    }
+    match std::fs::read(path) {
+        Ok(bytes) => (path.clone(), bytes),
+        Err(e) => {
+            eprintln!("Could not read {path}: {e}");
+            std::process::exit(if e.kind() == std::io::ErrorKind::PermissionDenied { 6 } else { 1 });
+        }
+    }
+}
+
+fn write_output(args: &[String], text: &str, summary: String) {
+    if let Some(out) = flag(args, "--out") {
+        match std::fs::write(&out, text) {
+            Ok(()) => println!("Wrote {out} ({summary})"),
+            Err(e) => {
+                eprintln!("Could not write {out}: {e}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        print!("{text}");
+        eprintln!("{summary}");
+    }
+}
+
+fn cli_convert(args: &[String]) {
+    let (name, bytes) = read_input_file(args,
+        "Usage: foldmark convert <file> [--out FILE] [--model-profile P] [--json] [--no-mask]");
+    let profile = profile_flag(args);
+    match modes::convert_bytes(&name, &bytes, profile, !has_flag(args, "--no-mask")) {
+        Ok(r) => {
+            if has_flag(args, "--json") {
+                println!("{}", Value::obj(vec![
+                    ("source", Value::s(r.source_name.clone())),
+                    ("kind", Value::s(r.kind.clone())),
+                    ("markdown", Value::s(r.markdown.clone())),
+                    ("chars", Value::n(r.chars as f64)),
+                    ("masked_count", Value::n(r.masked_count as f64)),
+                    ("tokens", Value::n(r.tokens.tokens as f64)),
+                    ("model_profile", Value::s(r.tokens.profile.id())),
+                    ("token_exact", Value::Bool(r.tokens.exact)),
+                    ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+                ]).to_string_compact());
+                return;
+            }
+            for w in &r.warnings { eprintln!("Note: {w}"); }
+            write_output(args, &r.markdown, format!(
+                "{} · {} chars · ~{} tokens ({} profile{}) · {} masked",
+                r.kind, r.chars, r.tokens.tokens, r.tokens.profile.id(),
+                if r.tokens.exact { ", exact" } else { ", estimate" }, r.masked_count));
+        }
+        Err(e) => {
+            eprintln!("Convert failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cli_optimize(args: &[String]) {
+    let (name, bytes) = read_input_file(args,
+        "Usage: foldmark optimize <file> [--budget N] [--model-profile P] [--out FILE] [--json] [--no-mask]");
+    let opts = modes::OptimizeOptions {
+        profile: profile_flag(args),
+        budget: flag(args, "--budget").and_then(|v| v.parse().ok()),
+        mask: !has_flag(args, "--no-mask"),
+    };
+    match modes::optimize_bytes(&name, &bytes, &opts) {
+        Ok(r) => {
+            if has_flag(args, "--json") {
+                println!("{}", Value::obj(vec![
+                    ("source", Value::s(r.source_name.clone())),
+                    ("kind", Value::s(r.kind.clone())),
+                    ("output", Value::s(r.output.clone())),
+                    ("before_tokens", Value::n(r.before.tokens as f64)),
+                    ("after_tokens", Value::n(r.after.tokens as f64)),
+                    ("after_upper_bound", Value::n(r.after.upper_bound as f64)),
+                    ("reduction_pct", Value::n((r.reduction_pct * 10.0).round() / 10.0)),
+                    ("model_profile", Value::s(r.after.profile.id())),
+                    ("token_exact", Value::Bool(r.after.exact)),
+                    ("margin_pct", Value::n(r.after.margin_pct)),
+                    ("preservation", Value::obj(vec![
+                        ("preserved_pct", Value::n((r.preservation.preserved_pct * 10.0).round() / 10.0)),
+                        ("numbers_before", Value::n(r.preservation.numbers_before as f64)),
+                        ("numbers_after", Value::n(r.preservation.numbers_after as f64)),
+                        ("entities_before", Value::n(r.preservation.entities_before as f64)),
+                        ("entities_after", Value::n(r.preservation.entities_after as f64)),
+                        ("math_symbols_before", Value::n(r.preservation.math_symbols_before as f64)),
+                        ("math_symbols_after", Value::n(r.preservation.math_symbols_after as f64)),
+                    ])),
+                    ("actions", Value::Arr(r.actions.iter().cloned().map(Value::s).collect())),
+                    ("omitted_sections", Value::Arr(r.omitted_sections.iter().cloned().map(Value::s).collect())),
+                    ("masked_count", Value::n(r.masked_count as f64)),
+                    ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+                ]).to_string_compact());
+                return;
+            }
+            for w in &r.warnings { eprintln!("Note: {w}"); }
+            write_output(args, &r.output, format!(
+                "~{} -> ~{} tokens ({:.1}% reduction, {} profile{}) · preservation {:.1}% (numbers {}/{}, entities {}/{}, math {}/{}) · actions: {}",
+                r.before.tokens, r.after.tokens, r.reduction_pct,
+                r.after.profile.id(), if r.after.exact { ", exact" } else { ", estimate" },
+                r.preservation.preserved_pct,
+                r.preservation.numbers_after, r.preservation.numbers_before,
+                r.preservation.entities_after, r.preservation.entities_before,
+                r.preservation.math_symbols_after, r.preservation.math_symbols_before,
+                if r.actions.is_empty() { "none".to_string() } else { r.actions.join("; ") }));
+            if let Some(budget) = opts.budget {
+                if r.after.upper_bound > budget {
+                    eprintln!("Warning: upper bound {} exceeds budget {budget}", r.after.upper_bound);
+                    std::process::exit(4);
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("Optimize failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn cli_tokens(args: &[String]) {
+    let (name, bytes) = read_input_file(args,
+        "Usage: foldmark tokens <file|-> [--model-profile P] [--json]");
+    let text = String::from_utf8_lossy(&bytes);
+    let profiles: Vec<ModelProfile> = if flag(args, "--model-profile").is_some() {
+        vec![profile_flag(args)]
+    } else {
+        vec![ModelProfile::GptO200k, ModelProfile::GptCl100k, ModelProfile::Claude,
+             ModelProfile::Gemini, ModelProfile::Llama, ModelProfile::Generic]
+    };
+    let counts: Vec<tokens::TokenCount> =
+        profiles.iter().map(|p| tokens::count_tokens(&text, *p)).collect();
+    if has_flag(args, "--json") {
+        println!("{}", Value::obj(vec![
+            ("source", Value::s(name)),
+            ("chars", Value::n(text.chars().count() as f64)),
+            ("counts", Value::Arr(counts.iter().map(|c| Value::obj(vec![
+                ("profile", Value::s(c.profile.id())),
+                ("tokens", Value::n(c.tokens as f64)),
+                ("upper_bound", Value::n(c.upper_bound as f64)),
+                ("exact", Value::Bool(c.exact)),
+                ("margin_pct", Value::n(c.margin_pct)),
+                ("reference", Value::s(c.profile.reference_note())),
+            ])).collect())),
+        ]).to_string_compact());
+        return;
+    }
+    println!("{name}: {} chars", text.chars().count());
+    for c in counts {
+        println!("  {:<12} {:>8} tokens{} (upper bound {}) — {}",
+            c.profile.id(), c.tokens,
+            if c.exact { " exact" } else { " estimate" },
+            c.upper_bound, c.profile.reference_note());
+    }
+}
+
 // ---------- JSON views shared by API + MCP ----------
 
 fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
@@ -346,6 +728,9 @@ fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
         ("uptime_secs", Value::n(started.elapsed().as_secs() as f64)),
         ("sessions", Value::n(store.sessions.len() as f64)),
         ("audit_entries", Value::n(audit_read(10000).len() as f64)),
+        ("loaded_from", Value::s(if idx.loaded_from.is_empty() { "new".to_string() } else { idx.loaded_from.clone() })),
+        ("engine", Value::s(idx.engine_label(false))),
+        ("pack", pack_json()),
         ("watcher", Value::obj(vec![
             ("mode", Value::s(watcher.mode.clone())),
             ("last_scan_ms", Value::n(watcher.last_scan_ms as f64)),
@@ -374,6 +759,7 @@ fn search_json(idx: &Index, query: &str, limit: usize) -> Value {
         let doc = idx.doc_of(chunk);
         Value::obj(vec![
             ("score", Value::n((hit.score * 100.0).round() / 100.0)),
+            ("coverage", Value::n((hit.coverage * 1000.0).round() / 1000.0)),
             ("citation", Value::s(doc.map(|d| foldmark_core::citation(d, chunk)).unwrap_or_default())),
             ("title", Value::s(doc.map(|d| d.title.clone()).unwrap_or_default())),
             ("path", Value::s(doc.map(|d| d.path.clone()).unwrap_or_default())),
@@ -385,6 +771,101 @@ fn search_json(idx: &Index, query: &str, limit: usize) -> Value {
         ])
     }).collect();
     Value::obj(vec![("hits", Value::Arr(hits))])
+}
+
+fn receipt_json(r: &GoalResult) -> Value {
+    let rec = &r.receipt;
+    Value::obj(vec![
+        ("tokens_used", Value::n(rec.tokens_used as f64)),
+        ("budget_tokens", Value::n(rec.budget_tokens as f64)),
+        ("naive_dump_tokens", Value::n(rec.naive_dump_tokens as f64)),
+        ("saved_tokens", Value::n(rec.saved_tokens as f64)),
+        ("saved_pct", Value::n((rec.saved_pct * 10.0).round() / 10.0)),
+        ("citations", Value::n(rec.citations as f64)),
+        ("citations_verified", Value::n(rec.citations_verified as f64)),
+        ("masked_count", Value::n(rec.masked_count as f64)),
+        ("injection_flagged", Value::n(rec.injection_flagged as f64)),
+        ("engine", Value::s(rec.engine.clone())),
+        ("model_profile", Value::s(rec.model_profile.clone())),
+        ("token_exact", Value::Bool(rec.token_exact)),
+        ("margin_pct", Value::n(rec.margin_pct)),
+        ("tokens_upper_bound", Value::n(rec.tokens_upper_bound as f64)),
+        ("latency_ms", rec.latency_ms.map(Value::n).unwrap_or(Value::Null)),
+        ("omitted_count", Value::n(rec.omitted_count as f64)),
+        ("omitted_reasons", Value::Arr(rec.omitted_reasons.iter().map(|(reason, n)| {
+            Value::obj(vec![
+                ("reason", Value::s(reason.clone())),
+                ("count", Value::n(*n as f64)),
+            ])
+        }).collect())),
+    ])
+}
+
+fn pack_json() -> Value {
+    let pack = embed::pack_status();
+    Value::obj(vec![
+        ("runtime_bundled", Value::Bool(pack.runtime_bundled)),
+        ("download_performed", Value::Bool(pack.download_performed)),
+        ("installed", Value::Arr(pack.installed.iter().cloned().map(Value::s).collect())),
+        ("engine_label", Value::s(pack.engine_label)),
+        ("detail", Value::s(pack.detail)),
+        ("registry", Value::Arr(embed::registry().iter().map(|m| Value::obj(vec![
+            ("id", Value::s(m.id)),
+            ("name", Value::s(m.name)),
+            ("tier", Value::s(m.tier.label())),
+            ("dim", Value::n(m.dim as f64)),
+            ("params_millions", Value::n(m.params_millions as f64)),
+            ("int8_mb", Value::n(m.int8_mb as f64)),
+            ("license", Value::s(m.license)),
+            ("context_tokens", Value::n(m.context_tokens as f64)),
+            ("languages", Value::s(m.languages)),
+            ("recommended", Value::Bool(m.recommended)),
+            ("manifest_sha256", Value::s("UNPINNED")),
+            ("notes", Value::s(m.notes)),
+        ])).collect())),
+    ])
+}
+
+fn doctor_json(report: &foldmark_core::DoctorReport) -> Value {
+    Value::obj(vec![
+        ("version", Value::s(report.version.clone())),
+        ("data_dir", Value::s(report.data_dir.clone())),
+        ("loaded_from", Value::s(report.loaded_from.clone())),
+        ("documents", Value::n(report.documents as f64)),
+        ("chunks", Value::n(report.chunks as f64)),
+        ("tokens", Value::n(report.tokens as f64)),
+        ("engine", Value::s(report.engine.clone())),
+        ("healthy", Value::Bool(report.healthy())),
+        ("checks", Value::Arr(report.checks.iter().map(|c| Value::obj(vec![
+            ("name", Value::s(c.name.clone())),
+            ("status", Value::s(c.status.clone())),
+            ("detail", Value::s(c.detail.clone())),
+        ])).collect())),
+    ])
+}
+
+fn eval_json(report: &eval::EvalReport) -> Value {
+    Value::obj(vec![
+        ("total", Value::n(report.total as f64)),
+        ("passed", Value::n(report.passed as f64)),
+        ("corpus_documents", Value::n(report.corpus_documents as f64)),
+        ("corpus_chunks", Value::n(report.corpus_chunks as f64)),
+        ("per_category", Value::Arr(report.per_category.iter().map(|(cat, sc)| {
+            Value::obj(vec![
+                ("category", Value::s(cat.clone())),
+                ("passed", Value::n(sc.passed as f64)),
+                ("total", Value::n(sc.total as f64)),
+            ])
+        }).collect())),
+        ("failures", Value::Arr(report.failures.iter().cloned().map(Value::s).collect())),
+        ("budgets", Value::Arr(report.budgets.iter().map(|b| Value::obj(vec![
+            ("budget", Value::n(b.budget as f64)),
+            ("questions", Value::n(b.questions as f64)),
+            ("answered", Value::n(b.answered as f64)),
+            ("citation_verified_pct", Value::n(b.citation_verified_pct)),
+            ("median_saved_pct", Value::n(b.median_saved_pct)),
+        ])).collect())),
+    ])
 }
 
 fn goal_json_value(r: &GoalResult) -> Value {
@@ -403,6 +884,8 @@ fn goal_json_value(r: &GoalResult) -> Value {
             ("tokens", Value::n(e.tokens as f64)),
             ("pinned", Value::Bool(e.pinned)),
             ("why", Value::Arr(e.why.iter().cloned().map(Value::s).collect())),
+            ("masked_count", Value::n(e.masked_count as f64)),
+            ("injection_flags", Value::Arr(e.injection_flags.iter().cloned().map(Value::s).collect())),
             ("text", Value::s(e.text.clone())),
         ])).collect())),
         ("omitted", Value::Arr(r.omitted.iter().map(|o| Value::obj(vec![
@@ -414,6 +897,11 @@ fn goal_json_value(r: &GoalResult) -> Value {
             ("reason", Value::s(o.reason.clone())),
         ])).collect())),
         ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+        ("confidence", Value::n((r.confidence * 1000.0).round() / 1000.0)),
+        ("confidence_label", Value::s(r.confidence_label.clone())),
+        ("goal_terms", Value::Arr(r.goal_terms.iter().cloned().map(Value::s).collect())),
+        ("matched_terms", Value::Arr(r.matched_terms.iter().cloned().map(Value::s).collect())),
+        ("receipt", receipt_json(r)),
         ("manifest", Value::obj(vec![
             ("sha256", Value::s(r.manifest_sha256.clone())),
             ("created_secs", Value::n(now_secs() as f64)),
@@ -626,6 +1114,11 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             let idx = shared.lock().unwrap();
             json_ok(search_json(&idx, &q, limit))
         }
+        ("GET", "/api/pack") => json_ok(pack_json()),
+        ("GET", "/api/doctor") => {
+            let idx = shared.lock().unwrap();
+            json_ok(doctor_json(&doctor(&idx)))
+        }
         ("GET", "/api/audit") => {
             let limit: usize = query.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
             json_ok(audit_json(limit))
@@ -675,9 +1168,11 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             let model = v.get("model").and_then(|x| x.as_str()).unwrap_or("any").to_string();
             let session_id = v.get("session_id").and_then(|x| x.as_str())
                 .filter(|s| !s.is_empty()).map(|s| s.to_string());
+            let profile = v.get("model_profile").and_then(|x| x.as_str())
+                .and_then(ModelProfile::parse);
             let idx = shared.lock().unwrap();
-            let (result, _sid) = run_goal(&idx, &goal, budget, &model,
-                v.str_list("pin"), v.str_list("exclude"), session_id, "api");
+            let (result, _sid) = run_goal_profile(&idx, &goal, budget, &model,
+                v.str_list("pin"), v.str_list("exclude"), session_id, "api", profile);
             if path == "/api/export" {
                 json_ok(Value::obj(vec![
                     ("filename", Value::s("foldmark-package.md")),
@@ -769,6 +1264,12 @@ fn mcp() {
                 tool_def("foldmark_status",
                     "Index size, watched roots, sessions and audit count.",
                     vec![], vec![]),
+                tool_def("foldmark_pack_status",
+                    "Smart-pack registry and honest runtime status. In 9.0 core no neural model runtime is bundled and no download is performed; retrieval is core BM25 + concept vectors.",
+                    vec![], vec![]),
+                tool_def("foldmark_doctor",
+                    "Index health report: integrity, migration state, masking self-test, pack status.",
+                    vec![], vec![]),
                 tool_def("foldmark_audit",
                     "Recent audit entries: what context was given to which tool, with hashes.",
                     vec![("limit", "number", "Max entries (default 20)")], vec![]),
@@ -786,9 +1287,10 @@ fn mcp() {
                         let (result, sid) = run_goal(&idx, goal, budget, model,
                             args.str_list("pin"), args.str_list("exclude"), session_id, "mcp");
                         let mut text = result.package_markdown.clone();
-                        text.push_str(&format!("\n<!-- foldmark: used ~{} of {} tokens, {} chunks ({} new), sha256 {}",
-                            result.used_tokens, result.budget_tokens,
-                            result.evidence.len(), result.delta_chunks, result.manifest_sha256));
+                        text.push_str(&format!("\n<!-- foldmark receipt: {} confidence {} ({:.0}% terms), sha256 {}",
+                            receipt_json(&result).to_string_compact(),
+                            result.confidence_label, result.confidence * 100.0,
+                            result.manifest_sha256));
                         if let Some(id) = sid { text.push_str(&format!(", session {id}")); }
                         text.push_str(" -->\n");
                         mcp_text(&text, false)
@@ -813,6 +1315,12 @@ fn mcp() {
                             last_scan_ms: 0, changed_files: 0,
                         };
                         mcp_text(&status_json(&idx, Instant::now(), &watcher).to_string_compact(), false)
+                    }
+                    "foldmark_pack_status" => {
+                        mcp_text(&pack_json().to_string_compact(), false)
+                    }
+                    "foldmark_doctor" => {
+                        mcp_text(&doctor_json(&doctor(&idx)).to_string_compact(), false)
                     }
                     "foldmark_audit" => {
                         let limit = args.get("limit").and_then(|v| v.as_f64()).unwrap_or(20.0) as usize;

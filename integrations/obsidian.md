@@ -1,7 +1,8 @@
 # Foldmark + Obsidian
 
-Foldmark has **no Obsidian plugin** (yet) — and for the core workflow it
-doesn't need one. An Obsidian vault is just a folder of Markdown files, and
+Foldmark 9.0 adds an **Obsidian plugin skeleton** ([obsidian-plugin/](obsidian-plugin/README.md),
+desktop-only, install from source, not in Community Plugins yet) — and for
+the core workflow it doesn't need one. An Obsidian vault is just a folder of Markdown files, and
 Foldmark indexes folders of Markdown files. This page documents the two
 directions that work today, with the exact export format.
 
@@ -90,9 +91,9 @@ Notes on the format:
 
 ## Honest limits
 
-- No plugin: no ribbon button, no command-palette entry inside Obsidian,
-  no live sync. You run the CLI (or use the Foldmark app / VS Code
-  extension) and the file appears in your vault.
+- Plugin is a skeleton: ribbon + commands + settings work via the local
+  CLI, but there is no live sync and no mobile support (desktop only).
+  The CLI workflow below remains fully supported.
 - Attachments (PDFs, images) in the vault are indexed by Foldmark's normal
   extractors; Obsidian canvas files (`.canvas`, JSON) are treated as
   structured text at best — don't rely on them as evidence.

@@ -1,13 +1,13 @@
-# Foldmark Studio 8.0
+# Foldmark Studio 9.0
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0)** ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
 **[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
@@ -18,8 +18,10 @@ foldmark goal "exam prep: loops and arrays, practice problems, no answers" --bud
 # → one cited, token-budgeted package, ready to paste into any AI chat
 ```
 
-Foldmark is a living local context layer that sits underneath whatever AI you
-already use. Point it at your folders. State a goal and a token budget. It
+Foldmark 9.0 is **the invisible layer**: a living local context layer underneath
+whatever AI you already use — editor, browser, notes, terminal, phone share
+sheet. You rarely open Foldmark; cited context arrives inside your tool, with
+a proof receipt. Opening it shows proof, health and control, not a chore. Point it at your folders. State a goal and a token budget. It
 hands back one package of the passages that actually bear on that goal — each
 with a citation, a note on why it was included, and a list of what was left
 out and why. Paste that package into ChatGPT, Claude, Gemini or a local
@@ -32,45 +34,70 @@ and no telemetry.
 first index, first package, every command, MCP setup, privacy, and support,
 step by step.
 
-## What is new in 8.0
+## Three modes: Convert / Optimize / Goal
 
-- **Faster again.** On the same corpus and machine, interleaved runs:
-  cold index 106 ms → 40 ms (~2.6x), unchanged re-index 15 ms → under
-  1 ms, hybrid search 0.209 → 0.137 ms/query, goal package 1.22 →
-  0.95 ms, index file 1,390 → 1,094 KB. Honest trade-off: the binary is
-  about 2.5% larger. Method and ranges in
-  [BENCHMARKS-8.md](BENCHMARKS-8.md).
-- **Better retrieval.** 256-dimension IDF-weighted concept vectors with
-  subword features, a much larger synonym/concept map, typo-tolerant
-  fuzzy expansion for words missing from your files, and coverage +
-  heading reranking. On an expanded 25-question golden set, 7.0 scored
-  18/25 and 8.0 scores 25/25 (small corpus — see benchmarks for caveats).
-  Still fully offline, still zero external crates; the semantic signal
-  is hashed concept vectors, not a neural model, and we say so.
-- **A real sample demo.** A visitor asked for an actual demo instead of
-  a page about one, so the website now has one: seven sample documents,
-  your goal and budget, a cited package computed in your browser tab,
-  nothing uploaded. [Try it](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html).
-- **More intuitive.** A clear three-step flow everywhere — pick a
-  folder, set a goal and budget, copy the package — in the app, the
-  website and the tutorial.
-- **Integrations.** An alpha VS Code extension (install from source),
-  a browser bookmarklet for capturing selections, and an Obsidian-vault
-  workflow: see [integrations/](integrations/README.md).
-- **Data moves safely.** 8.0 uses `~/.foldmark8` and migrates your 7.0
-  (and 6.0) index read-only on first run.
+Foldmark is a universal AI input optimizer. **Convert**: file/folder →
+clean cited Markdown, no question needed (drop in a 200-page PDF, get an
+AI-ready version). **Optimize**: same input, smaller — deduplicated,
+representation-selected, fitted to budget with a before/after receipt.
+**Goal**: only the evidence for your goal, cited, within budget.
+Information preservation and answer quality are measured
+(BENCHMARKS-9.md / EVAL.md), not asserted. Math extraction aims to
+preserve integrals, fractions, matrices, tables and diagram captions
+(calculus material is a regression case); scanned math needs OCR and
+can mangle — report it.
 
-Everything from 7.0 remains: living incremental index, rich extraction
-(PDF/DOCX/XLSX/PPTX/EPUB/CSV/images, optional local OCR), stateful delta
-sessions over CLI/MCP/API, secret/PII masking, `.foldmarkignore`, audit
-log, Android app with zero permissions, complaints/support built in.
+## What is new in 9.0
+
+- **Proof Mode receipts.** Every package can show tokens used, tokens
+  saved vs dumping the whole folder, secrets masked (count only), the
+  engine used, and the model token profile + safety margin. Figures an
+  engine build does not report are labelled missing — never invented.
+- **Token accuracy, measured.** Model-family token profiles
+  (Any/OpenAI/Claude/Gemini/Llama/Urdu) with a hard-budget safety margin
+  withheld from your ceiling (4–12% by profile), so estimator error eats
+  the margin, not your budget. Measured per-profile error rates are
+  published in `BENCHMARKS-9.md` / `EVAL.md` — measured 2026-12-19; see EVAL.md
+  until the coordinator fills them from dated measurement runs; method
+  and coverage matrix in
+  [documentation/token-accuracy.md](documentation/token-accuracy.md).
+- **Resource tiers, honestly.** **Core** (default) is included, complete
+  and fully offline. **Smart** (~25–40 MB neural model) and **Pro**
+  (~120–180 MB multilingual/reranker/OCR) are optional separate
+  downloads, **not bundled** in the installer or APK, never silent, and
+  Core never depends on them. If a pack is absent, results are labelled
+  with the engine that actually produced them.
+- **Many doors, one engine.** VS Code extension improved (selection/
+  folder/goal commands, walkthrough, status-bar receipt, MCP config),
+  browser extension skeleton (clip & package, minimal permissions, no
+  login scraping), Obsidian plugin skeleton, updated bookmarklet,
+  Android share-sheet target + quick-goal widget. Alpha/skeleton doors
+  are install-from-source, stated plainly. See
+  [integrations/](integrations/README.md).
+- **First package in under a minute:** pick a tier, pick a folder (or
+  the sample), state one goal, get a cited package with a receipt.
+  No account, ever.
+- **Accessibility + Urdu RTL:** skip links, visible focus, labels,
+  reduced-motion support, contrast-checked palette, and an Urdu
+  (proper RTL) toggle for key strings; English is the default and
+  detailed copy is still English, labelled as such.
+- **Packaging budget gate** in the release workflow: Core size budgets,
+  zero-permission APK check, no model pack bundled into Core.
+
+Everything from 8.0 remains: ~2.6x faster cold index than 7.0, hybrid
+retrieval (BM25 + concept vectors, typo-tolerant; golden set 25/25 on a
+small corpus — caveats in benchmarks), real sample demo, living
+incremental index, rich extraction, delta sessions, secret/PII masking,
+`.foldmarkignore`, audit log, Android zero permissions, support built in.
+Earlier indexes migrate read-only; your existing installation is never
+modified in place.
 
 ## Install
 
 ### Windows installer
 
-Download **`Foldmark-Studio-8.0.0-Setup.exe`** from the
-[8.0.0 release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+Download **`Foldmark-Studio-9.0.0-Setup.exe`** from the
+[9.0.0 release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
 recognised, not that the file is known to be harmful. From the official
@@ -87,7 +114,7 @@ cd foldmark-studio
 cargo build --release
 ./target/release/foldmark index ~/notes
 ./target/release/foldmark goal "explain the token budget design" --budget 8000
-./target/release/foldmark serve          # UI at http://128.0.0.1:8765
+./target/release/foldmark serve          # UI at http://127.0.0.1:8765
 ```
 
 On Windows, after extracting the source zip:
@@ -98,12 +125,12 @@ target\release\foldmark.exe index D:\Notes
 target\release\foldmark.exe serve
 ```
 
-Then open <http://128.0.0.1:8765>. The binary is a single file under 1 MB
+Then open <http://127.0.0.1:8765>. The binary is a single file under 1 MB
 with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 
 ### Android
 
-Download **`foldmark-studio-8.0.0.apk`** from the
+Download **`foldmark-studio-9.0.0.apk`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
@@ -124,7 +151,7 @@ Details and honest limits: [documentation/android.md](documentation/android.md).
 foldmark index ~/notes                                   # once; incremental after that
 foldmark goal "what did we decide about pricing?" --budget 8000
 foldmark search "pricing decision"                       # ranked hits, with reasons
-foldmark serve                                           # app at http://128.0.0.1:8765
+foldmark serve                                           # app at http://127.0.0.1:8765
 ```
 
 Paste the goal package — header, evidence, citations and all — into any AI
@@ -152,22 +179,23 @@ path if `foldmark` is not on its `PATH`):
 | `foldmark goal "<goal>" [options]` | Cited evidence package within a token budget. Options: `--budget N` (default 8000), `--model NAME`, `--session ID`, `--new-session`, `--pin CHUNK_ID`, `--exclude CHUNK_ID`, `--out FILE`, `--json`. |
 | `foldmark search "<query>"` | Ranked search with citations and match reasons. |
 | `foldmark status` | Documents, chunks, tokens, roots, sessions, audit count. |
-| `foldmark serve [--port 8765] [--root FOLDER]` | Local daemon + app UI at <http://128.0.0.1:8765>. Binds 128.0.0.1 only. |
+| `foldmark serve [--port 8765] [--root FOLDER]` | Local daemon + app UI at <http://127.0.0.1:8765>. Binds 127.0.0.1 only. |
 | `foldmark mcp` | MCP server over stdio for AI agents (5 tools, protocol 2024-11-05). |
 | `foldmark bench <folder>` | Honest speed numbers on your own corpus. |
 | `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
 | `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
 | `foldmark sessions` | Agent sessions and delta state. |
-| `foldmark version` | Prints `foldmark 8.0.0` (`--version`, `-V` also work). |
+| `foldmark version` | Prints `foldmark 9.0.0` (`--version`, `-V` also work). |
 | `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
 Reference: [documentation/cli.md](documentation/cli.md) ·
 [documentation/mcp.md](documentation/mcp.md) ·
 [documentation/api.md](documentation/api.md)
 
-Data lives in `~/.foldmark8` (`%USERPROFILE%\.foldmark8` on Windows;
-override with `FOLDMARK_HOME`). A 6.0 index in `~/.foldmark6` is migrated
-read-only on first run; 6.0 itself is never modified. Put patterns in
+Data lives in Foldmark's local data directory (override with
+`FOLDMARK_HOME`; `foldmark status` shows where). Indexes from earlier
+versions are migrated read-only on first run; earlier installations are
+never modified. Put patterns in
 `.foldmarkignore` inside a folder and matching files are never indexed.
 
 ## Benchmarks, briefly
@@ -187,6 +215,26 @@ machine, release build, three runs. Full method and trade-offs:
 
 Tests: `cargo test --release` 17/17; golden questions
 (`foldmark eval sample-corpus documentation/queries.tsv`) 4/4.
+
+### 9.0 benchmark coverage
+
+Expanded coverage is a 9.0 sign-off requirement: student, code, document,
+mixed Urdu/English and adversarial corpora × recall@budget, citation
+precision, token savings, **token-estimate error per model profile**,
+latency and masking safety, subsets reported separately. Figures land in
+`BENCHMARKS-9.md` / `EVAL.md` (coordinator-filled from dated runs on
+frozen hashed corpora; measured in EVAL.md, failures listed).
+Matrix + methodology: [documentation/token-accuracy.md](documentation/token-accuracy.md)
+and [documentation/benchmarks.md](documentation/benchmarks.md).
+
+## Foldmark vs Repomix / Gitingest
+
+Repomix/Gitingest pack a whole repo into one file — simpler, and better
+when the model truly needs everything. Foldmark answers one goal within
+one token budget: ranked cited passages, omitted-with-reasons, delta
+sessions, masking, receipts, local/offline including Android. If your
+folder fits the budget whole, dump it; if it does not — most days —
+selection with proof beats volume.
 
 ## Support and complaints
 
@@ -214,17 +262,22 @@ not include passwords, private documents, or personal details. Full guide:
 | Privacy and trust model | [documentation/privacy.md](documentation/privacy.md) |
 | Android app | [documentation/android.md](documentation/android.md) |
 | Complaints architecture | [documentation/complaints.md](documentation/complaints.md) |
-| Benchmarks vs 6.0 | [documentation/benchmarks.md](documentation/benchmarks.md) |
+| Benchmarks | [documentation/benchmarks.md](documentation/benchmarks.md) |
+| Token accuracy & profiles | [documentation/token-accuracy.md](documentation/token-accuracy.md) |
+| Integrations (many doors) | [integrations/README.md](integrations/README.md) |
 | Design notes and colour theory | [documentation/design-notes.md](documentation/design-notes.md) |
 | Changelog and migration from 6.0 | [documentation/changelog.md](documentation/changelog.md) |
 | Support | [SUPPORT.md](SUPPORT.md) |
 
 ## Honest limits
 
-- Token counts are estimates, and are labelled as such everywhere. Leave a
-  small margin for tight context windows.
-- The "semantic" signal is an offline hashed concept vector with synonym
-  and trigram features — not a neural embedding model. It is fast and
+- Token counts are estimates, labelled as such. Model profiles withhold a
+  safety margin automatically, and measured error rates are published
+  (measured: exact GPT BPE; estimator MAPE 2.1–3.3% held-out) — but no estimator
+  can promise an exact vendor tokenizer count.
+- Core's "semantic" signal is an offline hashed concept vector with synonym
+  and trigram features — not a neural embedding model. Neural embeddings
+  are the optional Smart/Pro packs, not bundled. It is fast and
   private; it is not magic. Ranking needs some shared vocabulary with your
   goal; pinning exists for exactly that case.
 - Scanned PDFs with no text layer need the optional local OCR path

@@ -1,6 +1,6 @@
 # Foldmark for Android
 
-Many people have no laptop. Foldmark 7.0 therefore ships a dedicated
+Many people have no laptop. Foldmark ships a dedicated
 Android app designed for low-end phones (the reference device is a
 Galaxy A12). There is no iOS app; that is a cost decision, stated plainly.
 
@@ -17,13 +17,15 @@ the app physically cannot upload your files — and works fully offline.
 - State a goal and a token budget; get a cited package with
   why-included and left-out-and-why, exactly like desktop.
 - Copy, share, or save the package as Markdown into any AI app.
+- **Share to Foldmark:** Foldmark is a share-sheet target. Shared text lands in the goal box for review; small shared text files are read the same way; PDFs/documents get an honest note to use **Choose files** so the engine extracts them properly. Nothing is auto-sent.
+- **Quick-goal widget:** one tap opens the app at the goal box. No background updates, no data shown.
 - Complaints section included, with the public-GitHub warning; the link
   opens in the browser, outside the app.
 
 ## Install
 
-Android 8.0 (API 26) or newer. Copy `foldmark-studio-8.0.0.apk` to the
-phone and open it, or `adb install -r foldmark-studio-8.0.0.apk`.
+Android 8.0 (API 26) or newer. Copy `foldmark-studio-9.0.0.apk` to the
+phone and open it, or `adb install -r foldmark-studio-9.0.0.apk`.
 The APK is debug-signed for sideloading; it is **not** a Play Store
 release, and we do not pretend otherwise.
 
@@ -40,9 +42,11 @@ export ANDROID_HOME=$HOME/Android/Sdk
 ```
 
 The script compiles the core to WebAssembly, embeds it base64 in the
-assets, compiles the Java shell with `javac`, dexes with `d8`, packages
-with `aapt2`, aligns and signs. Every step is visible in
-`android/build-apk.sh`.
+assets (stamping 9.0.0 into the copied UI), compiles the Java shell
+(MainActivity + widget) with `javac`, dexes with `d8`, packages with
+`aapt2` (versionName 9.0.0, versionCode 900), aligns, signs, and
+**fails the build if the APK declares any permission**. Every step is
+visible in `android/build-apk.sh`.
 
 ## Performance and honest limits
 
