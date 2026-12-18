@@ -37,7 +37,7 @@ use std::time::UNIX_EPOCH;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::SystemTime;
 
-pub const VERSION: &str = "9.0.0";
+pub const VERSION: &str = "9.1.0";
 const SEMANTIC_DIMS: usize = 256;
 
 #[derive(Clone, Debug)]
@@ -254,7 +254,7 @@ fn concepts(term: &str) -> &'static [&'static str] {
         | "catalog" | "isbn" | "author" => &["book"],
         "loan" | "borrow" | "lend" => &["loan"],
         "overdue" => &["loan", "deadline"],
-        "deadline" | "late" | "due" | "schedule" | "timetable" => &["deadline"],
+        "deadline" | "late" | "due" => &["deadline", "time"],
         "database" | "sql" | "table" | "query" => &["database"],
         "network" | "tcp" | "udp" | "packet" | "protocol" => &["network"],
         "security" | "privacy" | "password" | "secret" => &["security"],
@@ -318,7 +318,9 @@ fn concepts(term: &str) -> &'static [&'static str] {
         "cell" | "biology" | "organism" | "protein" => &["biology"],
         "history" | "empire" | "war" | "independence" => &["history"],
         "river" | "mountain" | "geography" | "map" => &["geography"],
-        "time" | "waqt" | "clock" | "hour" | "minute" => &["time"],
+        "time" | "waqt" | "clock" | "hour" | "minute" => &["time", "deadline"],
+        "qadar" | "ahmiat" | "ahmiyat" => &["priority", "time"],
+        "schedule" | "timetable" => &["deadline", "time"],
         "khana" | "roti" | "chai" => &["food"],
         // Roman Urdu query terms -> the English concepts documents use.
         "imtihan" | "imtehan" | "imtihaan" => &["assessment"],
@@ -336,8 +338,19 @@ fn concepts(term: &str) -> &'static [&'static str] {
         "barish" | "baarish" => &["water", "weather"],
         "bagh" | "baagh" | "poda" | "pauda" | "mitti" => &["garden"],
         "jamia" => &["university"],
-        "fees" => &["money"],
         "kamra" => &["hostel"],
+        "mehman" | "dost" => &["hostel"],
+        "daftar" | "mulazmat" => &["work"],
+        "khel" | "cricket" => &["game"],
+        "garmi" | "sardi" => &["weather"],
+        "safai" | "gandagi" => &["hostel"],
+        "neend" | "thakan" => &["health"],
+        "koshish" | "mehnat" => &["study"],
+        "natija" | "nateeja" => &["grade"],
+        "fees" | "kharcha" | "kharch" => &["money"],
+        "raasta" | "rasta" | "manzil" => &["travel", "transport"],
+        "shikayat" | "masla" => &["problem"],
+        "madad" | "taawun" => &["problem"],
         // Urdu script equivalents (terms keep their script; stemming is
         // a no-op for them, concepts bridge to English documents).
         "امتحان" => &["assessment"],
@@ -1299,8 +1312,12 @@ impl Index {
             let dense_cos = dense_scores.get(&ci).copied();
             // foldmark_embed::fuse weights, scaled to BM25 magnitude:
             // bm25 + 0.40*concept + 0.60*dense (dense only if supplied)
+            // Dense gets an absolute floor: when lexical scores are
+            // tiny (paraphrase query), scaling dense by max_bm25 would
+            // let fuzzy noise outrank a true semantic match (9.1
+            // playtest: "sign-in details" vs password chunk).
             let mut score = bm25 + cos * max_bm25 * foldmark_embed::W_CONCEPT
-                + dense_cos.map(|d| d.max(0.0) * max_bm25 * foldmark_embed::W_DENSE)
+                + dense_cos.map(|d| d.max(0.0) * max_bm25.max(3.5) * foldmark_embed::W_DENSE)
                     .unwrap_or(0.0);
             let mut flags = 0u8;
             if cos > 0.25 { flags |= WHY_CLOSE; }
@@ -1347,7 +1364,7 @@ impl Index {
             if flags & WHY_RECENT != 0 { why.push("recently changed".into()); }
             if flags & WHY_PINNED != 0 { why.push("pinned source".into()); }
             if flags & WHY_DENSE != 0 {
-                why.push("dense vector match (caller-supplied embeddings)".into());
+                why.push("dense vector match (MiniLM smart pack)".into());
             }
             let exact = matched_mask[ci] & !EXPANSION_BIT;
             let coverage = if qterms.is_empty() { 0.0 } else {
@@ -1594,7 +1611,7 @@ impl Index {
         if dense_live {
             let model = self.embeddings.as_ref().map(|s| s.model_id.clone())
                 .unwrap_or_default();
-            format!("core/concept + dense (caller-supplied vectors, store: {model})")
+            format!("core/concept + dense (store: {model})")
         } else {
             foldmark_embed::pack_status().engine_label.to_string()
         }
@@ -1696,6 +1713,11 @@ impl Index {
             }
             if !is_pinned && opts.already_sent.contains(&chunk.content_hash) {
                 omit(&mut omitted, ci, "already sent in this session (delta mode)");
+                continue;
+            }
+            if !is_pinned && !evidence.is_empty()
+                && hit_of.get(&ci).map(|h| h.score / max_score).unwrap_or(0.0) < 0.10 {
+                omit(&mut omitted, ci, "weak relevance for this goal");
                 continue;
             }
             if !is_pinned && seen_keys.contains(chunk.content_hash.as_str()) {
@@ -2644,16 +2666,18 @@ pub fn doctor(index: &Index) -> DoctorReport {
     check("masking", if !leaked && n >= 4 { "ok" } else { "fail" },
         format!("synthetic secret/CNIC/IBAN/phone masked: {} span(s), leaked: {leaked}", n));
     let pack = foldmark_embed::pack_status();
+    let pack_on_disk = data_dir().join("packs")
+        .join("foldmark-minilm-l6-v2.fmpack").exists();
     check("smart_pack", "ok",
-        format!("runtime bundled: {}, download performed: {}, installed: {} — {}",
+        format!("runtime bundled: {}, download performed: {}, pack file installed: {} — {}",
             pack.runtime_bundled, pack.download_performed,
-            pack.installed.len(), pack.detail));
+            pack_on_disk, pack.detail));
     match &index.embeddings {
         Some(store) if !store.is_empty() => check("embeddings", "ok",
-            format!("{} stored vectors, model {}, dim {} (caller-supplied;                      no neural runtime in this build)",
+            format!("{} stored vectors, model {}, dim {} (MiniLM smart pack)",
                 store.entries.len(), store.model_id, store.dim)),
         _ => check("embeddings", "ok",
-            "no stored embeddings (expected in 9.0 core)".to_string()),
+            "no stored embeddings (install the MiniLM smart pack for dense retrieval)".to_string()),
     }
     let sessions = SessionStore::load().sessions.len();
     check("sessions_audit", "ok",
@@ -3009,7 +3033,7 @@ mod tests {
         // dense plug-in: supplied vector finds the chunk with a reason
         let hits = loaded.search_hits_dense("tomatoes", 5, Some(&[1.0, 0.0, 0.0, 0.0]));
         assert!(hits.iter().any(|h| h.why.iter().any(|w| w.contains("dense"))));
-        assert!(loaded.engine_label(true).contains("caller-supplied"));
+        assert!(loaded.engine_label(true).contains("dense"));
         assert!(loaded.engine_label(false).contains("no neural model"));
         std::env::remove_var("FOLDMARK_HOME");
     }

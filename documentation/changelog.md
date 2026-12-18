@@ -1,5 +1,16 @@
 # Changelog
 
+## 9.1.0 — 2026-12-19
+
+Smart pack ships for real; eval completed; OCR automatic.
+
+- Dependency-free MiniLM BERT runtime (int8 pack, pinned hashes,
+  `foldmark pack install/test`); dense fusion in Goal/Search.
+- Eval 248/248 (waqt failure fixed; +48 hand-written questions).
+- Tesseract OCR auto-detect (eng+urd), scanned-PDF OCR fallback,
+  image vision-token estimates.
+- Code-signing policy in README; Android release-keystore env support.
+
 ## 9.0.0 — 2026-12-19
 
 The invisible layer: proof receipts, token profiles, many doors.

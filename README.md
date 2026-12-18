@@ -1,13 +1,13 @@
-# Foldmark Studio 9.0
+# Foldmark Studio 9.1
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.0.0)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0)** ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
 **[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
@@ -18,7 +18,7 @@ foldmark goal "exam prep: loops and arrays, practice problems, no answers" --bud
 # → one cited, token-budgeted package, ready to paste into any AI chat
 ```
 
-Foldmark 9.0 is **the invisible layer**: a living local context layer underneath
+Foldmark 9.1 is **the invisible layer**: a living local context layer underneath
 whatever AI you already use — editor, browser, notes, terminal, phone share
 sheet. You rarely open Foldmark; cited context arrives inside your tool, with
 a proof receipt. Opening it shows proof, health and control, not a chore. Point it at your folders. State a goal and a token budget. It
@@ -47,7 +47,22 @@ preserve integrals, fractions, matrices, tables and diagram captions
 (calculus material is a regression case); scanned math needs OCR and
 can mangle — report it.
 
-## What is new in 9.0
+## What is new in 9.1
+
+- **Smart pack is real.** A dependency-free MiniLM BERT runtime is
+  bundled; the optional 23.3 MB `foldmark-minilm-l6-v2.fmpack`
+  (Apache-2.0, pinned SHA-256) installs with
+  `foldmark pack install <file>` and adds dense neural retrieval to
+  Goal/Search, fully offline. Without it, Core retrieval is unchanged.
+- **Eval 248/248.** The sole 9.0 failure (`waqt ki qadar`) is fixed;
+  48 hand-written realistic questions added (248 total).
+- **OCR + images.** Local tesseract OCR auto-runs when installed
+  (eng+urd), scanned PDFs fall back to pdftoppm+tesseract, and images
+  report an estimated vision-token cost with downscale advice.
+- SignPath code-signing policy published (application needs the
+  maintainer); Android release-signing readiness documented.
+
+## What was new in 9.0
 
 - **Proof Mode receipts.** Every package can show tokens used, tokens
   saved vs dumping the whole folder, secrets masked (count only), the
@@ -297,3 +312,19 @@ not include passwords, private documents, or personal details. Full guide:
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+
+## Code signing policy
+
+Windows binaries are currently unsigned; SmartScreen may warn because
+the publisher is not yet recognised. Verify downloads against
+`SHA256SUMS.txt` in each release. Code signing is being arranged
+through the SignPath Foundation free programme for open-source
+projects. Once approved: *Free code signing provided by SignPath.io,
+certificate by SignPath Foundation.*
+
+Team roles: Author — Abdullah Hassan (maintainer); Reviewer/Approver —
+Abdullah Hassan. Privacy: this program will not transfer any
+information to other networked systems unless specifically requested
+by the user or the person installing or operating it. There is no
+telemetry; the daemon binds 127.0.0.1 only.

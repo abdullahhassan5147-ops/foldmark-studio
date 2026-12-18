@@ -19,7 +19,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
-VERSION="9.0.0"
+VERSION="9.1.0"
 MAX_INSTALLER="${FM_MAX_INSTALLER_BYTES:-20971520}"  # 20 MiB
 MAX_APK="${FM_MAX_APK_BYTES:-20971520}"              # 20 MiB
 MAX_EXE="${FM_MAX_EXE_BYTES:-20971520}"              # 20 MiB
@@ -126,12 +126,20 @@ else
   note "SKIP  apk-permissions — APK or aapt2 not available here"
 fi
 
-# Smart/Pro packs must not be bundled into Core artifacts.
-if [ -d "$DIST" ] && ls "$DIST" | grep -qiE 'smart|pro-pack|model.*\.(onnx|bin)$'; then
-  note "FAIL  packs-not-bundled — model pack found in Core dist/"
-  FAIL=1
+# The MiniLM smart pack ships as a SEPARATE optional asset (9.1), never
+# inside Core artifacts. If present it must match the pinned hash/size.
+PACK="$DIST/foldmark-minilm-l6-v2.fmpack"
+if [ -f "$PACK" ]; then
+  PSIZE=$(stat -c%s "$PACK" 2>/dev/null || stat -f%z "$PACK")
+  PSHA=$(sha256sum "$PACK" | cut -d' ' -f1)
+  if [ "$PSIZE" = "23252641" ] && [ "$PSHA" = "deb41cf53184d934520db54577187ea582c1aadb101b32ed95dc359a2e9e8164" ]; then
+    note "PASS  smart-pack — pinned MiniLM pack ($PSIZE bytes)"
+  else
+    note "FAIL  smart-pack — size/hash mismatch ($PSIZE bytes, $PSHA)"
+    FAIL=1
+  fi
 else
-  note "PASS  packs-not-bundled — no Smart/Pro model pack in Core dist/"
+  note "SKIP  smart-pack — pack asset not present"
 fi
 
 if [ "$FAIL" -ne 0 ]; then

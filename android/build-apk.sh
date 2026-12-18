@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Foldmark Studio 9.0 Android APK without Gradle.
+# Build the Foldmark Studio 9.1 Android APK without Gradle.
 #
 # Why no Gradle: the app is one Java file, one HTML file and the Rust core
 # compiled to WebAssembly. The Android build-tools alone (aapt2, d8,
@@ -15,7 +15,7 @@
 #       sdkmanager "platforms;android-34" "build-tools;34.0.0"
 #   - ANDROID_HOME set (or ANDROID_SDK_ROOT), JAVA_HOME optional
 #
-# Output: android/foldmark-studio-9.0.0.apk (versionName 9.0.0, versionCode 900) (debug-signed; installable by
+# Output: android/foldmark-studio-9.1.0.apk (versionName 9.1.0, versionCode 910) (debug-signed; installable by
 # sideloading, NOT a Play Store release build).
 set -euo pipefail
 
@@ -25,7 +25,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BUILD_TOOLS="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 WORK="$ANDROID_DIR/build"
-APK="$ANDROID_DIR/foldmark-studio-9.0.0.apk"
+APK="$ANDROID_DIR/foldmark-studio-9.1.0.apk"
 
 for tool in "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/d8" "$BUILD_TOOLS/zipalign" "$BUILD_TOOLS/apksigner"; do
   [ -x "$tool" ] || { echo "Missing $tool — install build-tools 34.0.0" >&2; exit 1; }
@@ -42,8 +42,8 @@ echo "== Assemble assets =="
 rm -rf "$WORK"
 mkdir -p "$WORK/assets" "$WORK/classes"
 cp "$ROOT/mobile/index.html" "$WORK/assets/index.html"
-# Stamp 9.0.0 into the APK copy only (never edits mobile/ itself).
-sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 9.0/g; s/>8\.0</>9.0</g; s/8\.0\.0/9.0.0/g' \
+# Stamp 9.1.0 into the APK copy only (never edits mobile/ itself).
+sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 9.1/g; s/Foldmark Studio 9\.0/Foldmark Studio 9.1/g; s/>8\.0</>9.1</g; s/>9\.0</>9.1</g; s/8\.0\.0/9.1.0/g; s/9\.0\.0/9.1.0/g' \
   "$WORK/assets/index.html"
 python3 - "$WASM" "$WORK/assets/foldmark-wasm.js" <<'PY'
 import base64, sys
@@ -61,7 +61,7 @@ mkdir -p "$WORK/gen"
 "$BUILD_TOOLS/aapt2" link -I "$PLATFORM" "$WORK/res.zip" \
   --manifest "$ANDROID_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 900 --version-name 9.0.0 \
+  --version-code 910 --version-name 9.1.0 \
   --java "$WORK/gen" \
   -o "$WORK/unsigned.apk"
 
@@ -76,15 +76,30 @@ echo "== Package APK =="
 (cd "$WORK" && zip -q unsigned.apk classes.dex && zip -q -r unsigned.apk assets)
 "$BUILD_TOOLS/zipalign" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
-echo "== Sign (debug key) =="
-KEYSTORE="$WORK/debug.keystore"
-if [ ! -f "$KEYSTORE" ]; then
-  keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
-    -alias foldmark-debug -keyalg RSA -keysize 2048 -validity 3650 \
-    -dname "CN=Foldmark Studio Debug,O=Foldmark,C=PK" >/dev/null 2>&1
+# Release signing readiness (9.1): if the maintainer provides a release
+# keystore via env, sign with it; otherwise debug-sign for sideloading.
+# Foldmark never generates a release key silently — key custody is the
+# maintainer's decision (see documentation/android.md).
+if [ -n "${FOLDMARK_KEYSTORE:-}" ]; then
+  echo "== Sign (release keystore from FOLDMARK_KEYSTORE) =="
+  : "${FOLDMARK_KEYSTORE_PASS:?set FOLDMARK_KEYSTORE_PASS}"
+  : "${FOLDMARK_KEY_ALIAS:?set FOLDMARK_KEY_ALIAS}"
+  "$BUILD_TOOLS/apksigner" sign --ks "$FOLDMARK_KEYSTORE" \
+    --ks-pass "pass:$FOLDMARK_KEYSTORE_PASS" \
+    --key-pass "pass:${FOLDMARK_KEY_PASS:-$FOLDMARK_KEYSTORE_PASS}" \
+    --ks-key-alias "$FOLDMARK_KEY_ALIAS" \
+    --out "$APK" "$WORK/aligned.apk"
+else
+  echo "== Sign (debug key; set FOLDMARK_KEYSTORE for release signing) =="
+  KEYSTORE="$WORK/debug.keystore"
+  if [ ! -f "$KEYSTORE" ]; then
+    keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
+      -alias foldmark-debug -keyalg RSA -keysize 2048 -validity 3650 \
+      -dname "CN=Foldmark Studio Debug,O=Foldmark,C=PK" >/dev/null 2>&1
+  fi
+  "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
+    --key-pass pass:android --out "$APK" "$WORK/aligned.apk"
 fi
-"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
-  --key-pass pass:android --out "$APK" "$WORK/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify "$APK"
 
 echo "== Verify zero permissions (hard gate) =="

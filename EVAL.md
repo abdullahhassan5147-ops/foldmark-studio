@@ -1,4 +1,4 @@
-# Foldmark 9.0 evaluation — token accuracy, retrieval, preservation
+# Foldmark evaluation (9.1 update) — token accuracy, retrieval, preservation
 
 Measured 2026-12-19. Every number below was produced by running the
 code or the named reference tokenizer; corpora and limits are stated.
@@ -74,15 +74,20 @@ quality. The human-written sample-corpus set remains separate.
 | exact identifier | 40/40 |
 | paraphrase / synonym-only | 40/40 |
 | typo | 20/20 |
-| multilingual (Roman Urdu + Urdu script) | 29/30 |
+| multilingual (Roman Urdu + Urdu script) | 30/30 (9.1; was 29/30 in 9.0) |
+| human-style (hand-written, 9.1) | 48/48 |
 | table/code identifier | 20/20 |
 | multi-term | 20/20 |
 | negative (not in corpus) | 30/30 |
-| **Total** | **199/200** |
+| **Total** | **248/248 in 9.1** (199/200 in 9.0) |
 
-Sole failure, verbatim: multilingual `waqt ki qadar→schedule`
-(waqt = time; the schedule document is found via deadline concepts
-but ranks below top-5 against this generated corpus). (8.0 had no comparable set;
+9.0 sole failure, verbatim: multilingual `waqt ki qadar→schedule`.
+Fixed in 9.1 by Roman-Urdu concept expansion (waqt→time/deadline,
+qadar→priority/time); multilingual is now 30/30 and the expanded
+248-question set (200 generated + 48 hand-written realistic
+questions over 12 student-life documents) passes 248/248.
+Hand-written means authored by us to read like real student files —
+still not independent human labelling. (8.0 had no comparable set;
 its 25/25 was on a 7-chunk corpus. On that same human set, 9.0 also
 scores **25/25**.)
 
@@ -136,15 +141,23 @@ extraction from real publisher PDFs (ligatures, two-column layout,
 equation images) is not benchmarked here — the fixture is text-layer
 math. That is the next honest gap to close.
 
-## 5. Smart pack honesty
+## 5. Smart pack (9.1: real MiniLM runtime)
 
-No neural model runs in 9.0 core. `foldmark-embed` ships the model
-registry (bge-small-en-v1.5 int8 MIT recommended Smart; all-MiniLM-L6-v2
-Apache-2.0 Lite; multilingual-e5-small MIT Pro), pinned-hash manifest
-format (hashes currently `UNPINNED` — no artefact released), a real
-WordPiece tokenizer, int8 embedding store in the FM9 optional
-section, and documented hybrid fusion weights. `foldmark pack
-status` states runtime not bundled / no download performed; install
-refuses with exit 5. Receipts label the engine
-`core/concept (BM25 + concept vectors; no neural model)` unless a
-caller supplies dense vectors, in which case it says so.
+9.1 bundles a dependency-free BERT encoder (MiniLM-L6-H384) in
+`foldmark-embed::bert`. The model ships as a separate optional pack,
+`foldmark-minilm-l6-v2.fmpack` (23,252,641 bytes, int8 per-row,
+built by `tools/make-minilm-pack.py` from the official
+sentence-transformers/all-MiniLM-L6-v2 safetensors, Apache-2.0).
+Upstream model/vocab SHA-256 and the pack SHA-256 are pinned in the
+binary; install and load refuse mismatches. Nothing downloads
+automatically.
+
+Validation: int8 pack cosines vs an fp32 NumPy reference from the
+same weights — paraphrase pairs 0.639/0.637 (reference 0.641/0.637),
+unrelated −0.013 (reference −0.016). Speed on the build VM:
+~44 ms/embedding single, parallel batch at index time (cap 5000 new
+chunks/run, reported). Dense vectors fuse at the documented
+W_DENSE=0.60 weight; receipts/search reasons label dense matches.
+Without the pack the engine label remains
+`core/concept (BM25 + concept vectors; no neural model)`.
+BGE and multilingual-E5 packs remain planned/unpinned.

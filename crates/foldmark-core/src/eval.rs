@@ -1,4 +1,5 @@
-//! Deterministic 200-question eval harness (plan §5.4/§24).
+//! Deterministic 248-question eval harness (plan §5.4/§24):
+//! 200 generated + 48 hand-written realistic questions (9.1).
 //!
 //! Honesty note: this is a *generated* golden set over a generated
 //! corpus (fixed seed, no randomness at runtime), built to regression-
@@ -108,6 +109,78 @@ const NEGATIVES: &[&str] = &[
     "volcano invisible bicycle", "penguin moonlight factory",
 ];
 
+
+/// Hand-written realistic documents + questions (9.1). Unlike the
+/// generated set above, these read like a student's actual files and
+/// questions — paraphrase, Roman Urdu, and specific-fact lookup.
+/// Still authored by us, so EVAL.md labels them hand-written, not
+/// independent human-labelled.
+const HUMAN_DOCS: &[(&str, &str)] = &[
+    ("hostel-rules.md", "# Hostel Rules\nGuests must leave by 10 pm. The warden checks rooms every Friday. Mess charges are Rs 8500 per month, payable before the 5th. Quiet hours start at midnight during exams. Laundry tokens cost Rs 50 each from the caretaker office."),
+    ("calculus-notes.md", "# Calculus Revision\nThe derivative of sin x is cos x. For integration by parts remember LIATE order. The integral of 1/x is ln|x| plus C. Limits at infinity: divide numerator and denominator by the highest power. Taylor series for e^x converges for all real x."),
+    ("fees-notice.md", "# Semester Fees\nTuition fee for spring is Rs 124000. The challan deadline is 15 January; late payment adds a Rs 5000 surcharge. Merit scholarship holders pay half tuition. Fee vouchers are generated on the student portal under Finance."),
+    ("library-guide.md", "# Library Guide\nUndergraduates may borrow four books for fourteen days. Overdue fines are Rs 20 per day per book. Reference books cannot leave the reading room. Renewals are allowed twice if nobody has reserved the title."),
+    ("transport.md", "# Getting Around\nThe university bus leaves the main gate at 7:40 am and returns at 5:15 pm. A monthly transport pass costs Rs 3000. The nearest metro station is a twelve minute walk from campus."),
+    ("programming.md", "# Programming Fundamentals\nA loop repeats a block while its condition holds. Arrays store elements at zero-based indexes. Recursion needs a base case or the stack overflows. Pointers hold memory addresses; dereferencing reads the stored value."),
+    ("physics-lab.md", "# Physics Lab\nThe pendulum period depends on length and gravity, not mass. Vernier calipers measure to 0.01 cm. In the optics bench experiment, focal length is found from 1/f = 1/v + 1/u. Always record zero error before measuring."),
+    ("chemistry.md", "# Chemistry Notes\nTitration endpoint is where the indicator changes colour permanently. Molarity is moles of solute per litre of solution. Acids donate protons; bases accept them. The pH scale runs from 0 to 14 at room temperature."),
+    ("garden-diary.md", "# Garden Diary\nTomatoes need full sun and watering every second day in summer. Compost should be turned weekly. Basil grows well beside tomatoes. The watering schedule changes in winter: twice a week is enough."),
+    ("budget-plan.md", "# Monthly Budget\nRent share is Rs 12000. Food and mess come to about Rs 15000. Transport pass Rs 3000, phone package Rs 800, and printing roughly Rs 600. Savings target is Rs 5000 from the stipend."),
+    ("health-clinic.md", "# Campus Clinic\nThe clinic opens at 9 am and closes at 4 pm on weekdays. Students need their university card for free consultation. The doctor visits on Tuesday and Thursday afternoons. Emergency cases go to the city hospital."),
+    ("exam-timetable.md", "# Final Exam Timetable\nCalculus final is on Monday at 9 am in Hall B. Programming lab viva follows on Wednesday. Physics theory paper is Friday afternoon. Bring your admit card and university ID to every exam."),
+];
+
+const HUMAN_QUESTIONS: &[(&str, &str)] = &[
+    ("when do guests have to leave the hostel", "10 pm"),
+    ("mess charges kitne hain", "8500"),
+    ("derivative of sin x", "cos x"),
+    ("integration by parts order", "LIATE"),
+    ("challan deadline kab hai", "15 January"),
+    ("late fee surcharge", "5000"),
+    ("how many books can I borrow", "four books"),
+    ("overdue fine per day", "Rs 20"),
+    ("university bus timing", "7:40"),
+    ("transport pass price", "3000"),
+    ("recursion base case stack", "base case"),
+    ("array indexes start at", "zero-based"),
+    ("pendulum period depends on", "length and gravity"),
+    ("vernier calipers precision", "0.01 cm"),
+    ("titration endpoint indicator", "changes colour"),
+    ("molarity definition moles", "per litre"),
+    ("tomatoes watering summer", "every second day"),
+    ("compost turn weekly", "turned weekly"),
+    ("rent share monthly budget", "12000"),
+    ("savings target stipend", "5000"),
+    ("clinic doctor days", "Tuesday and Thursday"),
+    ("calculus final hall", "Hall B"),
+    ("waqt ki qadar exam schedule", "Hall B"),
+    ("imtihan kab hai calculus", "Monday"),
+    ("kitab kitne din borrow", "fourteen days"),
+    ("bijli ka bill hostel", "Mess charges"),
+    ("parhai calculus derivative", "cos x"),
+    ("ghar ka kiraya budget", "12000"),
+    ("sehat clinic doctor", "clinic"),
+    ("safar bus pass", "transport pass"),
+    ("quiet hours exams hostel", "midnight"),
+    ("scholarship half tuition", "Merit scholarship"),
+    ("renewals reserved title library", "twice"),
+    ("metro station walk campus", "twelve minute"),
+    ("pointers memory addresses", "dereferencing"),
+    ("optics focal length formula", "1/f"),
+    ("acids donate protons", "bases accept"),
+    ("basil beside tomatoes", "Basil"),
+    ("phone package budget", "800"),
+    ("emergency hospital clinic", "city hospital"),
+    ("admit card exam id", "admit card"),
+    ("laundry tokens caretaker", "Rs 50"),
+    ("taylor series e^x converges", "all real x"),
+    ("fee voucher student portal finance", "Finance"),
+    ("reading room reference books", "Reference books"),
+    ("loop condition repeats block", "loop"),
+    ("zero error measuring physics", "zero error"),
+    ("pH scale room temperature", "0 to 14"),
+];
+
 pub fn build_eval_corpus() -> (Index, Vec<EvalQuestion>) {
     let mut idx = Index::new();
     let mut questions: Vec<EvalQuestion> = Vec::new();
@@ -177,6 +250,17 @@ pub fn build_eval_corpus() -> (Index, Vec<EvalQuestion>) {
             category: "multi-term",
             query: format!("{doc_word} VAL{:03} procedures", i + 20),
             expected: format!("VAL{:03}", i + 20),
+        });
+    }
+    // hand-written realistic docs + questions (48)
+    for (name, text) in HUMAN_DOCS {
+        idx.add_text_document(name, "markdown", text);
+    }
+    for (query, expected) in HUMAN_QUESTIONS {
+        questions.push(EvalQuestion {
+            category: "human-style",
+            query: query.to_string(),
+            expected: expected.to_string(),
         });
     }
     // negatives (30)
@@ -281,7 +365,7 @@ mod tests {
     #[test]
     fn eval_200_questions() {
         let report = run_eval();
-        assert_eq!(report.total, 200, "categories: {:?}", report.per_category);
+        assert_eq!(report.total, 248, "categories: {:?}", report.per_category);
         for (cat, score) in &report.per_category {
             // every category must be meaningfully above chance; exact
             // identifiers and negatives near-perfect
@@ -289,7 +373,7 @@ mod tests {
             assert!(rate >= 0.7, "{cat} recall {}/{} failures: {:?}",
                 score.passed, score.total, report.failures);
         }
-        assert!(report.passed >= 170, "passed {}/200 failures: {:?}",
+        assert!(report.passed >= 220, "passed {}/248 failures: {:?}",
             report.passed, report.failures);
         for b in &report.budgets {
             assert!(b.citation_verified_pct >= 99.0);

@@ -212,9 +212,56 @@ pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
     }
     let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
     if cleaned.len() < 20 {
-        return Err("pdf: no extractable text (scanned PDF; OCR not bundled)".into());
+        // Scanned PDF: try local OCR chain pdftoppm -> tesseract when
+        // both are installed (9.1). Honest error otherwise.
+        if ocr_enabled() {
+            if let Some(text) = ocr_scanned_pdf(bytes) {
+                return Ok(text);
+            }
+        }
+        return Err("pdf: no extractable text (scanned PDF; install poppler-utils + tesseract for local OCR, or set FOLDMARK_OCR=1)".into());
     }
     Ok(wrap_lines(&cleaned, 100))
+}
+
+fn ocr_scanned_pdf(bytes: &[u8]) -> Option<String> {
+    use std::io::Write;
+    // pdftoppm reads the PDF from stdin and writes PNG pages to stdout
+    // only for a single page; use a temp dir for multi-page safety,
+    // capped at 20 pages so a huge scan cannot hang indexing.
+    let dir = std::env::temp_dir().join(format!("foldmark-ocr-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let pdf_path = dir.join("in.pdf");
+    std::fs::write(&pdf_path, bytes).ok()?;
+    let status = std::process::Command::new("pdftoppm")
+        .arg("-png").arg("-r").arg("200")
+        .arg("-f").arg("1").arg("-l").arg("20")
+        .arg(&pdf_path).arg(dir.join("page"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    if !status.success() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return None;
+    }
+    let mut pages: Vec<_> = std::fs::read_dir(&dir).ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|e| e == "png").unwrap_or(false))
+        .collect();
+    pages.sort();
+    let mut out = String::new();
+    for (i, page) in pages.iter().enumerate() {
+        if let Ok(png) = std::fs::read(page) {
+            if let Some(text) = run_ocr(&png) {
+                out.push_str(&format!("\n[page {} OCR]\n{text}\n", i + 1));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::io::stdout().flush();
+    if out.trim().len() >= 20 { Some(out) } else { None }
 }
 
 fn wrap_lines(s: &str, width: usize) -> String {
@@ -561,29 +608,99 @@ fn extract_epub(bytes: &[u8]) -> Result<String, String> {
 
 // ---------- images ----------
 
+fn ocr_enabled() -> bool {
+    // 9.1: OCR runs automatically when tesseract is installed locally;
+    // FOLDMARK_OCR=0 disables, =1 forces the attempt. Never uploads.
+    !matches!(std::env::var("FOLDMARK_OCR").as_deref(), Ok("0"))
+}
+
+/// Run local tesseract on image bytes via stdin. Tries eng+urd first
+/// (Abdullah's users mix English and Urdu), falls back to eng, then
+/// to tesseract's default language. Returns None when tesseract is
+/// not installed or finds nothing usable.
+fn run_ocr(bytes: &[u8]) -> Option<String> {
+    use std::io::Write;
+    for lang in [Some("eng+urd"), Some("eng"), None] {
+        let mut cmd = std::process::Command::new("tesseract");
+        cmd.arg("stdin").arg("stdout").arg("--psm").arg("6");
+        if let Some(l) = lang {
+            cmd.arg("-l").arg(l);
+        }
+        let Ok(mut child) = cmd
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            return None; // tesseract not installed
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(bytes);
+        }
+        if let Ok(output) = child.wait_with_output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if text.len() >= 20 {
+                    return Some(text);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Estimated vision-token cost of sending this image to a multimodal
+/// model (OpenAI-style tiling: 85 base + 170 per 512px tile after
+/// fitting into 2048px and scaling the short side to 768). Labelled
+/// an estimate wherever shown; other providers differ.
+pub fn vision_token_estimate(w: u32, h: u32) -> usize {
+    if w == 0 || h == 0 {
+        return 0;
+    }
+    let (mut w, mut h) = (w as f64, h as f64);
+    let scale = (2048.0 / w.max(h)).min(1.0);
+    w *= scale;
+    h *= scale;
+    let scale2 = 768.0 / w.min(h);
+    if scale2 < 1.0 {
+        w *= scale2;
+        h *= scale2;
+    }
+    let tiles = (w / 512.0).ceil() * (h / 512.0).ceil();
+    85 + 170 * tiles as usize
+}
+
 fn extract_image(path: &str, bytes: &[u8]) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     let mut lines = vec![format!("# {name}")];
     if let Some((w, h, fmt)) = image_dimensions(bytes) {
         lines.push(format!("Image: {fmt}, {w} x {h} pixels, {} KB.", bytes.len() / 1024));
-    } else {
-        lines.push(format!("Image file, {} KB.", bytes.len() / 1024));
-    }
-    // Optional local OCR: only when explicitly enabled and tesseract exists.
-    // Foldmark never uploads the image anywhere.
-    if std::env::var("FOLDMARK_OCR").map(|v| v == "1").unwrap_or(false) {
-        if let Ok(output) = std::process::Command::new("tesseract")
-            .arg(path).arg("stdout").arg("--psm").arg("6").output() {
-            if output.status.success() {
-                let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if text.len() >= 20 {
-                    lines.push("Text found in image (local OCR):".into());
-                    lines.push(text);
-                }
+        if w > 0 && h > 0 {
+            let est = vision_token_estimate(w, h);
+            lines.push(format!(
+                "Estimated vision cost if sent to a multimodal AI: ~{est} tokens (tiling estimate). OCR text below, when present, usually costs far less."
+            ));
+            if w.max(h) > 2048 {
+                lines.push(
+                    "Tip: downscaling the long side to 1568px keeps diagram text readable for most models and cuts vision tokens.".into(),
+                );
             }
         }
     } else {
-        lines.push("No OCR text extracted. Set FOLDMARK_OCR=1 with tesseract installed to index text inside images, locally.".into());
+        lines.push(format!("Image file, {} KB.", bytes.len() / 1024));
+    }
+    if ocr_enabled() {
+        match run_ocr(bytes) {
+            Some(text) => {
+                lines.push("Text found in image (local OCR, tesseract):".into());
+                lines.push(text);
+            }
+            None => lines.push(
+                "No OCR text extracted (tesseract not installed or no text found). Install tesseract for local OCR; Foldmark never uploads images.".into(),
+            ),
+        }
+    } else {
+        lines.push("OCR disabled via FOLDMARK_OCR=0.".into());
     }
     lines.join("\n")
 }

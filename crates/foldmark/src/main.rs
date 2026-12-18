@@ -1,4 +1,4 @@
-//! Foldmark Studio 9.0 — one binary: CLI, local daemon + UI, MCP server.
+//! Foldmark Studio 9.1 — one binary: CLI, local daemon + UI, MCP server.
 //!
 //! Three modes: Convert (faithful extraction), Optimize (no-question
 //! token optimisation with measured preservation), Goal (cited
@@ -73,7 +73,8 @@ COMMANDS
   foldmark status [--json]            Index, sessions, audit, engine and pack state
   foldmark doctor [--json]            Health checks (index integrity, masking, migration)
   foldmark pack status|list [--json]  Smart-pack registry + honest runtime status
-  foldmark pack install <id>          (refuses honestly: runtime not bundled, exit 5)
+  foldmark pack install <file.fmpack> Install the MiniLM smart pack (pinned-hash verified)
+  foldmark pack test                  Embed sample sentences and show cosines
   foldmark tokens <file|-> [--model-profile P] [--json]
                                       Token count (exact BPE for GPT profiles)
   foldmark serve [--port 8765] [--root FOLDER]
@@ -109,8 +110,10 @@ Data lives in ~/.foldmark9 (override with FOLDMARK_HOME). An 8.0 index in
 read-only on first run; older installs are untouched.
 Per-folder privacy: put patterns in .foldmarkignore or .foldmark9ignore
 inside a folder and matching files are never indexed.
-Smart packs: registry + plumbing only in 9.0 core — model runtime not
-bundled, no download performed; receipts label the engine honestly.");
+Smart pack (9.1): a real MiniLM BERT runtime is bundled; the 23.3 MB
+model pack is an optional separate download, verified against pinned
+hashes on install. Without it, core BM25 + concept retrieval runs and
+receipts label the engine honestly.");
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -128,6 +131,7 @@ fn cli_index(args: &[String]) {
     };
     let mut idx = Index::load();
     let stats = idx.index_path(Path::new(path));
+    ensure_embeddings(&mut idx);
     if let Err(e) = idx.save() { eprintln!("Warning: could not save index: {e}"); }
     if has_flag(args, "--json") {
         println!("{}", Value::obj(vec![
@@ -153,6 +157,101 @@ fn cli_index(args: &[String]) {
     }
 }
 
+
+// ---------- smart pack (MiniLM, 9.1) ----------
+
+fn pack_file_path() -> PathBuf {
+    if let Ok(p) = std::env::var("FOLDMARK_PACK") {
+        return PathBuf::from(p);
+    }
+    data_dir().join("packs").join("foldmark-minilm-l6-v2.fmpack")
+}
+
+fn load_pack() -> Option<&'static embed::bert::BertPack> {
+    static PACK: std::sync::OnceLock<Option<embed::bert::BertPack>> =
+        std::sync::OnceLock::new();
+    PACK.get_or_init(|| {
+        let path = pack_file_path();
+        let bytes = std::fs::read(&path).ok()?;
+        // Full SHA-256 verification happens at install time; load
+        // checks exact size + manifest pins (BertPack::load) so CLI
+        // search does not re-hash 23 MB on every invocation.
+        if bytes.len() as u64 != embed::bert::MINILM_PACK_BYTES {
+            eprintln!("Warning: smart pack at {} has wrong size; ignoring it. Reinstall with `foldmark pack install`.", path.display());
+            return None;
+        }
+        match embed::bert::BertPack::load(&bytes) {
+            Ok(pack) => Some(pack),
+            Err(e) => {
+                eprintln!("Warning: smart pack failed to load ({e}); core retrieval only.");
+                None
+            }
+        }
+    }).as_ref()
+}
+
+fn pack_installed() -> bool { load_pack().is_some() }
+
+/// Embed chunks that lack dense vectors (only when the pack is
+/// installed). Bounded so a huge corpus cannot hang indexing; the
+/// bound is reported, never silent. Returns true if the store changed.
+fn ensure_embeddings(idx: &mut Index) -> bool {
+    // Fast path: store already covers every chunk — do not load the
+    // 23 MB pack just to confirm nothing is missing (9.1 playtest:
+    // pack load dominated search latency).
+    if let Some(store) = &idx.embeddings {
+        if store.model_id == embed::bert::MINILM_MODEL_ID
+            && idx.chunks.iter().all(|c| store.get(&c.id).is_some())
+        {
+            return false;
+        }
+    }
+    let Some(pack) = load_pack() else { return false };
+    let mut store = idx.embeddings.take().unwrap_or_else(||
+        embed::EmbeddingStore::new(embed::bert::MINILM_MODEL_ID, pack.dim()));
+    if store.model_id != embed::bert::MINILM_MODEL_ID || store.dim != pack.dim() {
+        store = embed::EmbeddingStore::new(embed::bert::MINILM_MODEL_ID, pack.dim());
+    }
+    let todo: Vec<(String, String)> = idx.chunks.iter()
+        .filter(|c| store.get(&c.id).is_none())
+        .take(5000)
+        .map(|c| (c.id.clone(), c.text.chars().take(2000).collect()))
+        .collect();
+    if todo.len() == 5000 {
+        eprintln!("Note: smart-pack embedding capped at 5000 new chunks this run; re-run index to continue.");
+    }
+    // Embed in parallel across cores; the pack is read-only.
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get()).unwrap_or(1).min(8);
+    let mut changed = false;
+    if !todo.is_empty() {
+        let per = todo.len().div_ceil(threads);
+        let results: Vec<Vec<(String, Vec<f32>)>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = todo.chunks(per).map(|batch| {
+                scope.spawn(move || {
+                    batch.iter()
+                        .filter_map(|(id, text)| pack.embed(text).ok().map(|v| (id.clone(), v)))
+                        .collect::<Vec<_>>()
+                })
+            }).collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+        });
+        for batch in results {
+            for (id, v) in batch {
+                if store.upsert(&id, &v).is_ok() { changed = true; }
+            }
+        }
+    }
+    idx.embeddings = Some(store);
+    changed
+}
+
+fn dense_query_for(idx: &Index, text: &str) -> Option<Vec<f32>> {
+    let store = idx.embeddings.as_ref()?;
+    if store.is_empty() { return None; }
+    load_pack()?.embed(text).ok()
+}
+
 fn run_goal(idx: &Index, goal: &str, budget: usize, model: &str,
             pinned: Vec<String>, excluded: Vec<String>,
             session_id: Option<String>, tool: &str) -> (GoalResult, Option<String>) {
@@ -176,7 +275,7 @@ fn run_goal_profile(idx: &Index, goal: &str, budget: usize, model: &str,
     };
     let result = idx.goal_with(goal, &GoalOptions {
         budget, model: model.to_string(), pinned, excluded,
-        already_sent, session_id: sid.clone(), dense_query: None,
+        already_sent, session_id: sid.clone(), dense_query: dense_query_for(idx, goal),
         model_profile: profile,
     });
     if let Some(id) = &sid {
@@ -216,7 +315,8 @@ fn cli_goal(args: &[String]) {
             std::process::exit(2);
         })
     });
-    let idx = Index::load();
+    let mut idx = Index::load();
+    if ensure_embeddings(&mut idx) { let _ = idx.save(); }
     if idx.chunks.is_empty() {
         eprintln!("Index is empty. Index a folder first: foldmark index <folder>");
         if !has_flag(args, "--json") { std::process::exit(3); }
@@ -259,9 +359,11 @@ fn cli_search(args: &[String]) {
         std::process::exit(2);
     };
     let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(10);
-    let idx = Index::load();
+    let mut idx = Index::load();
+    if ensure_embeddings(&mut idx) { let _ = idx.save(); }
     let started = Instant::now();
-    let hits = idx.search_hits_top(query, limit);
+    let dq = dense_query_for(&idx, query);
+    let hits = idx.search_hits_dense(query, limit, dq.as_deref());
     let elapsed = started.elapsed();
     if has_flag(args, "--json") {
         println!("{}", search_json(&idx, query, limit).to_string_compact());
@@ -304,10 +406,10 @@ fn cli_status(args: &[String]) {
     println!("Sessions: {}   Audit entries: {}", store.sessions.len(), audit.len());
     println!("Data: {} (loaded from {})", data_dir().display(),
         if idx.loaded_from.is_empty() { "new" } else { &idx.loaded_from });
-    println!("Engine: {}", idx.engine_label(false));
+    println!("Engine: {}", idx.engine_label(pack_installed()));
     let pack = embed::pack_status();
     println!("Smart pack: runtime bundled {}, download performed {}, installed {}",
-        pack.runtime_bundled, pack.download_performed, pack.installed.len());
+        pack.runtime_bundled, pack.download_performed, if pack_installed() { 1 } else { 0 });
 }
 
 fn cli_audit(args: &[String]) {
@@ -493,10 +595,13 @@ fn cli_pack(args: &[String]) {
             println!("Smart pack status (Foldmark {VERSION})");
             println!("  model runtime bundled: {}", pack.runtime_bundled);
             println!("  download performed:    {}", pack.download_performed);
-            println!("  installed packs:       {}", pack.installed.len());
+            println!("  installed packs:       {}", if pack_installed() { 1 } else { 0 });
+            if pack_installed() {
+                println!("  active pack:           {} ({})", embed::bert::MINILM_MODEL_ID, pack_file_path().display());
+            }
             println!("  engine: {}", pack.engine_label);
             println!("  {}", pack.detail);
-            println!("\nRegistry (planned packs; manifest hashes UNPINNED until a real artefact is released):");
+            println!("\nRegistry (MiniLM pack shipped + pinned in 9.1; others planned):");
             for m in embed::registry() {
                 println!("  {:<28} {:<6} {:>5.0} MB int8  dim {}  {:<10} {}{}",
                     m.id, m.tier.label(), m.int8_mb, m.dim, m.license, m.languages,
@@ -505,13 +610,68 @@ fn cli_pack(args: &[String]) {
             }
         }
         "install" => {
-            let id = args.get(2).map(|s| s.as_str()).unwrap_or("");
-            if id.is_empty() {
-                eprintln!("Usage: foldmark pack install <id>  (see: foldmark pack list)");
+            let arg = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            if arg.is_empty() {
+                eprintln!("Usage: foldmark pack install <file.fmpack>  (download foldmark-minilm-l6-v2.fmpack from the release page)");
                 std::process::exit(2);
             }
-            eprintln!("{}", embed::install_hint(id));
-            std::process::exit(5);
+            if !arg.ends_with(".fmpack") {
+                eprintln!("{}", embed::install_hint(arg));
+                std::process::exit(5);
+            }
+            let bytes = match std::fs::read(arg) {
+                Ok(b) => b,
+                Err(e) => { eprintln!("Could not read {arg}: {e}"); std::process::exit(1); }
+            };
+            if bytes.len() as u64 != embed::bert::MINILM_PACK_BYTES
+                || foldmark_core::sha256::sha256_hex(&bytes) != embed::bert::MINILM_PACK_SHA256
+            {
+                eprintln!("Refusing pack: size/hash does not match the pinned MiniLM artefact ({} bytes, sha256 {}). Nothing installed.",
+                    embed::bert::MINILM_PACK_BYTES, embed::bert::MINILM_PACK_SHA256);
+                std::process::exit(5);
+            }
+            if let Err(e) = embed::bert::BertPack::load(&bytes) {
+                eprintln!("Refusing pack: {e}");
+                std::process::exit(5);
+            }
+            let dest = data_dir().join("packs").join("foldmark-minilm-l6-v2.fmpack");
+            if let Some(parent) = dest.parent() {
+                if let Err(e) = std::fs::create_dir_all(parent) {
+                    eprintln!("Could not create {}: {e}", parent.display());
+                    std::process::exit(6);
+                }
+            }
+            match std::fs::write(&dest, &bytes) {
+                Ok(()) => println!("Installed {} ({} bytes, pinned hash verified) to {}. Dense retrieval is now active for goal/search after indexing.",
+                    embed::bert::MINILM_MODEL_ID, bytes.len(), dest.display()),
+                Err(e) => { eprintln!("Could not write {}: {e}", dest.display()); std::process::exit(6); }
+            }
+        }
+        "test" => {
+            let Some(pack) = load_pack() else {
+                eprintln!("No smart pack installed. {}", embed::install_hint(embed::bert::MINILM_MODEL_ID));
+                std::process::exit(5);
+            };
+            let samples = [
+                "The cat sits on the mat.",
+                "A kitten is resting on a rug.",
+                "Quarterly revenue grew by twelve percent.",
+                "How do I reset my password?",
+                "I forgot my login credentials.",
+            ];
+            let started = Instant::now();
+            let vecs: Vec<Vec<f32>> = samples.iter()
+                .map(|t| pack.embed(t).expect("embed sample")).collect();
+            let cos = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+            for (i, t) in samples.iter().enumerate() {
+                println!("{i}: {t}");
+            }
+            println!("cos(0,1) paraphrase = {:.3}", cos(&vecs[0], &vecs[1]));
+            println!("cos(0,2) unrelated  = {:.3}", cos(&vecs[0], &vecs[2]));
+            println!("cos(3,4) paraphrase = {:.3}", cos(&vecs[3], &vecs[4]));
+            println!("{} embeddings in {:.1} ms ({:.1} ms each), dim {}",
+                samples.len(), started.elapsed().as_secs_f64() * 1000.0,
+                started.elapsed().as_secs_f64() * 1000.0 / samples.len() as f64, pack.dim());
         }
         "manifest" => {
             let id = args.get(2).map(|s| s.as_str()).unwrap_or("");
@@ -524,7 +684,7 @@ fn cli_pack(args: &[String]) {
             }
         }
         other => {
-            eprintln!("Unknown pack subcommand: {other} (status|list|install|manifest)");
+            eprintln!("Unknown pack subcommand: {other} (status|list|install|test|manifest)");
             std::process::exit(2);
         }
     }
@@ -729,7 +889,7 @@ fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
         ("sessions", Value::n(store.sessions.len() as f64)),
         ("audit_entries", Value::n(audit_read(10000).len() as f64)),
         ("loaded_from", Value::s(if idx.loaded_from.is_empty() { "new".to_string() } else { idx.loaded_from.clone() })),
-        ("engine", Value::s(idx.engine_label(false))),
+        ("engine", Value::s(idx.engine_label(pack_installed()))),
         ("pack", pack_json()),
         ("watcher", Value::obj(vec![
             ("mode", Value::s(watcher.mode.clone())),
@@ -754,7 +914,8 @@ fn documents_json(idx: &Index) -> Value {
 }
 
 fn search_json(idx: &Index, query: &str, limit: usize) -> Value {
-    let hits: Vec<Value> = idx.search_hits_top(query, limit).iter().map(|hit| {
+    let dq = dense_query_for(idx, query);
+    let hits: Vec<Value> = idx.search_hits_dense(query, limit, dq.as_deref()).iter().map(|hit| {
         let chunk = &idx.chunks[hit.chunk_index];
         let doc = idx.doc_of(chunk);
         Value::obj(vec![
@@ -806,8 +967,12 @@ fn pack_json() -> Value {
     Value::obj(vec![
         ("runtime_bundled", Value::Bool(pack.runtime_bundled)),
         ("download_performed", Value::Bool(pack.download_performed)),
-        ("installed", Value::Arr(pack.installed.iter().cloned().map(Value::s).collect())),
-        ("engine_label", Value::s(pack.engine_label)),
+        ("installed", Value::Arr(if pack_installed() {
+            vec![Value::s(embed::bert::MINILM_MODEL_ID)]
+        } else { Vec::new() })),
+        ("engine_label", Value::s(if pack_installed() {
+            "core/concept + MiniLM dense (smart pack installed)"
+        } else { pack.engine_label })),
         ("detail", Value::s(pack.detail)),
         ("registry", Value::Arr(embed::registry().iter().map(|m| Value::obj(vec![
             ("id", Value::s(m.id)),
@@ -820,7 +985,9 @@ fn pack_json() -> Value {
             ("context_tokens", Value::n(m.context_tokens as f64)),
             ("languages", Value::s(m.languages)),
             ("recommended", Value::Bool(m.recommended)),
-            ("manifest_sha256", Value::s("UNPINNED")),
+            ("manifest_sha256", Value::s(if m.id == embed::bert::MINILM_MODEL_ID {
+                embed::bert::MINILM_PACK_SHA256
+            } else { "UNPINNED" })),
             ("notes", Value::s(m.notes)),
         ])).collect())),
     ])
@@ -1265,7 +1432,7 @@ fn mcp() {
                     "Index size, watched roots, sessions and audit count.",
                     vec![], vec![]),
                 tool_def("foldmark_pack_status",
-                    "Smart-pack registry and honest runtime status. In 9.0 core no neural model runtime is bundled and no download is performed; retrieval is core BM25 + concept vectors.",
+                    "Smart-pack status. 9.1 bundles a real MiniLM BERT runtime; the model pack is optional and pinned-hash verified. Without it, retrieval is core BM25 + concept vectors.",
                     vec![], vec![]),
                 tool_def("foldmark_doctor",
                     "Index health report: integrity, migration state, masking self-test, pack status.",

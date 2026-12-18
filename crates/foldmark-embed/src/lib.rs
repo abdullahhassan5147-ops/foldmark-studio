@@ -1,4 +1,4 @@
-//! Foldmark 9.0 "smart pack" plumbing — honest edition.
+//! Foldmark smart pack — 9.1 ships a real MiniLM runtime (bert.rs).
 //!
 //! What this crate IS: the model registry (which models, which tier,
 //! licence, size, dimension), the pinned-hash manifest format a pack
@@ -20,6 +20,8 @@
 //! Zero external crates, like the rest of Foldmark core.
 
 use std::collections::HashMap;
+
+pub mod bert;
 
 // ---------- model registry ----------
 
@@ -81,8 +83,8 @@ pub fn registry() -> &'static [ModelEntry] {
             languages: "English",
             query_prefix: "",
             passage_prefix: "",
-            recommended: true,
-            notes: "Recommended Smart-pack default: best retrieval quality per MB in its class.",
+            recommended: false,
+            notes: "Planned Smart default; not yet shipped as a pack (9.1 ships MiniLM).",
         },
         ModelEntry {
             id: "all-minilm-l6-v2-int8",
@@ -96,8 +98,8 @@ pub fn registry() -> &'static [ModelEntry] {
             languages: "English",
             query_prefix: "",
             passage_prefix: "",
-            recommended: false,
-            notes: "Lite alternative: smallest/fastest, shorter context.",
+            recommended: true,
+            notes: "Shipped in 9.1 as foldmark-minilm-l6-v2.fmpack (23.3 MB, int8, pinned hashes); real BERT runtime in bert.rs.",
         },
         ModelEntry {
             id: "multilingual-e5-small-int8",
@@ -259,7 +261,7 @@ impl Manifest {
 
 #[derive(Clone, Debug)]
 pub struct PackStatus {
-    /// Is a neural inference runtime compiled into this build? No (9.0 core).
+    /// Is a neural inference runtime compiled into this build? Yes (9.1).
     pub runtime_bundled: bool,
     /// Has any model been downloaded by Foldmark? No — downloads are not
     /// performed by this build at all.
@@ -275,19 +277,32 @@ pub struct PackStatus {
 
 pub fn pack_status() -> PackStatus {
     PackStatus {
-        runtime_bundled: false,
+        runtime_bundled: true,
         download_performed: false,
         installed: Vec::new(),
         engine_label: "core/concept (BM25 + concept vectors; no neural model)",
-        detail: "Smart/Pro packs are registry + plumbing only in 9.0 core: \
-                 model runtime not bundled, no download performed, no model \
-                 file present. Retrieval is the core BM25 + concept-vector \
-                 engine, labelled as such in every receipt.",
+        detail: "9.1 bundles a real MiniLM BERT runtime. The model itself is \
+                 an optional 23.3 MB pack (foldmark-minilm-l6-v2.fmpack, \
+                 Apache-2.0, pinned hashes) installed with \
+                 `foldmark pack install <file>`; nothing is downloaded \
+                 automatically. Without the pack, retrieval is the core \
+                 BM25 + concept-vector engine, labelled as such.",
     }
 }
 
 /// Install hint shown instead of pretending to install.
 pub fn install_hint(model_id: &str) -> String {
+    if model_id == bert::MINILM_MODEL_ID {
+        return format!(
+            "Download foldmark-minilm-l6-v2.fmpack ({} bytes, sha256 {}) \
+             from the Foldmark release page, then run \
+             `foldmark pack install <path-to-pack>`. The pack is verified \
+             against pinned hashes before use; nothing is downloaded \
+             automatically.",
+            bert::MINILM_PACK_BYTES,
+            bert::MINILM_PACK_SHA256
+        );
+    }
     match model_by_id(model_id) {
         Some(m) => format!(
             "Pack '{}' ({} tier, ~{:.0} MB int8, {}) cannot be installed by this \
@@ -691,15 +706,16 @@ mod tests {
         assert_eq!(reg.len(), 3);
         let rec: Vec<_> = reg.iter().filter(|m| m.recommended).collect();
         assert_eq!(rec.len(), 1);
-        assert_eq!(rec[0].id, "bge-small-en-v1.5-int8");
-        assert_eq!(rec[0].license, "MIT");
+        assert_eq!(rec[0].id, "all-minilm-l6-v2-int8");
+        assert_eq!(rec[0].license, "Apache-2.0");
         assert!(reg.iter().any(|m| m.id == "all-minilm-l6-v2-int8" && m.license == "Apache-2.0"));
         assert!(reg.iter().any(|m| m.tier == Tier::Pro && m.languages.contains("Urdu")));
         let status = pack_status();
-        assert!(!status.runtime_bundled && !status.download_performed);
+        assert!(status.runtime_bundled && !status.download_performed);
         assert!(status.installed.is_empty());
         assert!(status.engine_label.contains("no neural model"));
         assert!(install_hint("bge-small-en-v1.5-int8").contains("Nothing was downloaded"));
+        assert!(install_hint("all-minilm-l6-v2-int8").contains("pack install"));
     }
 
     #[test]

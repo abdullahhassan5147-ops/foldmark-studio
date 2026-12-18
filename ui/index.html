@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 9.0</title>
+<title>Foldmark Studio 9.1</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your computer.">
 <style>
 /* Foldmark 9.0 — a paper notebook that happens to be software.
@@ -491,7 +491,7 @@ h1.page{max-width:24ch}
 <header>
   <div class="masthead">
     <h1 class="wordmark"><span class="fold">Fold</span>mark Studio</h1>
-    <span class="version" id="version">9.0</span>
+    <span class="version" id="version">9.1</span>
     <span class="tagline" data-i18n="tagline">Your files, ready for any AI — without leaving this computer.</span>
     <span class="spacer"></span>
     <span class="daemon"><span class="dot" id="daemon-dot" aria-hidden="true"></span><span id="daemon-label">Looking for the local daemon…</span></span>
@@ -587,12 +587,12 @@ h1.page{max-width:24ch}
           <div class="tier-grid">
             <label class="tier-card"><input type="radio" name="fm-tier" value="core" checked><b>Core</b><span class="pack-status included">Included · offline</span>
               <span class="desc" data-i18n="tier-core-desc">Included and fully offline. BM25 + concept vectors, citations, masking, receipts. No model download, works on low-end phones.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-smart-desc">Optional neural model pack (~25–40 MB) downloaded separately, only if you ask. Not included in this download; Core works without it.</span></label>
+            <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">MiniLM pack · 23 MB optional</span>
+              <span class="desc" data-i18n="tier-smart-desc">Real neural retrieval: download foldmark-minilm-l6-v2.fmpack from the release page, then run foldmark pack install. Pinned-hash verified, fully offline after install. Core works without it.</span></label>
             <label class="tier-card"><input type="radio" name="fm-tier" value="pro"><b>Pro</b><span class="pack-status">Optional pack · not bundled</span>
               <span class="desc" data-i18n="tier-pro-desc">Optional larger pack (~120–180 MB: multilingual/Urdu embeddings, reranker, OCR) downloaded separately. Not bundled; never required.</span></label>
           </div>
-          <p class="tier-note" id="tier-note" aria-live="polite">Core is the default and is complete on its own. Choosing Smart or Pro here only records a preference — nothing is downloaded from this page.</p>
+          <p class="tier-note" id="tier-note" aria-live="polite">Core is the default and is complete on its own. Choosing Smart or Pro here only records a preference — nothing is downloaded from this page. Install the Smart pack with the CLI command on the card.</p>
         </fieldset>
 
         <div class="row-actions">
@@ -746,7 +746,7 @@ h1.page{max-width:24ch}
 
           <div class="field">
             <label class="flabel" for="c-version">Foldmark version</label>
-            <input type="text" id="c-version" value="9.0.0" autocomplete="off" spellcheck="false">
+            <input type="text" id="c-version" value="9.1.0" autocomplete="off" spellcheck="false">
             <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
           </div>
 
@@ -793,7 +793,7 @@ h1.page{max-width:24ch}
 </div>
 
 <footer>
-  <span>Foldmark Studio 9.0 — local first, by design. <a href="#complaints">Write to us</a></span>
+  <span>Foldmark Studio 9.1 — local first, by design. <a href="#complaints">Write to us</a></span>
   <span class="spacer"></span>
   <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f7f2e7"></i><i style="background:#201c16"></i><i style="background:#1f5c40"></i><i style="background:#a64b1f"></i> paper · ink · clothbound green · pencil rust</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
 </footer>
@@ -838,7 +838,7 @@ themeBtn.addEventListener("click", () =>
 
 /* ---------- demo data (preview only, clearly labelled) ---------- */
 const DEMO = {
-  status:{version:"9.0",documents:14,chunks:412,tokens:96480,
+  status:{version:"9.1",documents:14,chunks:412,tokens:96480,
     roots:["D:\\Notes\\thesis","D:\\FoldMark\\docs"],uptime_secs:0,sessions:2,audit_entries:3,
     watcher:{mode:"polling",last_scan_ms:41,changed_files:0}},
   documents:[
@@ -898,7 +898,7 @@ function setDaemon(live){
 
 let complaintVersionTouched = false;
 function renderStatus(s){
-  $("version").textContent = s.version || "9.0";
+  $("version").textContent = s.version || "9.1";
   /* Prefill the complaints form from the daemon's own version (never in
      preview, and never over something the person typed themselves). */
   if(!demo && s.version && !complaintVersionTouched){
@@ -1365,7 +1365,7 @@ var UR = {
  "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
  "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
  "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
- "support":"مدد","faq":"سوالات","get9":"Foldmark 9.0 حاصل کریں",
+ "support":"مدد","faq":"سوالات","get9":"Foldmark 9.1 حاصل کریں",
  "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
  "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",

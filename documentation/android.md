@@ -61,3 +61,17 @@ visible in `android/build-apk.sh`.
   use rather than watched in the background. Background folder watching
   on Android needs scoped-storage permissions and is future work.
 - Scanned PDFs need OCR, which is desktop-only for now.
+
+## Release signing (9.1 readiness)
+
+The APK is debug-signed for sideloading until the maintainer creates
+a release keystore. Key custody is Abdullah's decision — no release
+key is generated automatically. When ready:
+
+1. Create the keystore once, offline, and back it up in two places:
+   `keytool -genkeypair -keystore foldmark-release.keystore -alias foldmark -keyalg RSA -keysize 4096 -validity 10000`
+2. Build with `FOLDMARK_KEYSTORE=... FOLDMARK_KEYSTORE_PASS=... FOLDMARK_KEY_ALIAS=foldmark bash android/build-apk.sh`.
+3. Note: switching from debug to release signing means existing
+   sideload installs must uninstall before upgrading (different
+   signer). Play Store additionally needs a developer account and
+   Play App Signing enrolment — maintainer actions, not automated.

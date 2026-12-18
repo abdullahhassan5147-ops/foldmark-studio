@@ -1,6 +1,6 @@
 [package]
 name = "foldmark-core"
-version = "9.0.0"
+version = "9.1.0"
 edition = "2021"
 license = "MIT"
 description = "Foldmark 9.0 core: living local index, hybrid retrieval, Proof Mode receipts, sessions, audit"

@@ -109,3 +109,14 @@ binary size ≤ 20 MB. Thresholds are in the script; failures exit 1.
 - First exact token count per process pays ~50–60 ms table load.
 - Cold index somewhat slower on this noisy host (expanded masking /
   concepts); search and load unchanged.
+
+## 9.1 update (2026-12-19)
+
+- Eval: 248/248 (200 generated + 48 hand-written realistic);
+  multilingual 30/30 (9.0: 29/30), human-style 48/48.
+- MiniLM smart pack: ~44 ms/embedding on the build VM (single,
+  int8); index-time embedding parallel across cores, cap 5000
+  new chunks/run. Int8 cosines within ~0.003 of fp32 reference.
+- Dense paraphrase playtest: "I cannot remember my sign-in details"
+  ranks the password-recovery chunk first with the pack installed.
+- Binary 3.47 MB (Linux release); pack separate 23.3 MB optional.
