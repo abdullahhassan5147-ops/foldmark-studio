@@ -1,0 +1,60 @@
+# Roadmap — Foldmark Studio
+
+Direction: reliability and real-world performance first; new surface area
+only when the core is provably trustworthy. Postponed deliberately:
+chatbot, cloud, subscriptions, enterprise, social features, more models,
+collaboration, rewrites.
+
+## 10.1 — Reliability and real-world performance (current)
+
+Allocation: reliability 25 · preservation 20 · retrieval 15 ·
+benchmarking 15 · UX 10 · performance 10 · new features 5.
+
+- Codebase audit; advertised-vs-implemented gaps closed (AUDIT-10.1.md).
+- Information preservation with reproducible metrics; protected content;
+  unknown = unknown. **Known blocker:** real math-PDF conversion
+  (28.8% symbol preservation, silent garbage — BENCHMARKS-10.1.md §1)
+  must reach ≥95% or refuse loudly.
+- Benchmark overhaul: large corpora, held-out split, competitor protocol,
+  published failures (`tools/bench-harness.py`,
+  `tools/bench-math-preservation.py`).
+- Goal Mode pipeline hardening: intent, decomposition,
+  keyword/semantic/structural retrieval, RRF, MMR, parent-child,
+  cross-document refs, contradiction detection, prerequisites,
+  insufficient-evidence answers, optional reranking.
+- Intelligent compression: representation chosen by tokens, preservation,
+  structure, model compatibility and cost — with the receipt showing why.
+- Simplified UX: four controls (goal, add files, choose AI, optimize);
+  drag-drop, before/after, token allocation, removed-content view,
+  copy/export, progress/cancel/undo, recent projects, mobile, Urdu.
+- Low-end targets (Latitude 7480): startup <2 s, idle <100 MB,
+  search <100 ms, goal <1 s reference, zero unchanged reprocessing,
+  idle CPU <1%, core <20 MB, offline. Measured-vs-target in
+  BENCHMARKS-10.1.md §3 — search-at-scale and idle CPU still to close.
+- Distribution: Windows installer + portable, Fedora Linux, Android,
+  checksums, signing preparation, update-check consent design,
+  README/CONTRIBUTING/PRIVACY/ROADMAP, demo.
+
+## 10.2 — Browser integration
+
+Extension for ChatGPT / Gemini / Claude / Muse with minimal permissions
+and a clipboard fallback; no login scraping; store-ready packaging.
+Builds on the current skeleton (AUDIT-10.1.md #12) — nothing claimed
+until it works in the real sites.
+
+## 10.3 — Automatic context management (experimental)
+
+Incremental delta context: only what changed since the last package,
+with the same citation/receipt proof. Experimental flag until measured.
+
+## 10.4 — Adoption
+
+Independent benchmark demonstration (held-out questions by non-authors,
+blind-judged answers at equal budgets — the "ultimate benchmark"),
+tutorials, university/FOSS outreach, support responsiveness.
+
+## 11 — Commercial (only if earned)
+
+Considered only after 10.x reliability and adoption are demonstrated.
+Anything commercial must keep Core complete, offline and private;
+no tier may hold privacy or correctness hostage.

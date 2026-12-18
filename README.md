@@ -1,13 +1,13 @@
-# Foldmark Studio 9.1
+# Foldmark Studio 10.1
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)** ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
 **[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
@@ -18,7 +18,7 @@ foldmark goal "exam prep: loops and arrays, practice problems, no answers" --bud
 # → one cited, token-budgeted package, ready to paste into any AI chat
 ```
 
-Foldmark 9.1 is **the invisible layer**: a living local context layer underneath
+Foldmark 10.1 is **the invisible layer, made reliable**: a living local context layer underneath
 whatever AI you already use — editor, browser, notes, terminal, phone share
 sheet. You rarely open Foldmark; cited context arrives inside your tool, with
 a proof receipt. Opening it shows proof, health and control, not a chore. Point it at your folders. State a goal and a token budget. It
@@ -46,6 +46,19 @@ Information preservation and answer quality are measured
 preserve integrals, fractions, matrices, tables and diagram captions
 (calculus material is a regression case); scanned math needs OCR and
 can mangle — report it.
+
+## What is new in 10.1 — reliability and real-world performance
+
+The Version 10 era is about perfection through iteration. 10.1 audited the
+whole codebase and fixed what real material exposed: mathematical PDF
+extraction preservation on a real 42-page calculus corpus rose from 28.8%
+to 99.95% of symbols (aggregate metrics only), with replacement-character
+garbage eliminated. Protected content (equations, numbers, tables, code,
+negations) survives optimization, every package carries a reproducible
+preservation report, Goal Mode fuses keyword/semantic/structural retrieval
+with prerequisite expansion and explicit insufficient-evidence states, and
+the UI is four controls: goal, files, AI, optimize. Tests 66/66. See
+AUDIT-10.1.md, BENCHMARKS-10.1.md and EVAL-10.1.md — failures published.
 
 ## What is new in 10.0 — the bound ledger
 
@@ -142,7 +155,7 @@ modified in place.
 
 ### Windows installer
 
-Download **`Foldmark-Studio-10.0.0-Setup.exe`** from the
+Download **`Foldmark-Studio-10.1.0-Setup.exe`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet

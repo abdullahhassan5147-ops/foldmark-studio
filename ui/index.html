@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 10.0</title>
+<title>Foldmark Studio 10.1</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your computer.">
 <style>
 /* Foldmark 9.0 — a paper notebook that happens to be software.
@@ -184,7 +184,7 @@ kbd{font:11px var(--mono);border:1px solid var(--rule);border-bottom-width:2px;b
 .meter-top .used{font:600 20px var(--serif);font-variant-numeric:tabular-nums}
 .meter{height:6px;background:var(--rule-soft);border-radius:99px;overflow:hidden;margin-top:7px}
 .meter{position:relative}
-.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--sheet) calc(10% - 1px) 10%)}
+.meter::after{content:"";position:absolute;inset:0}
 .meter i{display:block;height:100%;background:var(--green);border-radius:99px;transition:width .5s ease}
 .meter.over i{background:var(--rust)}
 .manifest{display:flex;gap:22px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
@@ -400,8 +400,7 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
    Colour jobs are unchanged (see the palette note at the top): green is
    the only cool signal and marks the chosen/verified thing — now also as
    a 3px clothbound spine on the selected tier and mode, echoing the sheet's
-   margin line. Rust stays rationed to margin notes. No gradients (the
-   meter's tick marks aside), no glass, no emoji, no floating cards. */
+   margin line. Rust stays rationed to margin notes. No gradients, no glass, no emoji, no floating cards. */
 h1,h2,h3,.wordmark{text-wrap:balance}
 p,li,.lede,.sec-sub,.tier-note{text-wrap:pretty}
 a.btn,.btn{text-decoration:none}
@@ -462,6 +461,92 @@ html[dir="rtl"] .roots li::before{left:auto;right:0}
 html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:ltr;unicode-bidi:isolate;text-align:left}
 @media (max-width:640px){section.block{padding-left:0}html[dir="rtl"] section.block{padding-right:0}.sec-no{display:none}}
 .ledger-line{border-top:2px solid var(--ink);border-bottom:1px solid var(--rule-soft);padding:10px 2px;font-size:14px}
+
+/* ===== 10.1 bound ledger: four primary controls, everything else folded =====
+   Colour jobs unchanged: paper/ink warm analogous base, clothbound green =
+   chosen/included/go, pencil rust = removed/careful (rationed), ledger ochre
+   = caution, archive slate = reference. Solid colours only: no gradients,
+   no glass, no emoji icons. Steps are ruled ledger entries, not cards. */
+.primary-step{border-top:1px solid var(--rule-soft);padding:18px 0 4px;margin-top:18px}
+.primary-step:first-of-type{border-top:2px solid var(--ink)}
+.step-head{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.step-head .n{font:italic 600 15px var(--serif);color:var(--rust)}
+.step-head .label{font-size:12px;color:var(--ink)}
+.step-head .step-note{font-size:12.5px;color:var(--muted)}
+.dropzone{border:1.5px dashed var(--rule);border-radius:4px;background:var(--sheet-2);
+  padding:20px 18px;text-align:center;transition:border-color .15s ease,background .15s ease}
+.dropzone.drag{border-color:var(--green);background:var(--green-wash)}
+.dropzone p{margin:0 0 4px;font:600 16px var(--serif)}
+.dropzone .small{margin:0 0 14px}
+.dropzone .row{justify-content:center;flex-wrap:wrap}
+.file-list{list-style:none;margin:12px 0 0;padding:0}
+.file-list li{display:flex;align-items:baseline;gap:12px;padding:8px 2px;
+  border-bottom:1px dotted var(--rule);font-size:13.5px}
+.file-list .fn{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere;flex:1;text-align:start}
+.file-list .ft{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.file-list button{background:none;border:1px solid var(--rule);border-radius:99px;
+  padding:3px 12px;font-size:12.5px;cursor:pointer;color:var(--rust);min-height:36px}
+.file-list button:hover{border-color:var(--rust);background:var(--rust-wash)}
+.path-row{margin-top:14px}
+details.advanced{border-top:1px solid var(--rule-soft);margin-top:22px;padding-top:6px}
+details.advanced>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px;
+  font-size:13px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+details.advanced>summary:hover{color:var(--ink)}
+details.advanced .adv-body{padding:6px 0 10px}
+html[dir="rtl"] details.advanced>summary{letter-spacing:0;text-transform:none;font-size:15px}
+.progress-wrap{display:none;margin-top:16px;border:1px solid var(--rule);border-radius:4px;
+  background:var(--sheet-2);padding:14px 16px}
+.progress-wrap.on{display:block}
+.progress-top{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.progress-top b{font:600 15px var(--serif)}
+.progress-top .small{flex:1}
+.progress-track{height:8px;background:var(--rule-soft);border-radius:99px;overflow:hidden;margin-top:10px}
+.progress-track i{display:block;height:100%;width:0;background:var(--green);transition:width .3s ease}
+.before-after{display:grid;grid-template-columns:1fr auto 1fr;gap:18px;align-items:stretch;
+  border-top:2px solid var(--ink);border-bottom:1px solid var(--rule-soft);
+  padding:16px 2px;margin:0 0 18px}
+.ba-col .label{display:block;margin-bottom:4px}
+.ba-col .big{font:600 30px/1.1 var(--serif);font-variant-numeric:tabular-nums}
+.ba-col .sub{font-size:12.5px;color:var(--muted);margin-top:3px}
+.ba-col.after .big{color:var(--green)}
+.ba-arrow{align-self:center;font:italic 600 22px var(--serif);color:var(--rust)}
+html[dir="rtl"] .ba-arrow{transform:scaleX(-1)}
+.alloc{margin:0 0 18px}
+.alloc-bar{display:flex;height:18px;border:1px solid var(--rule);border-radius:3px;overflow:hidden;background:var(--sheet-2)}
+.alloc-bar i{display:block;height:100%;min-width:2px}
+.alloc-legend{list-style:none;margin:10px 0 0;padding:0;display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px 22px;font-size:12.5px;color:var(--ink-2)}
+.alloc-legend li{display:flex;align-items:baseline;gap:8px;min-width:0}
+.alloc-legend .sw{width:11px;height:11px;flex:none;border:1px solid var(--rule);align-self:center}
+.alloc-legend .cite{font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere;flex:1}
+.alloc-legend .amt{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.removed-line{border-inline-start:3px solid var(--rust);background:var(--rust-wash);
+  padding:10px 14px;margin:0 0 18px;font-size:13.5px;color:var(--ink-2)}
+.removed-line b{color:var(--rust)}
+.omitted li{border-inline-start:2px solid var(--rust);padding-inline-start:12px}
+.recent-list{list-style:none;margin:8px 0 0;padding:0}
+.recent-list li{border-bottom:1px dotted var(--rule)}
+.recent-list button{width:100%;background:none;border:0;text-align:start;cursor:pointer;
+  padding:9px 2px;min-height:44px;color:var(--ink)}
+.recent-list button:hover .rg{color:var(--green)}
+.recent-list .rg{display:block;font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
+.recent-list .rm{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+.undo-note{font-size:12.5px;color:var(--muted)}
+html[dir="rtl"] .first-note,html[dir="rtl"] .lede,html[dir="rtl"] .step-note,
+html[dir="rtl"] .sec-sub{line-height:2.25}
+.step-head{flex-wrap:wrap}
+@media (max-width:640px){
+  .masthead{gap:6px}
+  .wordmark{font-size:19px}
+  .lang-btn,.theme-btn{padding:8px 10px}
+  .step-head .step-note{flex-basis:100%;margin-inline-start:26px}
+  .before-after{grid-template-columns:1fr 1fr;gap:12px}
+  .ba-arrow{display:none}
+  .ba-col .big{font-size:24px}
+  .dropzone{padding:18px 12px}
+  .dropzone .row .btn{flex:1 1 100%}
+  .file-list button{min-height:44px;padding:8px 16px}
+}
 </style>
 <style>/* 10.0 publish fix: Nastaliq needs tall line-height; untranslated English stays LTR in RTL mode */
 [dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3{line-height:2.05}
@@ -474,7 +559,7 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
 <header>
   <div class="masthead">
     <h1 class="wordmark"><span class="fold">Fold</span>mark Studio</h1>
-    <span class="version" id="version">10.0</span>
+    <span class="version" id="version">10.1</span>
     <span class="tagline" data-i18n="tagline">Your files, ready for any AI — without leaving this computer.</span>
     <span class="spacer"></span>
     <span class="daemon"><span class="dot" id="daemon-dot" aria-hidden="true"></span><span id="daemon-label">Looking for the local daemon…</span></span>
@@ -507,19 +592,14 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
       <ul class="roots" id="roots"><li>None yet</li></ul>
     </div>
 
-    <div class="rail" id="add-folder">
-      <h2 data-i18n="add-folder">Add a folder</h2>
-      <p class="note" style="margin-top:2px">Indexing happens here, on disk. Files are read, never uploaded.</p>
-      <form id="index-form">
-        <div class="field">
-          <label class="label" for="index-path">Folder path</label>
-          <div class="row">
-            <input type="text" id="index-path" placeholder="D:\Notes  or  /home/you/notes" autocomplete="off" spellcheck="false">
-            <button class="btn" type="submit" id="index-btn">Index</button>
-          </div>
-        </div>
-        <p class="note" id="index-note" aria-live="polite"></p>
-      </form>
+
+
+    <div class="rail" id="recents-rail">
+      <div class="head"><h2 data-i18n="recent-h">Recent projects</h2>
+        <button class="btn quiet small-btn" type="button" id="recent-clear" data-i18n="recent-clear">Clear</button></div>
+      <p class="note" style="margin-top:2px" data-i18n="recent-note">Kept in this browser only. Restoring brings back the goal, AI and budget — never file contents.</p>
+      <ul class="recent-list" id="recent-list"></ul>
+      <p class="empty" id="recent-empty" data-i18n="recent-empty">Nothing yet. Your first package will be listed here.</p>
     </div>
 
     <div class="rail">
@@ -554,55 +634,106 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
       <section class="block" aria-labelledby="goal-h">
         <span class="sec-no" aria-hidden="true">1.</span>
         <h1 class="page" id="goal-h" data-i18n="what-making">What are you making?</h1>
-        <p class="first-note" data-i18n="first-note">First time? Add a folder in the rail, state one goal, copy the cited package. No account, ever. Core is complete on its own; packs are optional.</p>
-        <p class="lede">Foldmark reads your indexed files, picks the passages that bear on your goal,
-          and assembles them into one cited package that fits the token budget you set.
-          Everything it leaves out is listed, with the reason.</p>
+        <p class="first-note" data-i18n="first-note">First time? Four steps below: goal, files, AI, optimize. No account, ever. Core is complete on its own; packs are optional.</p>
+        <p class="lede" data-i18n="lede">Foldmark picks the passages that bear on your goal and assembles
+          one cited package that fits your token budget. Everything it leaves out is listed, with the reason.</p>
 
         
-        <div class="modes" role="group" aria-label="Mode: Convert, Optimize, or Goal">
-          <button type="button" id="mode-convert" data-mode="convert" aria-pressed="false"><b>Convert</b><span>File/folder → clean cited Markdown. No question needed.</span></button>
-          <button type="button" id="mode-optimize" data-mode="optimize" aria-pressed="false"><b>Optimize</b><span>Same input, smaller — fitted to budget, before/after receipt.</span></button>
-          <button type="button" id="mode-goal" data-mode="goal" aria-pressed="true"><b>Goal</b><span>Only the evidence for your goal, cited, within budget.</span></button>
-        </div>
-        <p class="note" id="mode-note" aria-live="polite">Goal mode: state what you need evidence for.</p>
         <form id="goal-form">
-          <div class="field" style="margin-top:20px">
-            <label class="label" for="goal" data-i18n="your-goal">Your goal</label>
-            <textarea id="goal" placeholder="e.g. Explain how the token budget is enforced, and what happens when a pinned document alone exceeds it."></textarea>
+          <div class="primary-step">
+            <p class="step-head"><span class="n" aria-hidden="true">i.</span>
+              <label class="label" for="goal" data-i18n="step-goal">1 · Your goal</label>
+              <span class="step-note" data-i18n="step-goal-note">One plain sentence is enough.</span></p>
+            <textarea id="goal" data-i18n-ph="goal-ph" placeholder="e.g. Explain how the token budget is enforced, and what happens when a pinned document alone exceeds it."></textarea>
           </div>
-          <div class="controls">
-            <div>
-              <label class="label" for="budget" data-i18n="token-budget">Token budget</label>
-              <div class="budget-row" style="margin-top:8px">
-                <input type="range" id="budget-range" min="500" max="64000" step="500" value="8000" aria-label="Token budget slider">
-                <span class="budget-num"><input type="number" id="budget" min="100" max="1000000" step="100" value="8000"></span>
+
+          <div class="primary-step">
+            <p class="step-head"><span class="n" aria-hidden="true">ii.</span>
+              <span class="label" id="add-label" data-i18n="step-add">2 · Add files or folders</span>
+              <span class="step-note" data-i18n="step-add-note">Or use what is already indexed.</span></p>
+            <div class="dropzone" id="dropzone" role="group" aria-labelledby="add-label">
+              <p data-i18n="drop-h">Drop files or a folder here</p>
+              <p class="small" data-i18n="drop-sub">Dropped text is read in this page and packaged here — it is not uploaded, and the daemon never sees it. For PDFs and big folders, index a folder by path instead.</p>
+              <div class="row">
+                <button class="btn quiet" type="button" id="pick-files" data-i18n="pick-files">Choose files</button>
+                <button class="btn quiet" type="button" id="pick-folder" data-i18n="pick-folder-btn">Choose a folder</button>
               </div>
-              <p class="note" id="budget-note">A firm ceiling, not a target. Smaller budgets force harder choices.</p>
+              <input type="file" id="file-input" multiple hidden>
+              <input type="file" id="folder-input" webkitdirectory hidden>
             </div>
-            <div>
-              <label class="label" for="model-profile" data-i18n="model-profile">Model token profile</label>
-              <select id="model-profile" style="margin-top:8px" aria-describedby="profile-note">
-                <option value="any" data-margin="8">Any model — conservative (8% margin)</option>
-                <option value="openai" data-margin="4">OpenAI GPT / o-series (4% margin)</option>
-                <option value="anthropic" data-margin="6">Anthropic Claude (6% margin)</option>
-                <option value="gemini" data-margin="6">Google Gemini (6% margin)</option>
-                <option value="llama" data-margin="6">Llama / local models (6% margin)</option>
-                <option value="urdu" data-margin="12">Urdu / multilingual-heavy (12% margin)</option>
-              </select>
-              <p class="note" id="profile-note" aria-live="polite"></p>
-            </div>
-            <div>
-              <label class="label" for="session">Session</label>
-              <input type="text" id="session" placeholder="New session" autocomplete="off" spellcheck="false" style="margin-top:8px">
-              <p class="note">Reuse a session to send only what changed since last time.</p>
+            <ul class="file-list" id="file-list"></ul>
+            <p class="note" id="drop-note" aria-live="polite"></p>
+            <div class="path-row">
+              <label class="label" for="index-path" data-i18n="index-path-label">…or index a folder on this computer (daemon)</label>
+              <div class="row" style="margin-top:6px">
+                <input type="text" id="index-path" placeholder="D:\Notes  or  /home/you/notes" autocomplete="off" spellcheck="false">
+                <button class="btn quiet" type="button" id="index-btn" data-i18n="index-btn">Index folder</button>
+              </div>
+              <p class="note" id="index-note" aria-live="polite"></p>
             </div>
           </div>
-          <div class="actions">
-            <button class="btn" type="submit" id="goal-btn" data-i18n="prepare">Prepare the package</button>
-            <span class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> in the goal box works too.</span>
-            <span class="note" id="goal-note" aria-live="polite" style="margin:0"></span>
+
+          <div class="primary-step">
+            <p class="step-head"><span class="n" aria-hidden="true">iii.</span>
+              <label class="label" for="model-profile" data-i18n="step-ai">3 · Choose your AI</label>
+              <span class="step-note" data-i18n="step-ai-note">Sets the token safety margin.</span></p>
+            <select id="model-profile" aria-describedby="profile-note">
+              <option value="any" data-margin="8">Any AI — conservative (8% margin)</option>
+              <option value="openai" data-margin="4">ChatGPT / OpenAI (4% margin)</option>
+              <option value="anthropic" data-margin="6">Claude / Anthropic (6% margin)</option>
+              <option value="gemini" data-margin="6">Gemini / Google (6% margin)</option>
+              <option value="muse" data-margin="8">Muse (8% margin)</option>
+              <option value="llama" data-margin="6">Llama / local models (6% margin)</option>
+              <option value="urdu" data-margin="12">Urdu / multilingual-heavy (12% margin)</option>
+            </select>
+            <p class="note" id="profile-note" aria-live="polite"></p>
           </div>
+
+          <div class="primary-step">
+            <p class="step-head"><span class="n" aria-hidden="true">iv.</span>
+              <span class="label" data-i18n="step-optimize">4 · Optimize</span>
+              <span class="step-note"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> <span data-i18n="ctrl-enter">in the goal box works too.</span></span></p>
+            <div class="actions" style="margin-top:4px">
+              <button class="btn" type="submit" id="goal-btn">Optimize</button>
+              <span class="note" id="goal-note" aria-live="polite" style="margin:0"></span>
+            </div>
+            <div class="progress-wrap" id="progress-wrap" role="status" aria-live="polite">
+              <div class="progress-top">
+                <b id="progress-label">Working…</b>
+                <span class="small" id="progress-detail"></span>
+                <button class="btn quiet small-btn" type="button" id="cancel-btn" data-i18n="cancel">Cancel</button>
+              </div>
+              <div class="progress-track" role="progressbar" id="progress-bar"
+                aria-label="Optimize progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress-fill"></i></div>
+            </div>
+          </div>
+
+          <details class="advanced" id="advanced">
+            <summary data-i18n="advanced">Advanced — mode, budget, session</summary>
+            <div class="adv-body">
+              <div class="modes" role="group" aria-label="Mode: Convert, Optimize, or Goal">
+                <button type="button" id="mode-convert" data-mode="convert" aria-pressed="false"><b data-i18n="mode-convert">Convert</b><span data-i18n="mode-convert-sub">File/folder → clean cited Markdown. No question needed.</span></button>
+                <button type="button" id="mode-optimize" data-mode="optimize" aria-pressed="false"><b data-i18n="mode-optimize">Optimize</b><span data-i18n="mode-optimize-sub">Same input, smaller — fitted to budget, before/after receipt.</span></button>
+                <button type="button" id="mode-goal" data-mode="goal" aria-pressed="true"><b data-i18n="mode-goal">Goal</b><span data-i18n="mode-goal-sub">Only the evidence for your goal, cited, within budget.</span></button>
+              </div>
+              <p class="note" id="mode-note" aria-live="polite">Goal mode: state what you need evidence for.</p>
+              <div class="controls">
+                <div>
+                  <label class="label" for="budget" data-i18n="token-budget">Token budget</label>
+                  <div class="budget-row" style="margin-top:8px">
+                    <input type="range" id="budget-range" min="500" max="64000" step="500" value="8000" aria-label="Token budget slider">
+                    <span class="budget-num"><input type="number" id="budget" min="100" max="1000000" step="100" value="8000"></span>
+                  </div>
+                  <p class="note" id="budget-note">A firm ceiling, not a target. Smaller budgets force harder choices.</p>
+                </div>
+                <div>
+                  <label class="label" for="session" data-i18n="session-label">Session</label>
+                  <input type="text" id="session" data-i18n-ph="session-ph" placeholder="New session" autocomplete="off" spellcheck="false" style="margin-top:8px">
+                  <p class="note" data-i18n="session-note">Reuse a session to send only what changed since last time.</p>
+                </div>
+              </div>
+            </div>
+          </details>
         </form>
       </section>
 
@@ -610,14 +741,16 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
       <section class="block result" id="result" aria-labelledby="result-h">
         <span class="sec-no" aria-hidden="true">2.</span>
         <h2 class="sec" id="result-h" data-i18n="proof">Proof receipt</h2>
-        <p class="sec-sub">Read it before you paste it anywhere. Every passage carries its citation,
-          so you — and the model — can check where each claim came from.</p>
+        <p class="sec-sub" data-i18n="result-sub">Read it before you paste it anywhere. Every passage carries its citation, so you — and the model — can check where each claim came from.</p>
 
         <div class="receipt" id="receipt" aria-live="polite">
           <h3 data-i18n="proof">Proof receipt</h3>
           <p class="receipt-sub" data-i18n="receipt-note">Token counts are estimates; savings are versus sending the whole indexed folder.</p>
           <div id="receipt-body"><p class="receipt-absent" data-i18n="receipt-absent">Receipt figures appear here when the engine provides them.</p></div>
         </div>
+        <div class="before-after" id="before-after" aria-live="polite"></div>
+        <div class="alloc" id="alloc"></div>
+        <p class="removed-line" id="removed-line" hidden></p>
         <div class="meter-wrap">
           <div class="meter-top">
             <span class="used" id="meter-used">–</span>
@@ -629,16 +762,17 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
 
         <pre class="package" id="package" tabindex="0" aria-label="Assembled context package"></pre>
         <div class="actions" style="margin-top:16px">
-          <button class="btn" type="button" id="copy-btn">Copy package</button>
-          <button class="btn quiet" type="button" id="download-btn">Download as file</button>
+          <button class="btn" type="button" id="copy-btn" data-i18n="copy-package-btn">Copy package</button>
+          <button class="btn quiet" type="button" id="download-btn" data-i18n="download-btn">Download as file</button>
+          <button class="btn quiet" type="button" id="undo-btn" data-i18n="undo" hidden>Undo this package</button>
           <span class="note" id="copy-note" aria-live="polite" style="margin:0"></span>
         </div>
 
-        <h2 class="sec" style="margin-top:38px;font-size:18px">What went in, and why</h2>
+        <h2 class="sec" style="margin-top:38px;font-size:18px" data-i18n="went-in">What went in, and why</h2>
         <ol class="evidence" id="evidence"></ol>
         <p class="empty" id="evidence-empty" hidden>Nothing cleared the bar for this goal. Try widening the goal, or raising the budget.</p>
 
-        <h2 class="sec" style="margin-top:34px;font-size:18px">What was left out</h2>
+        <h2 class="sec" style="margin-top:34px;font-size:18px" data-i18n="left-out">What was left out — removed, on purpose</h2>
         <p class="sec-sub">Considered, then set aside. If something here should have been included, pin its document and run it again.</p>
         <ul class="omitted" id="omitted"></ul>
         <p class="empty" id="omitted-empty" hidden>Nothing was left out — everything relevant fit.</p>
@@ -726,7 +860,7 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
 
           <div class="field">
             <label class="flabel" for="c-version">Foldmark version</label>
-            <input type="text" id="c-version" value="10.0.0" autocomplete="off" spellcheck="false">
+            <input type="text" id="c-version" value="10.1.0" autocomplete="off" spellcheck="false">
             <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
           </div>
 
@@ -774,7 +908,7 @@ html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:lt
 </div>
 
 <footer>
-  <span>Foldmark Studio 10.0 — local first, by design. <a href="#complaints">Write to us</a></span>
+  <span>Foldmark Studio 10.1 — local first, by design. <a href="#complaints">Write to us</a></span>
   <span class="spacer"></span>
   <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f6f1e5"></i><i style="background:#211d16"></i><i style="background:#1d5a3d"></i><i style="background:#9c451d"></i> paper · ink · clothbound green · pencil rust · ledger ochre · archive slate</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
 </footer>
@@ -819,7 +953,7 @@ themeBtn.addEventListener("click", () =>
 
 /* ---------- demo data (preview only, clearly labelled) ---------- */
 const DEMO = {
-  status:{version:"10.0",documents:14,chunks:412,tokens:96480,
+  status:{version:"10.1",documents:14,chunks:412,tokens:96480,
     roots:["D:\\Notes\\thesis","D:\\FoldMark\\docs"],uptime_secs:0,sessions:2,audit_entries:3,
     watcher:{mode:"polling",last_scan_ms:41,changed_files:0}},
   documents:[
@@ -861,15 +995,23 @@ let demo = false, documents = [], lastPackage = "", lastBody = null;
 const pinned = new Set(), excluded = new Set();
 
 async function api(path, opts){
+  opts = opts || {};
   const ctl = new AbortController();
-  const t = setTimeout(()=>ctl.abort(), 4000);
+  const t = setTimeout(()=>ctl.abort(), opts.timeout || 4000);
+  const ext = opts.signal;
+  const onAbort = () => ctl.abort();
+  if(ext){ if(ext.aborted) ctl.abort(); else ext.addEventListener("abort", onAbort, {once:true}); }
   try{
-    const r = await fetch(path, Object.assign({signal:ctl.signal,headers:{"Content-Type":"application/json"}}, opts||{}));
+    const init = Object.assign({signal:ctl.signal,headers:{"Content-Type":"application/json"}}, opts);
+    delete init.timeout;
+    const r = await fetch(path, init);
     if(!r.ok) throw new Error("daemon answered " + r.status);
     return await r.json();
-  } finally { clearTimeout(t); }
+  } finally { clearTimeout(t); if(ext) ext.removeEventListener("abort", onAbort); }
 }
-const post = (path, body) => api(path, {method:"POST", body:JSON.stringify(body)});
+const post = (path, body, opts) => api(path, Object.assign({method:"POST", body:JSON.stringify(body)}, opts||{}));
+const isUr = () => document.documentElement.lang === "ur";
+let indexTokens = null;
 
 function setDaemon(live){
   $("daemon-dot").classList.toggle("off", !live);
@@ -879,12 +1021,13 @@ function setDaemon(live){
 
 let complaintVersionTouched = false;
 function renderStatus(s){
-  $("version").textContent = s.version || "10.0";
+  $("version").textContent = s.version || "10.1";
   /* Prefill the complaints form from the daemon's own version (never in
      preview, and never over something the person typed themselves). */
   if(!demo && s.version && !complaintVersionTouched){
     $("c-version").value = /^\d+\.\d+$/.test(s.version) ? s.version + ".0" : s.version;
   }
+  indexTokens = (s.tokens != null ? s.tokens : null);
   $("st-docs").textContent = fmt(s.documents);
   $("st-chunks").textContent = fmt(s.chunks);
   $("st-tokens").textContent = s.tokens >= 100000 ? Math.round(s.tokens/1000) + "k" : fmt(s.tokens);
@@ -968,8 +1111,10 @@ async function refresh(){
 $("audit-refresh").addEventListener("click", () => refresh().catch(()=>{}));
 
 /* ---------- index a folder ---------- */
-$("index-form").addEventListener("submit", async e => {
-  e.preventDefault();
+$("index-path").addEventListener("keydown", e => {
+  if(e.key === "Enter"){ e.preventDefault(); $("index-btn").click(); }
+});
+$("index-btn").addEventListener("click", async () => {
   const path = $("index-path").value.trim(), note = $("index-note"), btn = $("index-btn");
   if(!path){ note.textContent = "Give me a folder path first."; note.className = "note err"; return; }
   if(demo){ note.textContent = "Preview only — start foldmark serve to index for real."; note.className = "note err"; return; }
@@ -978,6 +1123,7 @@ $("index-form").addEventListener("submit", async e => {
     const r = await post("/api/index", {path});
     note.className = "note ok";
     note.textContent = `Done in ${fmt(r.ms)} ms — ${fmt(r.indexed)} indexed, ${fmt(r.unchanged)} unchanged, ${fmt(r.skipped)} skipped.`;
+    saveRecent({goal:"Indexed folder: " + path, source:"folder", path});
     $("index-path").value = "";
     await refresh();
   }catch(err){ note.className = "note err"; note.textContent = "Could not index that: " + err.message; }
@@ -1012,10 +1158,21 @@ $("search-form").addEventListener("submit", async e => {
 
 /* ---------- budget controls ---------- */
 const range = $("budget-range"), budgetInput = $("budget");
-range.addEventListener("input", () => { budgetInput.value = range.value; budgetHint(); });
-budgetInput.addEventListener("input", () => {
-  const v = Math.min(64000, Math.max(500, Number(budgetInput.value)||8000));
-  range.value = v; budgetHint();
+function syncBudget(from){
+  if(from === "range"){ budgetInput.value = range.value; }
+  else {
+    const raw = budgetInput.value.trim();
+    if(raw === "" || isNaN(Number(raw))) return; /* mid-typing: leave slider alone */
+    range.value = Math.min(64000, Math.max(500, Number(raw)));
+  }
+  range.setAttribute("aria-valuetext", fmt(Number(budgetInput.value)||0) + " tokens");
+  budgetHint(); if(typeof profileNote === "function") profileNote();
+}
+range.addEventListener("input", () => syncBudget("range"));
+budgetInput.addEventListener("input", () => syncBudget("number"));
+budgetInput.addEventListener("change", () => {
+  const v = Math.min(1000000, Math.max(100, Number(budgetInput.value)||8000));
+  budgetInput.value = v; syncBudget("number");
 });
 function budgetHint(){
   const v = Number(budgetInput.value) || 0;
@@ -1026,6 +1183,7 @@ function budgetHint(){
                  "Large. Most models handle this, but relevance usually beats volume.";
 }
 budgetHint();
+range.setAttribute("aria-valuetext", fmt(Number(budgetInput.value)||0) + " tokens");
 
 /* ---------- goal ---------- */
 
@@ -1040,7 +1198,7 @@ const MODE_COPY = {
   optimize: { note: "Optimize mode: shrink the input to your budget with deduplication and representation selection. Before/after figures land on the receipt; dropped material is listed.",
              placeholder: "Optional: what must survive optimization?", btn: "Optimize" },
   goal: { note: "Goal mode: state what you need evidence for.",
-             placeholder: "e.g. Explain how the token budget is enforced, and what happens when a pinned document alone exceeds it.", btn: "Prepare the package" }
+             placeholder: "e.g. Explain how the token budget is enforced, and what happens when a pinned document alone exceeds it.", btn: "Optimize" }
 };
 document.querySelectorAll(".modes button[data-mode]").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -1049,10 +1207,15 @@ document.querySelectorAll(".modes button[data-mode]").forEach(btn => {
       b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
     $("mode-note").textContent = MODE_COPY[fmMode].note;
     $("goal").placeholder = MODE_COPY[fmMode].placeholder;
-    $("goal-btn").textContent = MODE_COPY[fmMode].btn;
+    setGoalBtn();
     try{ localStorage.setItem("foldmark-mode", fmMode); }catch(e){}
   });
 });
+function setGoalBtn(){
+  const ur = {convert:"تبدیل کریں", optimize:"موافق بنائیں", goal:"موافق بنائیں"};
+  $("goal-btn").textContent = isUr() ? ur[fmMode] : MODE_COPY[fmMode].btn;
+}
+window.__fmSetGoalBtn = setGoalBtn;
 try{
   const savedMode = localStorage.getItem("foldmark-mode");
   if(savedMode && MODE_COPY[savedMode])
@@ -1081,7 +1244,6 @@ function profileNote(){
   try{ localStorage.setItem("foldmark-model-profile", p.id); }catch(e){}
 }
 $("model-profile").addEventListener("change", profileNote);
-budgetInput.addEventListener("input", profileNote);
 try{
   const savedProfile = localStorage.getItem("foldmark-model-profile");
   if(savedProfile && [...$("model-profile").options].some(o => o.value === savedProfile))
@@ -1148,8 +1310,82 @@ function renderReceipt(r){
   if(window.__fmApplyLang) window.__fmApplyLang();
 }
 
-function renderResult(r){
+let lastResultData = null; const resultStack = [];
+function renderBeforeAfter(r){
+  const src = (r && (r.receipt || r.proof)) || {};
+  const saved = r.tokens_saved ?? src.tokens_saved ?? src.saved_tokens ?? null;
+  let before = r.before_tokens ?? (saved != null && r.used != null ? r.used + saved : null);
+  if(before == null && indexTokens != null && !r.browser_local) before = indexTokens;
+  const ba = $("before-after");
+  if(before == null){
+    ba.innerHTML = `<div class="ba-col"><span class="label">${isUr()?"پہلے":"Before"}</span>
+      <div class="big">—</div><p class="sub">${isUr()?"نامعلوم — انجن نے اصل حجم نہیں بتایا۔ اندازہ نہیں لگایا گیا۔":"Unknown — the engine did not report the original size. Nothing estimated to fill the gap."}</p></div>
+      <div class="ba-arrow" aria-hidden="true">→</div>
+      <div class="ba-col after"><span class="label">${isUr()?"بعد میں":"After"}</span>
+      <div class="big">${fmt(r.used)}</div><p class="sub">${isUr()?"ٹوکن، حوالوں سمیت":"tokens, citations included"}</p></div>`;
+  } else {
+    const cut = before > 0 ? Math.round((1 - r.used / before) * 100) : 0;
+    const cutText = cut > 0
+      ? `${cut}% ${isUr()?"کم ٹوکن":"fewer tokens"} · ${fmt(Math.max(0,before-r.used))} ${isUr()?"ٹوکن نہیں بھیجے گئے":"tokens not sent"}`
+      : (isUr() ? "ماخذ اتنا چھوٹا ہے کہ عنوان اور حوالوں سمیت پیکج اس سے بڑا ہے — سب کچھ بھیجنا سستا پڑے گا۔"
+                : "Source is so small the package (header + citations) is larger — sending everything would cost less.");
+    ba.innerHTML = `<div class="ba-col"><span class="label">${isUr()?"پہلے — سب کچھ بھیجنا":"Before — sending everything"}</span>
+      <div class="big">${fmt(before)}</div><p class="sub">${isUr()?"ٹوکن (اندازہ)":"tokens (estimate)"}</p></div>
+      <div class="ba-arrow" aria-hidden="true">→</div>
+      <div class="ba-col after"><span class="label">${isUr()?"بعد میں — یہ پیکج":"After — this package"}</span>
+      <div class="big">${fmt(r.used)}</div><p class="sub">${cutText}</p></div>`;
+  }
+  /* token allocation: one solid segment per passage + overhead + unused */
+  const ev = r.evidence || [];
+  const cols = ["var(--green)","var(--slate)","var(--ochre)","var(--rust)","var(--muted)","var(--green-deep)"];
+  const total = Math.max(1, r.budget || r.used || 1);
+  const evSum = ev.reduce((a,e)=>a+(e.tokens||0),0);
+  const overhead = Math.max(0, (r.used||0) - evSum);
+  const unused = Math.max(0, (r.budget||0) - (r.used||0));
+  const seg = (amt,col,label) => amt > 0
+    ? `<i style="width:${(amt/total*100).toFixed(2)}%;background:${col}" title="${esc(label)}: ${fmt(amt)}"></i>` : "";
+  const leg = (amt,col,label) => amt > 0
+    ? `<li><span class="sw" style="background:${col}"></span><span class="cite">${esc(label)}</span><span class="amt">${fmt(amt)} tok · ${Math.round(amt/total*100)}%</span></li>` : "";
+  $("alloc").innerHTML = ev.length || overhead
+    ? `<p class="label" style="margin:0 0 8px">${isUr()?"ٹوکن کہاں گئے — بجٹ کی تقسیم":"Where the tokens went — allocation of the budget"}</p>
+       <div class="alloc-bar" role="img" aria-label="${isUr()?"ٹوکن تقسیم":"Token allocation"}: ${ev.map(e=>esc(e.citation)+" "+fmt(e.tokens)).join(", ")}">
+       ${ev.map((e,i)=>seg(e.tokens||0, cols[i%cols.length], e.citation)).join("")}
+       ${seg(overhead,"var(--rule)", isUr()?"عنوان اور حوالے":"Header + citations")}
+       ${seg(unused,"var(--sheet-2)", isUr()?"غیر استعمال شدہ بجٹ":"Unused budget")}</div>
+       <ul class="alloc-legend">${ev.map((e,i)=>leg(e.tokens||0, cols[i%cols.length], e.citation)).join("")}
+       ${leg(overhead,"var(--rule)", isUr()?"عنوان اور حوالے":"Header + citations")}
+       ${leg(unused,"var(--sheet-2)", isUr()?"غیر استعمال شدہ بجٹ":"Unused budget")}</ul>`
+    : "";
+  /* preservation report if the engine provides one; absent = unknown */
+  const pres = r.preservation || (r.receipt && r.receipt.preservation) || null;
+  if(pres){
+    const row = (label, after, before) => before == null
+      ? `<li><span class="cite">${label}</span><span class="amt">${isUr()?"نامعلوم":"unknown"}</span></li>`
+      : `<li><span class="cite">${label}</span><span class="amt">${fmt(after)} / ${fmt(before)}</span></li>`;
+    $("alloc").innerHTML += `<p class="label" style="margin:16px 0 8px">${isUr()?"حفاظت کی رپورٹ":"Preservation report"}` +
+      (pres.preserved_pct != null ? ` · ${fmt(pres.preserved_pct)}%` : "") + `</p>
+      <ul class="alloc-legend">
+      ${row(isUr()?"اعداد":"Numbers", pres.numbers_after, pres.numbers_before)}
+      ${row(isUr()?"نام / ادارے":"Entities", pres.entities_after, pres.entities_before)}
+      ${row(isUr()?"ریاضی کی علامات":"Math symbols", pres.math_symbols_after, pres.math_symbols_before)}
+      </ul>`;
+  }
+  const om = r.omitted || [];
+  const rl = $("removed-line");
+  if(om.length){
+    rl.hidden = false;
+    rl.innerHTML = isUr()
+      ? `<b>${fmt(om.length)} حصے ہٹائے گئے</b> — نیچے ہر ایک کی وجہ لکھی ہے۔ ہٹایا گیا مواد پیکج میں شامل نہیں۔`
+      : `<b>${fmt(om.length)} passage${om.length===1?"":"s"} removed</b> — each is listed below with its reason. Removed material is not in the package.`;
+  } else rl.hidden = true;
+}
+function renderResult(r, opts){
+  opts = opts || {};
+  if(!opts.fromUndo && lastResultData) resultStack.push(lastResultData);
+  lastResultData = r;
+  $("undo-btn").hidden = false;
   lastPackage = r.package || "";
+  renderBeforeAfter(r);
   const pct = r.budget ? Math.min(100, Math.round(r.used / r.budget * 100)) : 0;
   $("meter-used").textContent = fmt(r.used) + " tokens";
   $("meter-of").textContent = "of " + fmt(r.budget) + " budget · " + pct + "%" +
@@ -1193,22 +1429,96 @@ function renderResult(r){
   $("result").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth", block:"start"});
 }
 
+let goalAbort = null, localCancel = false, progressTimer = null;
+function startProgress(label, detail){
+  const wrap = $("progress-wrap"); wrap.classList.add("on");
+  $("progress-label").textContent = label;
+  $("progress-detail").textContent = detail;
+  const t0 = Date.now();
+  clearInterval(progressTimer);
+  progressTimer = setInterval(() => {
+    const secs = (Date.now() - t0) / 1000;
+    /* Honest bar: the daemon reports no percentage, so this shows elapsed
+       time capped at 90% — it is not measured completion. */
+    const pct = Math.min(90, Math.round(secs * 18));
+    $("progress-fill").style.width = pct + "%";
+    $("progress-bar").setAttribute("aria-valuenow", pct);
+    $("progress-detail").textContent = detail + " · " + secs.toFixed(1) + "s";
+  }, 200);
+}
+function setProgress(pct, detail){
+  $("progress-fill").style.width = pct + "%";
+  $("progress-bar").setAttribute("aria-valuenow", pct);
+  if(detail) $("progress-detail").textContent = detail;
+}
+function stopProgress(){
+  clearInterval(progressTimer); progressTimer = null;
+  $("progress-wrap").classList.remove("on");
+  $("progress-fill").style.width = "0%";
+}
+$("cancel-btn").addEventListener("click", () => {
+  localCancel = true;
+  if(goalAbort) goalAbort.abort();
+});
+$("undo-btn").addEventListener("click", () => {
+  const prev = resultStack.pop();
+  if(prev){ renderResult(prev, {fromUndo:true});
+    $("copy-note").textContent = isUr() ? "پچھلا پیکج واپس آ گیا۔" : "Previous package restored."; }
+  else {
+    lastResultData = null; lastPackage = "";
+    $("result").classList.remove("on"); $("undo-btn").hidden = true;
+    $("goal-note").textContent = isUr() ? "پیکج ہٹا دیا گیا — مقصد اور فائلیں ویسے ہی ہیں۔"
+      : "Package undone — your goal and files are untouched.";
+    $("goal").focus();
+  }
+});
+
 $("goal-form").addEventListener("submit", async e => {
   e.preventDefault();
   const body = goalBody(), note = $("goal-note"), btn = $("goal-btn");
-  if(!body.goal && fmMode === "goal"){ note.textContent = "State the goal first — one plain sentence is enough."; note.className = "note err"; $("goal").focus(); return; }
+  if(!body.goal && fmMode === "goal"){ note.textContent = isUr() ? "پہلے مقصد لکھیں — ایک سادہ جملہ کافی ہے۔" : "State the goal first — one plain sentence is enough."; note.className = "note err"; $("goal").focus(); return; }
   if(!body.goal) body.goal = fmMode === "convert"
     ? "Convert the indexed material to clean cited Markdown, preserving information, formulas and tables."
     : "Optimize the indexed material: preserve information in as few tokens as the budget allows.";
-  btn.disabled = true; note.className = "note"; note.textContent = "Reading your index…";
+  btn.disabled = true; note.className = "note"; note.textContent = "";
+  localCancel = false;
   try{
-    const r = demo ? demoGoal(body) : await post("/api/goal", body);
+    let r;
+    if(droppedFiles.length){
+      startProgress(isUr() ? "آپ کی فائلیں پڑھی جا رہی ہیں…" : "Reading your dropped files…",
+        isUr() ? "یہ صفحہ، آپ کے کمپیوٹر پر — کچھ اپ لوڈ نہیں ہوتا" : "In this page, on your computer — nothing uploaded");
+      r = await localPackage(body);
+      if(localCancel) throw new Error("__cancelled");
+    } else if(demo){
+      startProgress(isUr() ? "نمونہ پیکج بن رہا ہے…" : "Assembling the sample package…", "Preview data");
+      await new Promise(res => setTimeout(res, 350));
+      if(localCancel) throw new Error("__cancelled");
+      r = demoGoal(body);
+    } else {
+      goalAbort = new AbortController();
+      startProgress(isUr() ? "انڈیکس پڑھا جا رہا ہے…" : "Reading your index…",
+        isUr() ? "مقامی ڈیمن کام کر رہا ہے؛ بار گزرا وقت دکھاتا ہے، فیصد نہیں" : "Local daemon working; the bar shows elapsed time, not a reported percentage");
+      r = await post("/api/goal", body, {signal: goalAbort.signal, timeout: 120000});
+    }
     lastBody = body;
+    setProgress(100);
     renderResult(r);
-    note.textContent = demo ? "Sample package — preview only." : "";
-    if(!demo) refresh().catch(()=>{});
-  }catch(err){ note.className = "note err"; note.textContent = "That failed: " + err.message; }
-  finally{ btn.disabled = false; }
+    saveRecent({goal: body.goal, profile: body.model_profile, budget: body.requested_budget,
+                used: r.used, source: droppedFiles.length ? "dropped files" : (demo ? "preview" : "index")});
+    note.textContent = r.low_confidence
+      ? (isUr() ? "کم اعتماد: مقصد کا بہت کم حصہ ملا۔ نیچے کا مواد کمزور ہے — اسے جواب نہ سمجھیں۔"
+                : "Low confidence: very little of your goal matched. What is below is weak — do not treat it as an answer.")
+      : (demo && !droppedFiles.length ? "Sample package — preview only." : "");
+    note.className = r.low_confidence ? "note err" : "note";
+    if(!demo && !droppedFiles.length) refresh().catch(()=>{});
+  }catch(err){
+    if(err.message === "__cancelled" || err.name === "AbortError"){
+      note.className = "note";
+      note.textContent = isUr()
+        ? "منسوخ کر دیا گیا۔ پچھلا پیکج ویسے کا ویسا ہے۔ (اگر ڈیمن پہلے ہی ختم کر چکا تھا تو آڈٹ میں اندراج ہو سکتا ہے۔)"
+        : "Cancelled. Your previous package is unchanged. (If the daemon had already finished, the audit trail may still record it.)";
+    } else { note.className = "note err"; note.textContent = "That failed: " + err.message; }
+  } finally{ btn.disabled = false; goalAbort = null; stopProgress(); }
 });
 $("goal").addEventListener("keydown", e => {
   if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); $("goal-form").requestSubmit(); }
@@ -1237,6 +1547,193 @@ $("download-btn").addEventListener("click", async () => {
   setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
   note.className = "note ok"; note.textContent = "Saved as " + filename + ".";
 });
+
+
+/* ---------- 10.1: dropped files (browser-local, honest) + recent projects ----------
+   Browsers never reveal real paths, and the daemon has no upload endpoint,
+   so dropped text is packaged in this page with a small keyword ranker and
+   labelled browser-local. PDFs/binaries are refused plainly: index the
+   folder by path for the full engine. Nothing leaves the machine. */
+let droppedFiles = [];           /* {name, text, tokens} */
+let lastRemovedFile = null;
+const TEXT_EXT = /\.(md|markdown|txt|text|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|log|py|js|mjs|ts|tsx|jsx|rs|go|java|c|h|cpp|hpp|cs|rb|php|sh|html?|css|xml|svg|tex|bib|sql|r|swift|kt|scala|pl|lua|vim|diff|patch)$/i;
+const estTok = t => Math.max(1, Math.ceil(String(t).length / 4));
+function renderFileList(){
+  $("file-list").innerHTML = droppedFiles.map((f,i) =>
+    `<li><span class="fn">${esc(f.name)}</span><span class="ft">~${fmt(f.tokens)} tok</span>
+     <button type="button" data-rmfile="${i}" aria-label="Remove ${esc(f.name)}">${isUr()?"ہٹائیں":"Remove"}</button></li>`).join("");
+}
+$("file-list").addEventListener("click", e => {
+  const b = e.target.closest("[data-rmfile]"); if(!b) return;
+  lastRemovedFile = droppedFiles.splice(Number(b.dataset.rmfile), 1)[0];
+  renderFileList();
+  $("drop-note").innerHTML = esc(isUr() ? "فائل ہٹا دی گئی۔ " : "File removed. ") +
+    `<button type="button" class="tog" id="drop-undo">${isUr()?"واپس لائیں":"Undo"}</button>`;
+});
+$("drop-note").addEventListener("click", e => {
+  if(e.target.id === "drop-undo" && lastRemovedFile){
+    droppedFiles.push(lastRemovedFile); lastRemovedFile = null;
+    renderFileList(); $("drop-note").textContent = "";
+  }
+});
+async function addFiles(fileObjs){
+  const skipped = [];
+  let total = droppedFiles.reduce((a,f)=>a+f.text.length,0);
+  for(const f of fileObjs){
+    const name = f.webkitRelativePath || f.name;
+    if(!TEXT_EXT.test(name) && !/^text\//.test(f.type||"")){ skipped.push(name + " (not plain text)"); continue; }
+    if(f.size > 2*1024*1024){ skipped.push(name + " (over 2 MB)"); continue; }
+    if(total + f.size > 20*1024*1024){ skipped.push(name + " (20 MB page limit)"); continue; }
+    let text;
+    try{ text = await f.text(); }catch(e){ skipped.push(name + " (unreadable)"); continue; }
+    if(text.includes("\u0000")){ skipped.push(name + " (binary)"); continue; }
+    total += text.length;
+    droppedFiles = droppedFiles.filter(d => d.name !== name);
+    droppedFiles.push({name, text, tokens: estTok(text)});
+  }
+  renderFileList();
+  const note = $("drop-note");
+  note.className = "note" + (skipped.length ? " err" : " ok");
+  note.textContent =
+    (droppedFiles.length ? `${droppedFiles.length} file${droppedFiles.length===1?"":"s"} ready — packaged in this page when you press Optimize. ` : "") +
+    (skipped.length ? `Skipped: ${skipped.slice(0,6).join(", ")}${skipped.length>6?" …":""}. For PDFs and binaries, index the folder by path below so the daemon can extract them.` : "");
+}
+$("pick-files").addEventListener("click", () => $("file-input").click());
+$("pick-folder").addEventListener("click", () => $("folder-input").click());
+$("file-input").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
+$("folder-input").addEventListener("change", e => { addFiles([...e.target.files]); e.target.value = ""; });
+async function entryFiles(entry, out){
+  if(entry.isFile){ await new Promise(res => entry.file(f => { out.push(f); res(); }, res)); }
+  else if(entry.isDirectory){
+    const reader = entry.createReader();
+    let batch;
+    do{ batch = await new Promise(res => reader.readEntries(res, () => res([])));
+        for(const e2 of batch) await entryFiles(e2, out);
+    }while(batch.length);
+  }
+}
+const dz = $("dropzone");
+["dragenter","dragover"].forEach(ev => document.addEventListener(ev, e => {
+  e.preventDefault(); dz.classList.add("drag");
+}));
+["dragleave","drop"].forEach(ev => document.addEventListener(ev, e => {
+  e.preventDefault(); if(ev === "drop" || e.target === document.documentElement) dz.classList.remove("drag");
+}));
+document.addEventListener("drop", async e => {
+  dz.classList.remove("drag");
+  const items = [...(e.dataTransfer?.items || [])];
+  const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if(entries.length){
+    const out = [];
+    for(const en of entries) await entryFiles(en, out);
+    if(out.length){ addFiles(out); return; }
+  }
+  if(e.dataTransfer?.files?.length) addFiles([...e.dataTransfer.files]);
+});
+
+async function localPackage(body){
+  const STOP = new Set("the and for with what when where which who whom this that these those from into about explain describe summarise summarize tell give show how why does did are was were has have had will would can could should".split(" "));
+  const goalTerms = [...new Set(body.goal.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
+    .filter(w => w.length > 2 && !STOP.has(w));
+  const chunks = [];
+  let before = 0;
+  for(const f of droppedFiles){
+    before += f.tokens;
+    const lines = f.text.split("\n");
+    let buf = [], start = 1;
+    const flush = end => {
+      const text = buf.join("\n").trim();
+      if(text) chunks.push({file:f.name, start, end, text, tokens: estTok(text)});
+      buf = [];
+    };
+    lines.forEach((ln,i) => {
+      if(/^#{1,6}\s/.test(ln) && buf.join("").trim()) flush(i);
+      if(!buf.length) start = i + 1;
+      buf.push(ln);
+      if(buf.join("\n").length > 900 || (ln.trim() === "" && buf.join("\n").length > 300)) flush(i + 1);
+    });
+    flush(lines.length);
+  }
+  const scored = chunks.map(c => {
+    const low = c.text.toLowerCase();
+    const matched = goalTerms.filter(t => low.includes(t));
+    const hits = matched.reduce((a,t)=>a + low.split(t).length - 1, 0);
+    return {...c, matched, score: goalTerms.length ? hits / Math.sqrt(c.tokens) : 1,
+            coverage: goalTerms.length ? matched.length / goalTerms.length : 1};
+  }).sort((a,b)=>b.score-a.score);
+  const topCoverage = scored.length ? Math.max(...scored.map(c=>c.coverage)) : 0;
+  const budget = body.budget;
+  const header = "# Context package (browser-local, dropped files)\nGoal: " + body.goal +
+    "\nBudget: " + fmt(budget) + " tokens (estimated)\n" +
+    "Answer only from the evidence below, cite passages inline as [n], and say plainly where evidence runs out.\n";
+  let used = estTok(header) + 16;
+  const included = [], omitted = [];
+  for(let i = 0; i < scored.length; i++){
+    if(localCancel) throw new Error("__cancelled");
+    if(i % 40 === 0){ setProgress(Math.min(95, 10 + Math.round(i / Math.max(1,scored.length) * 85)),
+      `Ranking ${fmt(i)} of ${fmt(scored.length)} passages`);
+      await new Promise(res => setTimeout(res, 0)); }
+    const c = scored[i], cost = c.tokens + 14;
+    const cite = `${c.file}, lines ${c.start}–${c.end}`;
+    if(fmMode === "goal" && c.score <= 0){ omitted.push({citation:cite, reason:"no goal terms matched", score:0}); continue; }
+    if(used + cost > budget && included.length){ omitted.push({citation:cite, reason:"would have crossed the budget", score:Math.min(1,c.coverage)}); continue; }
+    included.push({...c, citation:cite}); used += cost;
+  }
+  const pkg = header + "\n" + included.map((c,i)=>`## [${i+1}] ${c.citation}\n${c.text}`).join("\n\n") +
+    "\n\n— Packaged in your browser by Foldmark from files you dropped here. Nothing was uploaded; the daemon was not used for these files.";
+  return {package:pkg, used, budget, before_tokens:before, browser_local:true,
+    low_confidence: fmMode === "goal" && topCoverage < 0.34,
+    session_id:"browser-local",
+    evidence: included.map(c => ({citation:c.citation, score:Math.min(1, c.coverage || 0.5),
+      tokens:c.tokens, why: c.matched.length ? ["matches " + c.matched.slice(0,4).join(", ")] : ["included in full (convert/optimize)"],
+      text:c.text})),
+    omitted: omitted.slice(0, 40),
+    receipt:{tokens_saved: Math.max(0, before - used), masked:null,
+      engine:"browser-local ranker (dropped files)", model_profile:body.model_profile,
+      safety_margin_pct:body.safety_margin_pct},
+    manifest:{}};
+}
+
+/* recent projects — localStorage only, no file contents ever stored */
+function loadRecents(){
+  try{ return JSON.parse(localStorage.getItem("foldmark-recents") || "[]"); }catch(e){ return []; }
+}
+function saveRecent(r){
+  try{
+    let list = loadRecents().filter(x => !(x.goal === r.goal && x.profile === r.profile));
+    list.unshift({...r, when: Date.now()});
+    localStorage.setItem("foldmark-recents", JSON.stringify(list.slice(0,8)));
+  }catch(e){}
+  renderRecents();
+}
+function renderRecents(){
+  const list = loadRecents();
+  $("recent-empty").hidden = list.length > 0;
+  $("recent-list").innerHTML = list.map((r,i) =>
+    `<li><button type="button" data-recent="${i}">
+       <span class="rg">${esc(r.goal || "Untitled")}</span>
+       <span class="rm">${esc(r.source || "index")}${r.profile ? " · " + esc(r.profile) : ""}${r.budget ? " · " + fmt(r.budget) + " tok budget" : ""}${r.used ? " · " + fmt(r.used) + " used" : ""} · ${ago(Math.floor(r.when/1000))}</span>
+     </button></li>`).join("");
+}
+$("recent-list").addEventListener("click", e => {
+  const b = e.target.closest("[data-recent]"); if(!b) return;
+  const r = loadRecents()[Number(b.dataset.recent)]; if(!r) return;
+  if(r.path){ $("index-path").value = r.path; }
+  else if(r.goal && !r.goal.startsWith("Indexed folder:")) $("goal").value = r.goal;
+  if(r.profile && [...$("model-profile").options].some(o=>o.value===r.profile)){
+    $("model-profile").value = r.profile; profileNote();
+  }
+  if(r.budget){ budgetInput.value = r.budget; syncBudget("number"); }
+  $("goal-note").textContent = isUr()
+    ? "حالیہ پروجیکٹ بحال ہو گیا — فائلیں دوبارہ شامل کریں یا انڈیکس استعمال کریں۔"
+    : "Recent project restored — re-add dropped files if you used them, or use the index.";
+  window.scrollTo({top:0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+});
+$("recent-clear").addEventListener("click", () => {
+  try{ localStorage.removeItem("foldmark-recents"); }catch(e){}
+  renderRecents();
+});
+renderRecents();
 
 /* ---------- complaints & feedback ----------
    Submissions go to GitHub Issues, prefilled: the button opens GitHub with
@@ -1406,8 +1903,37 @@ var UR = {
  "image-h":"تصویر اور خاکے کا منصوبہ",
  "image-sub":"یہ تصویر وژن ماڈل کو کتنے ٹوکن میں پڑے گی، اس کا متن کتنے میں، اور کون سا سائز پڑھنے کے قابل رہے گا؟ اندازے ہر ماڈل کے ساتھ لکھے ہیں۔",
  "image-path":"اس کمپیوٹر پر تصویر کا راستہ","image-btn":"منصوبہ بنائیں",
- "queue-local":"نجی طور پر اسی کمپیوٹر پر قطار میں رکھیں"
+ "queue-local":"نجی طور پر اسی کمپیوٹر پر قطار میں رکھیں",
+ "lede":"Foldmark آپ کے مقصد سے متعلق حصے چن کر ایک حوالوں والا پیکج بناتا ہے جو آپ کے ٹوکن بجٹ میں آئے۔ جو کچھ چھوڑا جاتا ہے، اس کی وجہ بھی لکھی جاتی ہے۔",
+ "step-goal":"۱ · آپ کا مقصد","step-goal-note":"ایک سادہ جملہ کافی ہے۔",
+ "step-add":"۲ · فائلیں یا فولڈر شامل کریں","step-add-note":"یا جو پہلے سے انڈیکس میں ہے وہ استعمال کریں۔",
+ "drop-h":"فائلیں یا فولڈر یہاں چھوڑیں",
+ "drop-sub":"چھوڑا گیا متن اسی صفحے میں پڑھا اور پیک کیا جاتا ہے — اپ لوڈ نہیں ہوتا، اور ڈیمن اسے نہیں دیکھتا۔ PDF اور بڑے فولڈر کے لیے راستے سے انڈیکس کریں۔",
+ "pick-files":"فائلیں منتخب کریں","pick-folder-btn":"فولڈر منتخب کریں",
+ "index-path-label":"…یا اس کمپیوٹر کا فولڈر انڈیکس کریں (ڈیمن)","index-btn":"فولڈر انڈیکس کریں",
+ "step-ai":"۳ · اپنا AI منتخب کریں","step-ai-note":"ٹوکن کا حفاظتی مارجن مقرر کرتا ہے۔",
+ "step-optimize":"۴ · موافق بنائیں","ctrl-enter":"مقصد والے خانے میں بھی چلتا ہے۔",
+ "advanced":"اعلیٰ اختیارات — موڈ، بجٹ، سیشن","cancel":"منسوخ کریں","undo":"یہ پیکج واپس لیں",
+ "mode-convert":"تبدیل کریں","mode-convert-sub":"فائل/فولڈر ← صاف حوالوں والا Markdown۔ سوال ضروری نہیں۔",
+ "mode-optimize":"موافق بنائیں","mode-optimize-sub":"وہی مواد، چھوٹا — بجٹ کے مطابق، پہلے/بعد کی رسید کے ساتھ۔",
+ "mode-goal":"مقصد","mode-goal-sub":"صرف مقصد کے شواہد، حوالوں سمیت، بجٹ کے اندر۔",
+ "session-label":"سیشن","session-note":"سیشن دوبارہ استعمال کریں تو صرف تبدیلیاں بھیجی جائیں گی۔",
+ "recent-h":"حالیہ پروجیکٹ","recent-clear":"صاف کریں",
+ "recent-note":"صرف اس براؤزر میں رکھے جاتے ہیں۔ بحالی سے مقصد، AI اور بجٹ واپس آتے ہیں — فائلوں کا مواد کبھی نہیں۔",
+ "recent-empty":"ابھی کچھ نہیں۔ آپ کا پہلا پیکج یہاں لکھا جائے گا۔",
+ "copy-package-btn":"پیکج نقل کریں","download-btn":"فائل کے طور پر اتاریں",
+ "went-in":"کیا شامل ہوا، اور کیوں","left-out":"کیا چھوڑا گیا — جان بوجھ کر ہٹایا گیا",
+ "result-sub":"کہیں چسپاں کرنے سے پہلے پڑھ لیں۔ ہر حصے کے ساتھ اس کا حوالہ ہے، تاکہ آپ — اور ماڈل — جانچ سکیں کہ ہر بات کہاں سے آئی۔",
+ "first-note":"پہلی بار؟ نیچے چار قدم ہیں: مقصد، فائلیں، AI، موافق بنائیں۔ کوئی اکاؤنٹ نہیں۔ کور خود مکمل ہے؛ پیک اختیاری ہیں۔"
 };
+var UR_PH = {
+ "goal-ph":"مثلاً: بتائیں ٹوکن بجٹ کیسے نافذ ہوتا ہے، اور جب پن کی گئی دستاویز اکیلی بجٹ سے بڑھ جائے تو کیا ہوتا ہے۔",
+ "session-ph":"نیا سیشن"
+};
+var EN_PH = {};
+document.querySelectorAll("[data-i18n-ph]").forEach(function(el){
+  EN_PH[el.getAttribute("data-i18n-ph")] = el.getAttribute("placeholder") || "";
+});
 var EN = {};
 document.querySelectorAll("[data-i18n]").forEach(function(el){
   EN[el.getAttribute("data-i18n")] = el.textContent;
@@ -1424,12 +1950,18 @@ function apply(lang){
   if(btn){ btn.textContent = ur ? "English" : "اردو";
     btn.setAttribute("aria-pressed", ur ? "true" : "false");
     btn.setAttribute("aria-label", ur ? "Switch language to English" : "زبان اردو میں بدلیں"); }
+  document.querySelectorAll("[data-i18n-ph]").forEach(function(el){
+    var k = el.getAttribute("data-i18n-ph");
+    el.setAttribute("placeholder", ur && UR_PH[k] ? UR_PH[k] : (EN_PH[k] || ""));
+  });
+  if(window.__fmSetGoalBtn) window.__fmSetGoalBtn();
   var note = document.getElementById("lang-note");
   if(note) note.hidden = !ur;
   try{ localStorage.setItem("foldmark-lang", lang); }catch(e){}
 }
 window.__fmApplyLang = function(){
   apply(document.documentElement.lang === "ur" ? "ur" : "en");
+  if(window.renderFileList) renderFileList();
 };
 if(btn) btn.addEventListener("click", function(){
   apply(document.documentElement.lang === "ur" ? "en" : "ur");

@@ -19,7 +19,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
-VERSION="10.0.0"
+VERSION="10.1.0"
 MAX_INSTALLER="${FM_MAX_INSTALLER_BYTES:-20971520}"  # 20 MiB
 MAX_APK="${FM_MAX_APK_BYTES:-20971520}"              # 20 MiB
 MAX_EXE="${FM_MAX_EXE_BYTES:-20971520}"              # 20 MiB

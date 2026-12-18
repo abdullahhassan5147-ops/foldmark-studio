@@ -1,6 +1,6 @@
 [package]
 name = "foldmark-wasm"
-version = "10.0.0"
+version = "10.1.0"
 edition = "2021"
 description = "Foldmark core compiled to WebAssembly for Android and the browser. Manual C ABI, no wasm-bindgen."
 license = "MIT OR Apache-2.0"

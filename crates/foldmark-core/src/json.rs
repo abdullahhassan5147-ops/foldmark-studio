@@ -91,9 +91,14 @@ fn write_escaped(s: &str, out: &mut String) {
     out.push('"');
 }
 
+/// Maximum nesting depth. Untrusted JSON (vault bundles, session
+/// files, API bodies) with 100k nested arrays previously recursed
+/// until stack overflow — a crash, not an error.
+pub const MAX_JSON_DEPTH: usize = 128;
+
 pub fn parse(text: &str) -> Result<Value, String> {
     let bytes = text.as_bytes();
-    let mut p = Parser { b: bytes, i: 0 };
+    let mut p = Parser { b: bytes, i: 0, depth: 0 };
     p.ws();
     let v = p.value()?;
     p.ws();
@@ -101,7 +106,7 @@ pub fn parse(text: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-struct Parser<'a> { b: &'a [u8], i: usize }
+struct Parser<'a> { b: &'a [u8], i: usize, depth: usize }
 
 impl<'a> Parser<'a> {
     fn ws(&mut self) {
@@ -113,8 +118,31 @@ impl<'a> Parser<'a> {
         self.b.get(self.i).copied().ok_or_else(|| "unexpected end".to_string())
     }
     fn value(&mut self) -> Result<Value, String> {
+        if self.depth > MAX_JSON_DEPTH {
+            return Err("json nested too deeply".into());
+        }
         match self.peek()? {
             b'{' => {
+                self.depth += 1;
+                let r = self.object();
+                self.depth -= 1;
+                r
+            }
+            b'[' => {
+                self.depth += 1;
+                let r = self.array();
+                self.depth -= 1;
+                r
+            }
+            b'"' => Ok(Value::Str(self.string()?)),
+            b't' => self.lit("true", Value::Bool(true)),
+            b'f' => self.lit("false", Value::Bool(false)),
+            b'n' => self.lit("null", Value::Null),
+            _ => self.number(),
+        }
+    }
+    fn object(&mut self) -> Result<Value, String> {
+        {
                 self.i += 1;
                 let mut map = BTreeMap::new();
                 self.ws();
@@ -139,8 +167,10 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Ok(Value::Obj(map))
-            }
-            b'[' => {
+        }
+    }
+    fn array(&mut self) -> Result<Value, String> {
+        {
                 self.i += 1;
                 let mut arr = Vec::new();
                 self.ws();
@@ -156,12 +186,6 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Ok(Value::Arr(arr))
-            }
-            b'"' => Ok(Value::Str(self.string()?)),
-            b't' => self.lit("true", Value::Bool(true)),
-            b'f' => self.lit("false", Value::Bool(false)),
-            b'n' => self.lit("null", Value::Null),
-            _ => self.number(),
         }
     }
     fn lit(&mut self, word: &str, v: Value) -> Result<Value, String> {
@@ -177,8 +201,12 @@ impl<'a> Parser<'a> {
             self.i += 1;
         }
         if start == self.i { return Err(format!("unexpected byte at {}", self.i)); }
-        std::str::from_utf8(&self.b[start..self.i]).unwrap_or("")
-            .parse::<f64>().map(Value::Num).map_err(|e| e.to_string())
+        let n: f64 = std::str::from_utf8(&self.b[start..self.i]).unwrap_or("")
+            .parse().map_err(|e: std::num::ParseFloatError| e.to_string())?;
+        if !n.is_finite() {
+            return Err("json number out of range".into());
+        }
+        Ok(Value::Num(n))
     }
     fn string(&mut self) -> Result<String, String> {
         // assumes current byte is opening quote
@@ -189,6 +217,7 @@ impl<'a> Parser<'a> {
             self.i += 1;
             match c {
                 b'"' => break,
+                0x00..=0x1f => return Err("control character in json string".into()),
                 b'\\' => {
                     let e = self.peek()?;
                     self.i += 1;
@@ -247,6 +276,15 @@ mod tests {
         let s = v.to_string_compact();
         assert_eq!(parse(&s).unwrap(), v);
         assert_eq!(v.get("a").unwrap().as_arr().unwrap().len(), 4);
+    }
+    #[test]
+    fn deep_nesting_rejected_not_crash() {
+        let deep = "[".repeat(100_000);
+        assert!(parse(&deep).is_err());
+        let ok = format!("{}1{}", "[".repeat(50), "]".repeat(50));
+        assert!(parse(&ok).is_ok());
+        assert!(parse("1e999").is_err());
+        assert!(parse("\"a\u{0001}b\"").is_err());
     }
     #[test]
     fn rejects_garbage() {

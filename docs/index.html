@@ -363,7 +363,7 @@ h1{max-width:21ch}
 <header>
   <div class="wrap masthead">
     <p class="wordmark"><span class="fold">Fold</span>mark Studio</p>
-    <span class="version">10.0</span>
+    <span class="version">10.1</span>
     <nav aria-label="Site">
       <a href="#how" data-i18n="how">How it works</a>
       <a href="demo.html" data-i18n="demo">Sample demo</a>
@@ -390,7 +390,7 @@ h1{max-width:21ch}
       Your files themselves never move.</p>
     <div class="get">
       <a class="btn" href="demo.html">Try the sample demo</a>
-      <a class="btn quiet" href="#get">Get Foldmark 10.0</a>
+      <a class="btn quiet" href="#get">Get Foldmark</a>
       <span class="small">The demo runs in your browser on sample files — nothing uploaded. Or <a href="#tutorial">start the tutorial</a>. One Rust binary; no account, no cloud, no telemetry.</span>
     </div>
 
@@ -419,7 +419,7 @@ h1{max-width:21ch}
 
       <div class="row-actions">
         <a class="btn" href="demo.html" data-i18n="demo">Sample demo</a>
-        <a class="btn quiet" href="#get" data-i18n="get9">Get Foldmark 10.0</a>
+        <a class="btn quiet" href="#get" data-i18n="get9">Get Foldmark</a>
         <button class="btn quiet" type="button" id="onboard-dismiss" data-i18n="dismiss">Got it, hide this</button>
       </div>
       <p class="note" id="lang-note" data-i18n="lang-note" hidden>Key headings are in Urdu; detailed copy is still in English.</p>
@@ -447,10 +447,37 @@ h1{max-width:21ch}
           and a proof receipt. Delta sessions send only what changed.</p></li>
       </ol>
     </section>
+
+    <section id="v101" aria-labelledby="v101-h">
+      <h2 id="v101-h" style="font:600 26px/1.2 var(--serif);margin:34px 0 8px" data-i18n="v101-h">10.1 — reliability, and four controls</h2>
+      <p style="color:var(--ink-2);max-width:62ch">10.1 is in development; the current download below is still
+        10.1.0, and this section describes the work, not a release. The theme is reliability and
+        real-world performance over new features: preservation you can check, benchmarks that publish
+        their failures, and an interface a first-time user can finish without instructions.</p>
+      <ol class="steps">
+        <li><h3>Four primary controls</h3><p>Goal, add files or folders (drag and drop included),
+          choose your AI — ChatGPT, Claude, Gemini, Muse — then Optimize. Mode, budget and session
+          fold into an Advanced section. Before/after figures, a token-allocation ledger, and a
+          removed-content list with reasons sit on the receipt. Recent projects stay in your browser;
+          Urdu switches the whole interface to right-to-left.</p></li>
+        <li><h3>Preservation report, unknown stays unknown</h3><p>Protected material — formulas,
+          numbers, tables, headings, citations — is counted in the source and in the package, with
+          reproducible metrics. If a type is absent from the source, the report says
+          <em>unknown</em>, never 100%. The <a href="demo.html">sample demo</a> shows the report on
+          calculus notes, formula checked character-for-character, and shows its low-confidence
+          state plainly when a goal barely matches.</p></li>
+        <li><h3>Browser extension, approval before insert</h3><p>Select files, state a goal and
+          budget, preview the package, then approve inserting it into the chat box on ChatGPT,
+          Gemini, Claude or Muse — or copy it instead. Minimal permissions, nothing inserted
+          without your explicit approval, clipboard fallback always. Full folder ranking still
+          needs the local daemon; the extension says so rather than pretending.</p></li>
+      </ol>
+    </section>
     <nav class="contents" aria-label="Contents">
       <span class="label">Contents</span>
       <ol>
         <li><a href="#modes">Convert / Optimize / Goal</a></li>
+        <li><a href="#v101">10.1 — reliability, four controls</a></li>
         <li><a href="#what">What it is, in plain words</a></li>
         <li><a href="#how">How it works</a></li>
         <li><a href="#tutorial">Tutorial — from install to first package</a></li>
@@ -527,12 +554,12 @@ h1{max-width:21ch}
     <ol class="steps">
       <li>
         <h3>Install it</h3>
-        <p>On Windows, download <code>Foldmark-Studio-10.0.0-Setup.exe</code> from the
-          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">10.0.0 release page</a>
+        <p>On Windows, download <code>Foldmark-Studio-10.1.0-Setup.exe</code> from the
+          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0">10.1.0 release page</a>
           and run it. If Windows SmartScreen objects that the publisher is not recognised,
           that is what an unsigned installer looks like — <em>More info</em>, then
           <em>Run anyway</em>, or build from source instead and skip the question entirely.
-          On Android, install <code>foldmark-studio-10.0.0.apk</code> from the same page
+          On Android, install <code>foldmark-studio-10.1.0.apk</code> from the same page
           (Android 8.0 or newer; sideloaded, not the Play Store, and it asks for no
           permissions at all — not even internet).</p>
       </li>
@@ -802,9 +829,9 @@ foldmark mcp</code></pre>
   <section id="get">
     <span class="sec-no">8.</span>
     <h2>Get it and build it</h2>
-    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">10.0.0 release</a>:
-      <code>Foldmark-Studio-10.0.0-Setup.exe</code> for Windows, or
-      <code>foldmark-studio-10.0.0.apk</code> for Android (8.0 or newer, sideloaded,
+    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0">10.1.0 release</a>:
+      <code>Foldmark-Studio-10.1.0-Setup.exe</code> for Windows, or
+      <code>foldmark-studio-10.1.0.apk</code> for Android (8.0 or newer, sideloaded,
       zero permissions). Then follow the <a href="#tutorial">tutorial</a> above, or the
       <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full version on GitHub</a>.</p>
     <p>Prefer to build it yourself? Foldmark is a single Rust binary with no external crates to fetch, so building it is short work:</p>
@@ -906,7 +933,7 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
 
       <div class="field">
         <label class="flabel" for="c-version">Foldmark version</label>
-        <input type="text" id="c-version" value="10.0.0" autocomplete="off" spellcheck="false">
+        <input type="text" id="c-version" value="10.1.0" autocomplete="off" spellcheck="false">
         <p class="hint">Shown in the app’s masthead, or by <code>foldmark status</code>.</p>
       </div>
 
@@ -1044,7 +1071,7 @@ var UR = {
  "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
  "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
  "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
- "support":"مدد","faq":"سوالات","get9":"Foldmark 10.0 حاصل کریں",
+ "support":"مدد","faq":"سوالات","get9":"Foldmark حاصل کریں",
  "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
  "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
@@ -1065,7 +1092,8 @@ var UR = {
  "sample-folder":"نمونہ فولڈر","goal-h":"مقصد بیان کریں، بجٹ مقرر کریں",
  "receipt-note":"ٹوکن گنتی اندازہ ہے؛ بچت کا موازنہ پورے فولڈر کو بھیجنے سے ہے۔",
  "receipt-absent":"اس انجن نے رسید کے اعداد نہیں دیے — اوپر بجٹ اور خلاصہ ہی دستیاب ثبوت ہے۔",
- "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن ابھی انگریزی میں ہے۔"
+ "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن ابھی انگریزی میں ہے۔",
+ "v101-h":"۱۰٫۱ — اعتماد، اور چار کنٹرول"
 };
 var EN = {};
 document.querySelectorAll("[data-i18n]").forEach(function(el){

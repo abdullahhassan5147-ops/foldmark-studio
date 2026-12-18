@@ -6,7 +6,7 @@
 //! are unchanged from 7.0 (Office/OpenDocument, EPUB, PDF, HTML, email,
 //! image metadata + optional local OCR, code-symbol headings).
 
-use crate::inflate::{inflate, unzlib};
+use crate::inflate::inflate_capped;
 
 pub fn kind_of(path: &str) -> Option<&'static str> {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -46,6 +46,27 @@ pub fn kind_of(path: &str) -> Option<&'static str> {
         | "scala" | "hs" | "ml" | "cs" | "fs" | "dart" | "vue" | "svelte" => "code",
         _ => return None,
     })
+}
+
+/// Extraction plus loud warnings (damage, fallback paths). Convert/
+/// optimize surface these; nothing degrades silently.
+pub fn extract_text_with_warnings(kind: &str, path: &str, bytes: &[u8])
+    -> Result<(String, Vec<String>), String>
+{
+    if kind == "pdf" {
+        let report = extract_pdf_report(bytes)?;
+        return Ok((report.text, report.warnings));
+    }
+    let text = extract_text(kind, path, bytes)?;
+    let (cleaned, removed) = sanitize_extracted_text(&text);
+    let mut warnings = Vec::new();
+    if removed > 0 {
+        warnings.push(format!(
+            "removed {removed} replacement/control/private-use characters from extracted text"));
+    }
+    // only use the sanitised form when it actually removed garbage,
+    // so code/data files keep their exact whitespace otherwise
+    Ok((if removed > 0 { cleaned } else { text }, warnings))
 }
 
 pub fn extract_text(kind: &str, path: &str, bytes: &[u8]) -> Result<String, String> {
@@ -90,7 +111,9 @@ pub fn strip_html(html: &str) -> String {
             let mut tag = String::new();
             for c2 in chars.by_ref() {
                 if c2 == '>' { break; }
-                tag.push(c2);
+                if tag.len() < 4096 {
+                    tag.push(c2);
+                }
             }
             let closing = tag.starts_with('/');
             let name: String = tag.trim_start_matches('/')
@@ -183,56 +206,1159 @@ fn extract_email(raw: &str) -> String {
 
 // ---------- PDF ----------
 
+/// Result of PDF extraction with damage accounting. `unmapped_ratio`
+/// is the fraction of glyphs no ToUnicode/encoding could map; those
+/// glyphs are dropped (never emitted as U+FFFD/control garbage).
+#[derive(Clone, Debug, Default)]
+pub struct PdfExtraction {
+    pub text: String,
+    pub warnings: Vec<String>,
+    pub pages: usize,
+    pub glyphs: usize,
+    pub unmapped_glyphs: usize,
+    pub removed_garbage_chars: usize,
+}
+
+impl PdfExtraction {
+    pub fn unmapped_ratio(&self) -> f64 {
+        if self.glyphs == 0 {
+            0.0
+        } else {
+            self.unmapped_glyphs as f64 / self.glyphs as f64
+        }
+    }
+}
+
 pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
-    let mut out = String::new();
-    let mut i = 0usize;
-    while i + 6 < bytes.len() {
-        if &bytes[i..i + 6] == b"stream" && (i == 0 || !bytes[i - 1].is_ascii_alphabetic()) {
-            let mut start = i + 6;
-            if bytes.get(start) == Some(&b'\r') { start += 1; }
-            if bytes.get(start) == Some(&b'\n') { start += 1; }
-            if let Some(end_rel) = find_bytes(&bytes[start..], b"endstream") {
-                let mut end = start + end_rel;
-                while end > start && matches!(bytes[end - 1], b'\n' | b'\r') { end -= 1; }
-                let raw = &bytes[start..end];
-                // FlateDecode streams inflate; uncompressed streams
-                // are parsed directly (both occur in real PDFs).
-                match unzlib(raw) {
-                    Ok(decoded) => {
-                        pdf_text_from_content(&decoded, &mut out);
-                        out.push('\n');
-                    }
-                    Err(_) => {
-                        pdf_text_from_content(raw, &mut out);
-                        out.push('\n');
+    Ok(extract_pdf_report(bytes)?.text)
+}
+
+/// Extract PDF text the way the format intends (10.1 blocker fix):
+/// parse indirect objects, take only page content streams (never
+/// font programs, ToUnicode CMaps, metadata or image streams — the
+/// old scanner inflated every stream and parsed literal strings out
+/// of font binaries, producing 829k chars of U+FFFD/control garbage
+/// on a 42-page calculus PDF while claiming success), decode glyph
+/// codes through each font's ToUnicode CMap (falling back to
+/// /Differences glyph names, WinAnsi, and the Symbol encoding), then
+/// sanitise. If too many glyphs cannot be mapped, extraction fails
+/// loudly instead of returning garbage.
+pub fn extract_pdf_report(bytes: &[u8]) -> Result<PdfExtraction, String> {
+    let objects = parse_pdf_objects(bytes);
+    let mut result = PdfExtraction::default();
+    let fonts = pdf_fonts(&objects);
+    let pages: Vec<&PdfObject> = objects
+        .values()
+        .filter(|o| is_page_dict(&o.dict))
+        .collect();
+    let mut page_texts: Vec<String> = Vec::new();
+    if !pages.is_empty() {
+        // deterministic page order: object number order matches the
+        // page tree in practice for generated PDFs; /Kids order is
+        // honoured when a Pages node lists it explicitly.
+        let ordered = order_pages(&objects, &pages);
+        result.pages = ordered.len();
+        for page in ordered {
+            let resources = page_font_resources(&objects, page);
+            let mut text = String::new();
+            for content_ref in content_refs(&page.dict) {
+                if let Some(obj) = objects.get(&content_ref) {
+                    if let Some(stream) = &obj.stream {
+                        decode_content_stream(
+                            stream, &resources, &fonts, &mut text, &mut result);
                     }
                 }
-                i = start + end_rel + 9;
+            }
+            page_texts.push(text);
+        }
+    }
+    if page_texts.iter().all(|t| t.trim().len() < 20) {
+        // No usable page tree (compressed xref/object streams, or a
+        // minimal hand-made PDF): fall back to streams that actually
+        // look like content streams, still skipping font/image/
+        // metadata streams, still sanitising.
+        let mut text = String::new();
+        for obj in objects.values() {
+            let Some(stream) = &obj.stream else { continue };
+            if is_non_content_stream(&obj.dict) {
                 continue;
             }
+            if contains_bytes(stream, b"BT") && (contains_bytes(stream, b"Tj")
+                || contains_bytes(stream, b"TJ"))
+            {
+                decode_content_stream(stream, &HashMap::new(), &fonts,
+                                      &mut text, &mut result);
+                text.push('\n');
+            }
         }
-        i += 1;
+        if text.trim().len() >= 20 {
+            page_texts = vec![text];
+            result.pages = result.pages.max(1);
+            result.warnings.push(
+                "pdf: page tree not readable; used content-stream fallback".into());
+        }
     }
-    let cleaned = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    if cleaned.len() < 20 {
-        // Scanned PDF: try local OCR chain pdftoppm -> tesseract when
-        // both are installed (9.1). Honest error otherwise.
+    let joined = page_texts.join("\n\n");
+    let (cleaned, removed) = sanitize_extracted_text(&joined);
+    let cleaned = repair_fraction_spacing(&cleaned);
+    result.removed_garbage_chars = removed;
+    result.text = cleaned;
+    if result.unmapped_glyphs > 0 {
+        result.warnings.push(format!(
+            "pdf: {} of {} glyphs ({:.1}%) had no Unicode mapping and were dropped",
+            result.unmapped_glyphs, result.glyphs,
+            result.unmapped_ratio() * 100.0));
+    }
+    if removed > 0 {
+        result.warnings.push(format!(
+            "pdf: removed {removed} replacement/control/private-use characters"));
+    }
+    let alnum = result.text.chars().filter(|c| c.is_alphanumeric()).count();
+    let total = result.text.chars().count().max(1);
+    if result.text.trim().len() < 20 {
         if ocr_enabled() {
             if let Some(text) = ocr_scanned_pdf(bytes) {
-                return Ok(text);
+                result.text = sanitize_extracted_text(&text).0;
+                result.warnings.push("pdf: text from local OCR (no text layer)".into());
+                return Ok(result);
             }
         }
         return Err("pdf: no extractable text (scanned PDF; install poppler-utils + tesseract for local OCR, or set FOLDMARK_OCR=1)".into());
     }
-    Ok(wrap_lines(&cleaned, 100))
+    if result.unmapped_ratio() > 0.25 || (alnum as f64 / total as f64) < 0.25 {
+        // Loud refusal: returning this as "converted" would poison
+        // every downstream package with silent symbol loss.
+        if ocr_enabled() {
+            if let Some(text) = ocr_scanned_pdf(bytes) {
+                result.text = sanitize_extracted_text(&text).0;
+                result.warnings.push(format!(
+                    "pdf: text layer unreliable ({:.0}% glyphs unmapped); used local OCR instead",
+                    result.unmapped_ratio() * 100.0));
+                return Ok(result);
+            }
+        }
+        return Err(format!(
+            "pdf extraction unreliable: {:.0}% of glyphs have no Unicode mapping \
+             ({} of {}); refusing to return garbage — install poppler-utils + \
+             tesseract for local OCR, or convert with a tool that reads ToUnicode",
+            result.unmapped_ratio() * 100.0,
+            result.unmapped_glyphs, result.glyphs));
+    }
+    Ok(result)
 }
+
+/// Strip U+FFFD, control characters (except newline/tab) and
+/// private-use codepoints; collapse horizontal whitespace runs and
+/// blank-line bloat while keeping line structure. Returns the cleaned
+/// text and how many garbage characters were removed.
+pub fn sanitize_extracted_text(text: &str) -> (String, usize) {
+    let mut removed = 0usize;
+    let mut out = String::with_capacity(text.len());
+    let mut blank_run = 0usize;
+    for line in text.lines() {
+        let mut cleaned = String::with_capacity(line.len());
+        let mut last_space = true; // trims leading space too
+        for c in line.chars() {
+            match c {
+                '\u{FFFD}' => removed += 1,
+                c if ('\u{E000}'..='\u{F8FF}').contains(&c) => removed += 1,
+                c if c.is_control() && c != '\t' => removed += 1,
+                ' ' | '\t' => {
+                    if !last_space {
+                        cleaned.push(' ');
+                        last_space = true;
+                    }
+                }
+                c => {
+                    cleaned.push(c);
+                    last_space = false;
+                }
+            }
+        }
+        let cleaned = cleaned.trim_end();
+        if cleaned.is_empty() {
+            blank_run += 1;
+            if blank_run <= 1 && !out.is_empty() {
+                out.push('\n');
+            }
+        } else {
+            blank_run = 0;
+            out.push_str(cleaned);
+            out.push('\n');
+        }
+    }
+    (out.trim().to_string() + "\n", removed)
+}
+
+/// "1 / 2" -> "1/2" when both sides are digits (TJ kerning often
+/// splits fractions); other slashes are left alone.
+fn repair_fraction_spacing(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == ' '
+            && i + 3 < chars.len()
+            && chars[i + 1] == '/'
+            && chars[i + 2] == ' '
+            && out.chars().last().map(|c| c.is_ascii_digit()).unwrap_or(false)
+            && chars[i + 3].is_ascii_digit()
+        {
+            out.push('/');
+            i += 3;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+use std::collections::HashMap;
+
+struct PdfObject {
+    num: u32,
+    dict: String,
+    stream: Option<Vec<u8>>,
+}
+
+/// Parse indirect objects (`n g obj ... endobj`). Streams are decoded
+/// only when FlateDecode (capped); other filters yield no stream
+/// rather than garbage. Object streams / xref streams are not
+/// expanded (the content-stream fallback covers those files, with a
+/// warning).
+fn parse_pdf_objects(bytes: &[u8]) -> HashMap<u32, PdfObject> {
+    let mut objects = HashMap::new();
+    let mut search_from = 0usize;
+    while let Some(rel) = find_bytes(&bytes[search_from..], b" obj") {
+        let obj_kw = search_from + rel;
+        // object number is the integer before " g obj"
+        let header_start = {
+            let mut i = obj_kw;
+            while i > 0 && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b' ') {
+                i -= 1;
+            }
+            i
+        };
+        let header = String::from_utf8_lossy(&bytes[header_start..obj_kw]);
+        let mut parts = header.split_whitespace();
+        let num: Option<u32> = parts.next().and_then(|p| p.parse().ok());
+        let body_start = obj_kw + 4;
+        let Some(end_rel) = find_bytes(&bytes[body_start..], b"endobj") else {
+            break;
+        };
+        let body_end = body_start + end_rel;
+        search_from = body_end + 6;
+        let Some(num) = num else { continue };
+        if objects.len() > 100_000 {
+            break;
+        }
+        let body = &bytes[body_start..body_end];
+        let (dict, stream) = match find_bytes(body, b"stream") {
+            Some(srel) if !is_stream_keyword_false_positive(body, srel) => {
+                let dict = String::from_utf8_lossy(&body[..srel]).to_string();
+                let mut data_start = srel + 6;
+                if body.get(data_start) == Some(&b'\r') {
+                    data_start += 1;
+                }
+                if body.get(data_start) == Some(&b'\n') {
+                    data_start += 1;
+                }
+                let data_end = find_bytes(&body[data_start..], b"endstream")
+                    .map(|e| data_start + e)
+                    .unwrap_or(body.len());
+                let mut raw = &body[data_start..data_end];
+                while raw.last().map(|b| matches!(b, b'\n' | b'\r')).unwrap_or(false) {
+                    raw = &raw[..raw.len() - 1];
+                }
+                let decoded = if dict.contains("FlateDecode") {
+                    crate::inflate::unzlib_capped(raw, 64 * 1024 * 1024).ok()
+                } else if dict.contains("/Filter") {
+                    None // DCT/JBIG2/etc: not text, never guess
+                } else {
+                    Some(raw.to_vec())
+                };
+                (dict, decoded)
+            }
+            _ => (String::from_utf8_lossy(body).to_string(), None),
+        };
+        objects.insert(num, PdfObject { num, dict, stream });
+    }
+    objects
+}
+
+fn is_stream_keyword_false_positive(body: &[u8], at: usize) -> bool {
+    // "endstream" contains "stream"; a real stream keyword follows
+    // the dictionary close ">>"
+    at >= 3 && &body[at - 3..at] == b"end"
+}
+
+fn contains_bytes(hay: &[u8], needle: &[u8]) -> bool {
+    find_bytes(hay, needle).is_some()
+}
+
+fn is_page_dict(dict: &str) -> bool {
+    // /Type /Page but not /Type /Pages
+    let mut rest = dict;
+    while let Some(pos) = rest.find("/Type") {
+        let after = rest[pos + 5..].trim_start();
+        if let Some(after) = after.strip_prefix("/Page") {
+            if !after.starts_with('s') {
+                return true;
+            }
+        }
+        rest = &rest[pos + 5..];
+    }
+    false
+}
+
+fn is_non_content_stream(dict: &str) -> bool {
+    dict.contains("/FontFile")
+        || dict.contains("/Subtype /Image")
+        || dict.contains("/Subtype/Image")
+        || dict.contains("/Type /Metadata")
+        || dict.contains("/Type/Metadata")
+        || dict.contains("/ObjStm")
+        || dict.contains("/Type /XRef")
+        || dict.contains("/Type/XRef")
+        || dict.contains("beginbfchar")
+        || dict.contains("/ToUnicode")
+        || dict.contains("/BaseFont")
+}
+
+/// Parse `/Key N G R` reference.
+fn dict_ref(dict: &str, key: &str) -> Option<u32> {
+    let pos = dict.find(key)?;
+    let after = dict[pos + key.len()..].trim_start();
+    let mut parts = after.split_whitespace();
+    let num: u32 = parts.next()?.parse().ok()?;
+    let _gen: u32 = parts.next()?.parse().ok()?;
+    if parts.next()? == "R" {
+        Some(num)
+    } else {
+        None
+    }
+}
+
+fn content_refs(dict: &str) -> Vec<u32> {
+    let Some(pos) = dict.find("/Contents") else {
+        return Vec::new();
+    };
+    let after = &dict[pos + "/Contents".len()..];
+    let after = after.trim_start();
+    if let Some(array) = after.strip_prefix('[') {
+        let end = array.find(']').unwrap_or(array.len());
+        let nums: Vec<u32> = array[..end]
+            .split_whitespace()
+            .filter_map(|p| p.parse().ok())
+            .collect();
+        // refs are (num gen R) triples; numbers come in pairs
+        return nums.into_iter().step_by(2).collect();
+    }
+    dict_ref(dict, "/Contents").into_iter().collect()
+}
+
+fn order_pages<'a>(objects: &HashMap<u32, PdfObject>,
+                   pages: &[&'a PdfObject]) -> Vec<&'a PdfObject> {
+    // honour /Kids order from any Pages node that lists page refs
+    for obj in objects.values() {
+        if obj.dict.contains("/Type /Pages") || obj.dict.contains("/Type/Pages") {
+            if let Some(kids_pos) = obj.dict.find("/Kids") {
+                let after = &obj.dict[kids_pos..];
+                if let Some(open) = after.find('[') {
+                    if let Some(close) = after[open..].find(']') {
+                        let nums: Vec<u32> = after[open + 1..open + close]
+                            .split_whitespace()
+                            .filter_map(|p| p.parse().ok())
+                            .collect();
+                        let ordered: Vec<&PdfObject> = nums
+                            .into_iter()
+                            .step_by(2)
+                            .filter_map(|n| pages.iter().find(|p| p.num == n).copied())
+                            .collect();
+                        if ordered.len() == pages.len() && !ordered.is_empty() {
+                            return ordered;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut sorted: Vec<&PdfObject> = pages.to_vec();
+    sorted.sort_by_key(|p| p.num);
+    sorted
+}
+
+/// Font resource name (e.g. "F12") -> font object number, walking
+/// /Resources (inline or referenced) and inheriting from /Parent.
+fn page_font_resources(objects: &HashMap<u32, PdfObject>,
+                       page: &PdfObject) -> HashMap<String, u32> {
+    let mut resources = HashMap::new();
+    let mut current = Some(page);
+    let mut depth = 0;
+    while let Some(obj) = current {
+        depth += 1;
+        if depth > 16 {
+            break;
+        }
+        let mut dicts: Vec<&str> = vec![obj.dict.as_str()];
+        if let Some(res_ref) = dict_ref(&obj.dict, "/Resources") {
+            if let Some(res_obj) = objects.get(&res_ref) {
+                dicts.push(res_obj.dict.as_str());
+                if let Some(font_ref) = dict_ref(&res_obj.dict, "/Font") {
+                    if let Some(font_obj) = objects.get(&font_ref) {
+                        dicts.push(font_obj.dict.as_str());
+                    }
+                }
+            }
+        }
+        for dict in dicts {
+            parse_font_resource_dict(dict, &mut resources);
+        }
+        current = dict_ref(&obj.dict, "/Parent")
+            .and_then(|n| objects.get(&n));
+    }
+    resources
+}
+
+fn parse_font_resource_dict(dict: &str, out: &mut HashMap<String, u32>) {
+    // /F12 34 0 R patterns anywhere in a resources/font dict
+    let tokens: Vec<&str> = dict.split_whitespace().collect();
+    for w in tokens.windows(4) {
+        if w[0].starts_with('/') && w[3] == "R" {
+            if let (Ok(num), Ok(_gen)) = (w[1].parse::<u32>(), w[2].parse::<u32>()) {
+                let name = w[0][1..].trim_matches(|c| matches!(c, '<' | '>' | '[' | ']'));
+                if !name.is_empty()
+                    && !matches!(name, "Type" | "Parent" | "Contents" | "Resources"
+                        | "Font" | "ToUnicode" | "Encoding" | "BaseFont"
+                        | "DescendantFonts" | "FontDescriptor" | "XObject"
+                        | "ProcSet" | "MediaBox" | "CropBox" | "Annots")
+                {
+                    out.entry(name.to_string()).or_insert(num);
+                }
+            }
+        }
+    }
+}
+
+struct PdfFont {
+    base_font: String,
+    /// code -> unicode string, from ToUnicode CMap
+    to_unicode: HashMap<u32, String>,
+    code_len: usize,
+    /// code -> glyph name, from /Differences
+    differences: HashMap<u32, String>,
+    is_symbol: bool,
+}
+
+fn pdf_fonts(objects: &HashMap<u32, PdfObject>) -> HashMap<u32, PdfFont> {
+    let mut fonts = HashMap::new();
+    for obj in objects.values() {
+        if !obj.dict.contains("/BaseFont") {
+            continue;
+        }
+        let base_font = obj.dict
+            .split("/BaseFont")
+            .nth(1)
+            .map(|s| s.trim_start().trim_start_matches('/')
+                .split_whitespace().next().unwrap_or("").to_string())
+            .unwrap_or_default();
+        let mut to_unicode = HashMap::new();
+        let mut code_len = 1usize;
+        if let Some(tu_ref) = dict_ref(&obj.dict, "/ToUnicode") {
+            if let Some(tu_obj) = objects.get(&tu_ref) {
+                if let Some(stream) = &tu_obj.stream {
+                    let cmap = String::from_utf8_lossy(stream);
+                    let (map, len) = parse_tounicode_cmap(&cmap);
+                    to_unicode = map;
+                    code_len = len;
+                }
+            }
+        }
+        // Type0 fonts: ToUnicode lives on the parent, encoding on
+        // descendants; also check descendant for a CMap.
+        if to_unicode.is_empty() {
+            if let Some(desc) = dict_ref(&obj.dict, "/DescendantFonts") {
+                if let Some(desc_obj) = objects.get(&desc) {
+                    if let Some(tu_ref) = dict_ref(&desc_obj.dict, "/ToUnicode") {
+                        if let Some(tu_obj) = objects.get(&tu_ref) {
+                            if let Some(stream) = &tu_obj.stream {
+                                let cmap = String::from_utf8_lossy(stream);
+                                let (map, len) = parse_tounicode_cmap(&cmap);
+                                to_unicode = map;
+                                code_len = len;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let differences = parse_differences(&obj.dict, objects);
+        let is_symbol = base_font.contains("Symbol")
+            || base_font.contains("CMSY") || base_font.contains("MSAM")
+            || base_font.contains("MSBM") || base_font.contains("CMEX");
+        fonts.insert(obj.num, PdfFont {
+            base_font, to_unicode, code_len, differences, is_symbol,
+        });
+    }
+    fonts
+}
+
+fn parse_differences(dict: &str, objects: &HashMap<u32, PdfObject>) -> HashMap<u32, String> {
+    let mut out = HashMap::new();
+    let mut search_in: Vec<String> = vec![dict.to_string()];
+    if let Some(enc_ref) = dict_ref(dict, "/Encoding") {
+        if let Some(enc_obj) = objects.get(&enc_ref) {
+            search_in.push(enc_obj.dict.clone());
+        }
+    }
+    for text in &search_in {
+        let Some(pos) = text.find("/Differences") else { continue };
+        let after = &text[pos..];
+        let Some(open) = after.find('[') else { continue };
+        let Some(close) = after[open..].find(']') else { continue };
+        let inner = &after[open + 1..open + close];
+        let mut code: Option<u32> = None;
+        for tok in inner.split_whitespace() {
+            if let Ok(n) = tok.parse::<u32>() {
+                code = Some(n);
+            } else if let Some(name) = tok.strip_prefix('/') {
+                if let Some(c) = code {
+                    out.insert(c, name.to_string());
+                    code = Some(c + 1);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Parse a ToUnicode CMap: beginbfchar pairs and beginbfrange ranges
+/// (both `<lo> <hi> <dst>` and `<lo> <hi> [<dst> ...]` forms).
+/// Destination is UTF-16BE hex, possibly several codepoints.
+fn parse_tounicode_cmap(cmap: &str) -> (HashMap<u32, String>, usize) {
+    let mut map = HashMap::new();
+    let mut code_len = 1usize;
+    let hexes: Vec<&str> = cmap
+        .split(|c| c == '<' || c == '>')
+        .collect();
+    // tokenise into <hex> groups and bare words in order
+    #[derive(Debug)]
+    enum Tok<'a> {
+        Hex(&'a str),
+        Word(&'a str),
+    }
+    let mut toks: Vec<Tok> = Vec::new();
+    let mut rest = cmap;
+    while !rest.is_empty() {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        if let Some(stripped) = rest.strip_prefix('<') {
+            if stripped.starts_with('<') {
+                toks.push(Tok::Word("<<"));
+                rest = &stripped[1..];
+                continue;
+            }
+            match stripped.find('>') {
+                Some(end) => {
+                    toks.push(Tok::Hex(&stripped[..end]));
+                    rest = &stripped[end + 1..];
+                }
+                None => break,
+            }
+        } else if let Some(stripped) = rest.strip_prefix('[') {
+            toks.push(Tok::Word("["));
+            rest = stripped;
+        } else if let Some(stripped) = rest.strip_prefix(']') {
+            toks.push(Tok::Word("]"));
+            rest = stripped;
+        } else {
+            let end = rest.find(|c: char| c.is_whitespace() || c == '<' || c == '[')
+                .unwrap_or(rest.len());
+            toks.push(Tok::Word(&rest[..end]));
+            rest = &rest[end..];
+        }
+    }
+    let _ = hexes;
+    let parse_code = |hex: &str| -> Option<u32> {
+        u32::from_str_radix(hex.trim(), 16).ok()
+    };
+    let decode_dst = |hex: &str| -> String {
+        let hex = hex.trim();
+        let bytes: Vec<u8> = (0..hex.len().saturating_sub(1))
+            .step_by(2)
+            .filter_map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
+            .collect();
+        if bytes.len() >= 2 && bytes.len() % 2 == 0 {
+            let units: Vec<u16> = bytes.chunks_exact(2)
+                .map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            String::from_utf16_lossy(&units)
+        } else {
+            String::from_utf8_lossy(&bytes).to_string()
+        }
+    };
+    let mut i = 0usize;
+    let mut mode = "";
+    while i < toks.len() {
+        match &toks[i] {
+            Tok::Word("beginbfchar") => mode = "bfchar",
+            Tok::Word("beginbfrange") => mode = "bfrange",
+            Tok::Word("endbfchar") | Tok::Word("endbfrange") => mode = "",
+            Tok::Hex(src) if mode == "bfchar" => {
+                if let Some(Tok::Hex(dst)) = toks.get(i + 1) {
+                    if let Some(code) = parse_code(src) {
+                        code_len = code_len.max((src.trim().len() / 2).max(1));
+                        map.insert(code, decode_dst(dst));
+                    }
+                    i += 1;
+                }
+            }
+            Tok::Hex(lo) if mode == "bfrange" => {
+                let (Some(Tok::Hex(hi)), next) = (toks.get(i + 1), toks.get(i + 2)) else {
+                    i += 1;
+                    continue;
+                };
+                let (Some(lo_v), Some(hi_v)) = (parse_code(lo), parse_code(hi)) else {
+                    i += 1;
+                    continue;
+                };
+                code_len = code_len.max((lo.trim().len() / 2).max(1));
+                match next {
+                    Some(Tok::Hex(dst)) => {
+                        // sequential destinations: last codepoint increments
+                        let base = decode_dst(dst);
+                        let mut chars: Vec<char> = base.chars().collect();
+                        for code in lo_v..=hi_v.min(lo_v + 65535) {
+                            map.insert(code, chars.iter().collect());
+                            if let Some(last) = chars.last_mut() {
+                                if let Some(next_c) = char::from_u32(*last as u32 + 1) {
+                                    *last = next_c;
+                                }
+                            }
+                        }
+                        i += 2;
+                    }
+                    Some(Tok::Word("[")) => {
+                        let mut code = lo_v;
+                        let mut j = i + 3;
+                        while j < toks.len() {
+                            match &toks[j] {
+                                Tok::Hex(dst) => {
+                                    if code <= hi_v {
+                                        map.insert(code, decode_dst(dst));
+                                        code += 1;
+                                    }
+                                }
+                                Tok::Word("]") => break,
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                        i = j;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (map, code_len)
+}
+
+/// Decode one content stream: text-showing operators with the
+/// current font (Tf), positioning operators become line breaks /
+/// spaces. Graphics operators are ignored.
+fn decode_content_stream(stream: &[u8],
+                         resources: &HashMap<String, u32>,
+                         fonts: &HashMap<u32, PdfFont>,
+                         out: &mut String,
+                         stats: &mut PdfExtraction) {
+    #[derive(Clone)]
+    enum Operand {
+        Str(Vec<u8>),
+        Name(String),
+        Num(f64),
+        Array(Vec<Operand>),
+    }
+    let mut operands: Vec<Operand> = Vec::new();
+    let mut current_font: Option<&PdfFont> = None;
+    let mut last_y: Option<f64> = None;
+    let mut i = 0usize;
+    let n = stream.len();
+    let push_text = |bytes: &[u8], font: Option<&PdfFont>,
+                     out: &mut String, stats: &mut PdfExtraction| {
+        decode_glyphs(bytes, font, out, stats);
+    };
+    while i < n {
+        let c = stream[i];
+        match c {
+            b'%' => {
+                while i < n && stream[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'(' => {
+                let (bytes, next) = pdf_literal_bytes(stream, i);
+                operands.push(Operand::Str(bytes));
+                i = next;
+            }
+            b'<' if stream.get(i + 1) == Some(&b'<') => {
+                // inline dict (marked content): skip to >>
+                let mut depth = 1usize;
+                i += 2;
+                while i + 1 < n && depth > 0 {
+                    if &stream[i..i + 2] == b"<<" {
+                        depth += 1;
+                        i += 2;
+                    } else if &stream[i..i + 2] == b">>" {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                }
+                operands.clear();
+            }
+            b'<' => {
+                let mut j = i + 1;
+                let mut hex = String::new();
+                while j < n && stream[j] != b'>' {
+                    if stream[j].is_ascii_hexdigit() {
+                        hex.push(stream[j] as char);
+                    }
+                    j += 1;
+                }
+                if hex.len() % 2 == 1 {
+                    hex.push('0');
+                }
+                let bytes: Vec<u8> = (0..hex.len()).step_by(2)
+                    .filter_map(|k| u8::from_str_radix(&hex[k..k + 2], 16).ok())
+                    .collect();
+                operands.push(Operand::Str(bytes));
+                i = (j + 1).min(n);
+            }
+            b'[' => {
+                // array operand: strings and numbers (TJ)
+                let mut items = Vec::new();
+                i += 1;
+                while i < n && stream[i] != b']' {
+                    match stream[i] {
+                        b'(' => {
+                            let (bytes, next) = pdf_literal_bytes(stream, i);
+                            items.push(Operand::Str(bytes));
+                            i = next;
+                        }
+                        b'<' if stream.get(i + 1) != Some(&b'<') => {
+                            let mut j = i + 1;
+                            let mut hex = String::new();
+                            while j < n && stream[j] != b'>' {
+                                if stream[j].is_ascii_hexdigit() {
+                                    hex.push(stream[j] as char);
+                                }
+                                j += 1;
+                            }
+                            if hex.len() % 2 == 1 {
+                                hex.push('0');
+                            }
+                            let bytes: Vec<u8> = (0..hex.len()).step_by(2)
+                                .filter_map(|k| u8::from_str_radix(&hex[k..k + 2], 16).ok())
+                                .collect();
+                            items.push(Operand::Str(bytes));
+                            i = (j + 1).min(n);
+                        }
+                        b'/' => {
+                            let start = i + 1;
+                            let mut j = start;
+                            while j < n && !stream[j].is_ascii_whitespace()
+                                && !matches!(stream[j], b'/' | b'[' | b']' | b'(' | b')' | b'<' | b'>')
+                            {
+                                j += 1;
+                            }
+                            items.push(Operand::Name(
+                                String::from_utf8_lossy(&stream[start..j]).to_string()));
+                            i = j;
+                        }
+                        c if c.is_ascii_whitespace() => i += 1,
+                        _ => {
+                            let start = i;
+                            while i < n && !stream[i].is_ascii_whitespace()
+                                && !matches!(stream[i], b']' | b'(' | b'<')
+                            {
+                                i += 1;
+                            }
+                            if let Ok(v) = String::from_utf8_lossy(&stream[start..i])
+                                .parse::<f64>()
+                            {
+                                items.push(Operand::Num(v));
+                            }
+                        }
+                    }
+                }
+                i = (i + 1).min(n);
+                operands.push(Operand::Array(items));
+            }
+            b'/' => {
+                let start = i + 1;
+                let mut j = start;
+                while j < n && !stream[j].is_ascii_whitespace()
+                    && !matches!(stream[j], b'/' | b'[' | b']' | b'(' | b')' | b'<' | b'>')
+                {
+                    j += 1;
+                }
+                operands.push(Operand::Name(
+                    String::from_utf8_lossy(&stream[start..j]).to_string()));
+                i = j;
+            }
+            c if c.is_ascii_whitespace() => i += 1,
+            _ => {
+                let start = i;
+                while i < n && !stream[i].is_ascii_whitespace()
+                    && !matches!(stream[i], b'/' | b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'%')
+                {
+                    i += 1;
+                }
+                if start == i {
+                    i += 1;
+                    continue;
+                }
+                let word = String::from_utf8_lossy(&stream[start..i]).to_string();
+                if let Ok(v) = word.parse::<f64>() {
+                    operands.push(Operand::Num(v));
+                    continue;
+                }
+                // operator: consume operands
+                match word.as_str() {
+                    "Tf" => {
+                        if let Some(Operand::Name(name)) = operands.first() {
+                            current_font = resources.get(name)
+                                .and_then(|num| fonts.get(num));
+                        }
+                    }
+                    "Tj" | "'" | "\"" => {
+                        if word != "Tj" {
+                            out.push('\n');
+                        }
+                        if let Some(Operand::Str(bytes)) = operands.last() {
+                            let bytes = bytes.clone();
+                            push_text(&bytes, current_font, out, stats);
+                        }
+                    }
+                    "TJ" => {
+                        if let Some(Operand::Array(items)) = operands.last() {
+                            let items = items.clone();
+                            for item in items {
+                                match item {
+                                    Operand::Str(bytes) => {
+                                        push_text(&bytes, current_font, out, stats)
+                                    }
+                                    Operand::Num(v) if v < -180.0 => out.push(' '),
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    "Td" | "TD" => {
+                        // small vertical move = sub/superscript or
+                        // same-line fragment: join with a space, not
+                        // a line break (detached limits otherwise)
+                        let ty = match operands.get(1) {
+                            Some(Operand::Num(v)) => *v,
+                            _ => 0.0,
+                        };
+                        if ty.abs() < 7.0 {
+                            if !out.ends_with([' ', '\n']) && !out.is_empty() {
+                                out.push(' ');
+                            }
+                        } else {
+                            out.push('\n');
+                        }
+                        last_y = None;
+                    }
+                    "Tm" => {
+                        let y = match operands.get(5) {
+                            Some(Operand::Num(v)) => Some(*v),
+                            _ => None,
+                        };
+                        match (last_y, y) {
+                            (Some(prev), Some(cur)) if (cur - prev).abs() < 7.0 => {
+                                if !out.ends_with([' ', '\n']) && !out.is_empty() {
+                                    out.push(' ');
+                                }
+                            }
+                            _ => out.push('\n'),
+                        }
+                        last_y = y;
+                    }
+                    "T*" | "ET" => out.push('\n'),
+                    "BT" => {}
+                    _ => {}
+                }
+                operands.clear();
+            }
+        }
+    }
+    out.push('\n');
+}
+
+fn decode_glyphs(bytes: &[u8], font: Option<&PdfFont>,
+                 out: &mut String, stats: &mut PdfExtraction) {
+    let Some(font) = font else {
+        // no font known: keep printable ASCII only, count the rest
+        for &b in bytes {
+            stats.glyphs += 1;
+            if (0x20..0x7f).contains(&b) || b == b'\n' || b == b'\t' {
+                out.push(b as char);
+            } else {
+                stats.unmapped_glyphs += 1;
+            }
+        }
+        return;
+    };
+    if !font.to_unicode.is_empty() {
+        let step = font.code_len.max(1);
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let take = step.min(bytes.len() - i);
+            let mut code: u32 = 0;
+            for &b in &bytes[i..i + take] {
+                code = (code << 8) | b as u32;
+            }
+            stats.glyphs += 1;
+            match font.to_unicode.get(&code) {
+                Some(s) => out.push_str(s),
+                None if take == 1 && (0x20..0x7f).contains(&(code as u8)) => {
+                    out.push(code as u8 as char)
+                }
+                None => stats.unmapped_glyphs += 1,
+            }
+            i += take;
+        }
+        return;
+    }
+    // no ToUnicode: Differences glyph names, then Symbol / WinAnsi
+    for &b in bytes {
+        stats.glyphs += 1;
+        if let Some(name) = font.differences.get(&(b as u32)) {
+            match glyph_name_to_unicode(name) {
+                Some(s) => out.push_str(&s),
+                None => stats.unmapped_glyphs += 1,
+            }
+        } else if font.is_symbol {
+            match symbol_encoding_char(b) {
+                Some(c) => out.push(c),
+                None => stats.unmapped_glyphs += 1,
+            }
+        } else if (0x20..0x7f).contains(&b) || b == b'\n' || b == b'\t' {
+            out.push(b as char);
+        } else if let Some(c) = winansi_char(b) {
+            out.push(c);
+        } else {
+            stats.unmapped_glyphs += 1;
+        }
+    }
+    let _ = &font.base_font;
+}
+
+/// Literal string starting at `(`: raw bytes with escapes resolved
+/// (octal, \n, \(, line continuation). Returns bytes + next index.
+fn pdf_literal_bytes(data: &[u8], start: usize) -> (Vec<u8>, usize) {
+    let mut out = Vec::new();
+    let mut i = start + 1;
+    let mut depth = 1usize;
+    while i < data.len() {
+        match data[i] {
+            b'\\' if i + 1 < data.len() => {
+                match data[i + 1] {
+                    b'n' => out.push(b'\n'),
+                    b'r' => out.push(b'\r'),
+                    b't' => out.push(b'\t'),
+                    b'b' => out.push(8),
+                    b'f' => out.push(12),
+                    b'(' => out.push(b'('),
+                    b')' => out.push(b')'),
+                    b'\\' => out.push(b'\\'),
+                    b'\n' => {}
+                    b'\r' => {
+                        if data.get(i + 2) == Some(&b'\n') {
+                            i += 1;
+                        }
+                    }
+                    c if c.is_ascii_digit() => {
+                        let mut val: u32 = 0;
+                        let mut n = 0;
+                        while n < 3 && i + 1 + n < data.len()
+                            && data[i + 1 + n].is_ascii_digit()
+                        {
+                            val = val * 8 + (data[i + 1 + n] - b'0') as u32;
+                            n += 1;
+                        }
+                        out.push((val & 0xff) as u8);
+                        i += n - 1; // + common i += 2 below = backslash + digits
+                    }
+                    c => out.push(c),
+                }
+                i += 2;
+            }
+            b'(' => {
+                depth += 1;
+                out.push(b'(');
+                i += 1;
+            }
+            b')' => {
+                depth -= 1;
+                i += 1;
+                if depth == 0 {
+                    break;
+                }
+                out.push(b')');
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    (out, i)
+}
+
+fn winansi_char(b: u8) -> Option<char> {
+    Some(match b {
+        0x80 => '€', 0x82 => '‚', 0x83 => 'ƒ', 0x84 => '„', 0x85 => '…',
+        0x86 => '†', 0x87 => '‡', 0x88 => 'ˆ', 0x89 => '‰', 0x8a => 'Š',
+        0x8b => '‹', 0x8c => 'Œ', 0x8e => 'Ž', 0x91 => '\u{2018}',
+        0x92 => '\u{2019}', 0x93 => '\u{201c}', 0x94 => '\u{201d}',
+        0x95 => '•', 0x96 => '–', 0x97 => '—', 0x98 => '˜', 0x99 => '™',
+        0x9a => 'š', 0x9b => '›', 0x9c => 'œ', 0x9e => 'ž', 0x9f => 'Ÿ',
+        0xa0 => ' ', 0xa1..=0xff => b as char,
+        _ => return None,
+    })
+}
+
+/// Adobe Symbol encoding (also a decent approximation for CMSY/MSAM
+/// when no ToUnicode exists): Greek letters on Latin keys + math.
+fn symbol_encoding_char(b: u8) -> Option<char> {
+    Some(match b {
+        b'a' => 'α', b'b' => 'β', b'c' => 'χ', b'd' => 'δ', b'e' => 'ε',
+        b'f' => 'φ', b'g' => 'γ', b'h' => 'η', b'i' => 'ι', b'j' => 'ϕ',
+        b'k' => 'κ', b'l' => 'λ', b'm' => 'μ', b'n' => 'ν', b'o' => 'ο',
+        b'p' => 'π', b'q' => 'θ', b'r' => 'ρ', b's' => 'σ', b't' => 'τ',
+        b'u' => 'υ', b'v' => 'ϖ', b'w' => 'ω', b'x' => 'ξ', b'y' => 'ψ',
+        b'z' => 'ζ',
+        b'A' => 'Α', b'B' => 'Β', b'C' => 'Χ', b'D' => 'Δ', b'E' => 'Ε',
+        b'F' => 'Φ', b'G' => 'Γ', b'H' => 'Η', b'I' => 'Ι', b'K' => 'Κ',
+        b'L' => 'Λ', b'M' => 'Μ', b'N' => 'Ν', b'O' => 'Ο', b'P' => 'Π',
+        b'Q' => 'Θ', b'R' => 'Ρ', b'S' => 'Σ', b'T' => 'Τ', b'U' => 'Υ',
+        b'W' => 'Ω', b'X' => 'Ξ', b'Y' => 'Ψ', b'Z' => 'Ζ',
+        0x22 => '∀', 0x24 => '∃', 0x27 => '∋', 0x2a => '∗', 0x2d => '−',
+        0x40 => '≅', 0x5c => '∴', 0x5e => '⊥', 0x60 => '‾',
+        0xa0 => '€', 0xa1 => 'ϒ', 0xa2 => '′', 0xa3 => '≤', 0xa4 => '⁄',
+        0xa5 => '∞', 0xa6 => 'ƒ', 0xa7 => '♣', 0xa8 => '♦', 0xa9 => '♥',
+        0xaa => '♠', 0xab => '↔', 0xac => '←', 0xad => '↑', 0xae => '→',
+        0xaf => '↓', 0xb0 => '°', 0xb1 => '±', 0xb2 => '″', 0xb3 => '≥',
+        0xb4 => '×', 0xb5 => '∝', 0xb6 => '∂', 0xb7 => '•', 0xb8 => '÷',
+        0xb9 => '≠', 0xba => '≡', 0xbb => '≈', 0xbc => '…', 0xbd => '⏐',
+        0xbe => '⎯', 0xbf => '↵', 0xc0 => 'ℵ', 0xc1 => 'ℑ', 0xc2 => 'ℜ',
+        0xc3 => '℘', 0xc4 => '⊗', 0xc5 => '⊕', 0xc6 => '∅', 0xc7 => '∩',
+        0xc8 => '∪', 0xc9 => '⊃', 0xca => '⊇', 0xcb => '⊄', 0xcc => '⊂',
+        0xcd => '⊆', 0xce => '∈', 0xcf => '∉', 0xd0 => '∠', 0xd1 => '∇',
+        0xd2 => '®', 0xd3 => '©', 0xd4 => '™', 0xd5 => '∏', 0xd6 => '√',
+        0xd7 => '⋅', 0xd8 => '¬', 0xd9 => '∧', 0xda => '∨', 0xdb => '⇔',
+        0xdc => '⇐', 0xdd => '⇑', 0xde => '⇒', 0xdf => '⇓', 0xe0 => '◊',
+        0xe1 => '〈', 0xe2 => '®', 0xe3 => '©', 0xe4 => '™',
+        0xe5 => '∑', 0xe6 => '⎛', 0xe7 => '⎜', 0xe8 => '⎝', 0xe9 => '⎡',
+        0xea => '⎢', 0xeb => '⎣', 0xec => '⎧', 0xed => '⎨', 0xee => '⎩',
+        0xf1 => '〉', 0xf2 => '∫', 0xf3 => '⌠', 0xf4 => '⎮', 0xf5 => '⌡',
+        0xf6 => '⎞', 0xf7 => '⎟', 0xf8 => '⎠', 0xf9 => '⎤', 0xfa => '⎥',
+        0xfb => '⎦', 0xfc => '⎫', 0xfd => '⎬', 0xfe => '⎭',
+        0x20..=0x7e => b as char,
+        _ => return None,
+    })
+}
+
+/// Adobe glyph names (incl. TeX/CM variants) -> Unicode.
+fn glyph_name_to_unicode(name: &str) -> Option<String> {
+    let name = name.split('.').next().unwrap_or(name);
+    // uniXXXX / uXXXXX forms
+    if let Some(hex) = name.strip_prefix("uni") {
+        if hex.len() == 4 {
+            if let Some(c) = u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+                return Some(c.to_string());
+            }
+        }
+    }
+    if name.len() == 1 {
+        return Some(name.to_string());
+    }
+    let s = match name {
+        "alpha" => "α", "beta" => "β", "gamma" => "γ", "delta" => "δ",
+        "epsilon" | "epsilon1" | "varepsilon" => "ε", "zeta" => "ζ",
+        "eta" => "η", "theta" | "theta1" | "vartheta" => "θ",
+        "iota" => "ι", "kappa" => "κ", "lambda" => "λ", "mu" => "μ",
+        "nu" => "ν", "xi" => "ξ", "pi" | "pi1" | "varpi" => "π",
+        "rho" | "rho1" | "varrho" => "ρ", "sigma" | "sigma1" | "varsigma" => "σ",
+        "tau" => "τ", "upsilon" | "upsilon1" => "υ", "phi" | "phi1" | "varphi" => "φ",
+        "chi" => "χ", "psi" => "ψ", "omega" | "omega1" => "ω",
+        "Alpha" => "Α", "Beta" => "Β", "Gamma" => "Γ", "Delta" => "Δ",
+        "Epsilon" => "Ε", "Zeta" => "Ζ", "Eta" => "Η", "Theta" => "Θ",
+        "Iota" => "Ι", "Kappa" => "Κ", "Lambda" => "Λ", "Mu" => "Μ",
+        "Nu" => "Ν", "Xi" => "Ξ", "Pi" => "Π", "Rho" => "Ρ",
+        "Sigma" => "Σ", "Tau" => "Τ", "Upsilon" => "Υ", "Phi" => "Φ",
+        "Chi" => "Χ", "Psi" => "Ψ", "Omega" => "Ω",
+        "integral" => "∫", "integraltext" => "∫", "summation" => "∑",
+        "product" => "∏", "coproduct" => "∐", "radical" => "√",
+        "infinity" => "∞", "partialdiff" => "∂", "gradient" => "∇",
+        "element" => "∈", "notelement" => "∉", "suchthat" => "∋",
+        "arrowright" => "→", "arrowleft" => "←", "arrowboth" => "↔",
+        "arrowup" => "↑", "arrowdown" => "↓", "arrowdblright" => "⇒",
+        "arrowdblleft" => "⇐", "arrowdblboth" => "⇔",
+        "lessequal" => "≤", "greaterequal" => "≥", "notequal" => "≠",
+        "approxequal" => "≈", "equivalence" => "≡", "proportional" => "∝",
+        "similar" => "∼", "congruent" => "≅", "lessmuch" => "≪",
+        "greatermuch" => "≫", "minus" => "−", "plusminus" => "±",
+        "multiply" => "×", "divide" => "÷", "periodcentered" => "·",
+        "bullet" => "•", "asteriskmath" => "∗", "circleplus" => "⊕",
+        "circletimes" => "⊗", "circledot" => "⊙", "union" => "∪",
+        "intersection" => "∩", "propersubset" => "⊂", "propersuperset" => "⊃",
+        "reflexsubset" => "⊆", "reflexsuperset" => "⊇",
+        "notsubset" => "⊄", "emptyset" => "∅", "forall" => "∀",
+        "exists" => "∃", "logicaland" => "∧", "logicalor" => "∨",
+        "logicalnot" => "¬", "therefore" => "∴", "because" => "∵",
+        "perpendicular" => "⊥", "angle" => "∠", "aleph" => "ℵ",
+        "Ifraktur" => "ℑ", "Rfraktur" => "ℜ", "weierstrass" => "℘",
+        "prime" => "′", "second" => "″", "degree" => "°",
+        "angleleft" => "⟨", "angleright" => "⟩",
+        "braceleft" => "{", "braceright" => "}", "bracketleft" => "[",
+        "bracketright" => "]", "parenleft" => "(", "parenright" => ")",
+        "bar" => "|", "bardbl" => "‖", "slash" => "/", "backslash" => "\\",
+        "hyphen" => "-", "endash" => "–", "emdash" => "—",
+        "space" => " ", "zero" => "0", "one" => "1", "two" => "2",
+        "three" => "3", "four" => "4", "five" => "5", "six" => "6",
+        "seven" => "7", "eight" => "8", "nine" => "9",
+        "plus" => "+", "equal" => "=", "less" => "<", "greater" => ">",
+        "comma" => ",", "period" => ".", "colon" => ":", "semicolon" => ";",
+        "question" => "?", "exclam" => "!", "quoteleft" => "‘",
+        "quoteright" => "’", "quotedblleft" => "“", "quotedblright" => "”",
+        "fi" => "fi", "fl" => "fl", "ffi" => "ffi", "ffl" => "ffl", "ff" => "ff",
+        "dotlessi" => "ı", "dotlessj" => "ȷ",
+        _ => return None,
+    };
+    Some(s.to_string())
+}
+
 
 fn ocr_scanned_pdf(bytes: &[u8]) -> Option<String> {
     use std::io::Write;
     // pdftoppm reads the PDF from stdin and writes PNG pages to stdout
     // only for a single page; use a temp dir for multi-page safety,
     // capped at 20 pages so a huge scan cannot hang indexing.
-    let dir = std::env::temp_dir().join(format!("foldmark-ocr-{}", std::process::id()));
+    static OCR_COUNTER: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    let n = OCR_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir()
+        .join(format!("foldmark-ocr-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).ok()?;
     let pdf_path = dir.join("in.pdf");
     std::fs::write(&pdf_path, bytes).ok()?;
@@ -267,104 +1393,27 @@ fn ocr_scanned_pdf(bytes: &[u8]) -> Option<String> {
     if out.trim().len() >= 20 { Some(out) } else { None }
 }
 
-fn wrap_lines(s: &str, width: usize) -> String {
-    let mut out = String::new();
-    let mut col = 0;
-    for word in s.split(' ') {
-        if col + word.len() > width { out.push('\n'); col = 0; }
-        if col > 0 { out.push(' '); col += 1; }
-        out.push_str(word);
-        col += word.len();
-    }
-    out
-}
 
 pub fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() { return None; }
-    hay.windows(needle.len()).position(|w| w == needle)
-}
-
-fn pdf_text_from_content(content: &[u8], out: &mut String) {
-    let text = String::from_utf8_lossy(content);
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        match chars[i] {
-            '(' => {
-                let (s, next) = pdf_literal(&chars, i);
-                out.push_str(&s);
-                i = next;
-            }
-            '<' if i + 1 < chars.len() && chars[i + 1] != '<' => {
-                // hex string <48656C6C6F>
-                let mut j = i + 1;
-                let mut hex = String::new();
-                while j < chars.len() && chars[j] != '>' {
-                    if chars[j].is_ascii_hexdigit() { hex.push(chars[j]); }
-                    j += 1;
+    let first = needle[0];
+    let mut i = 0usize;
+    while i + needle.len() <= hay.len() {
+        match hay[i..].iter().position(|&b| b == first) {
+            Some(rel) => {
+                i += rel;
+                if i + needle.len() > hay.len() {
+                    return None;
                 }
-                if hex.len() >= 4 && hex.len() % 2 == 0 {
-                    let bytes: Vec<u8> = (0..hex.len()).step_by(2)
-                        .filter_map(|k| u8::from_str_radix(&hex[k..k + 2], 16).ok()).collect();
-                    // UTF-16BE if it looks like it, else latin-ish
-                    if bytes.len() >= 4 && bytes.iter().step_by(2).filter(|&&b| b == 0).count() * 2 > bytes.len() / 2 {
-                        let units: Vec<u16> = bytes.chunks_exact(2)
-                            .map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
-                        out.push_str(&String::from_utf16_lossy(&units));
-                    } else {
-                        out.push_str(&String::from_utf8_lossy(&bytes));
-                    }
+                if &hay[i..i + needle.len()] == needle {
+                    return Some(i);
                 }
-                i = j + 1;
-            }
-            'T' if i + 1 < chars.len() && matches!(chars[i + 1], 'd' | 'D' | '*') => {
-                out.push('\n');
-                i += 2;
-            }
-            _ => i += 1,
-        }
-    }
-}
-
-fn pdf_literal(chars: &[char], start: usize) -> (String, usize) {
-    let mut out = String::new();
-    let mut i = start + 1;
-    let mut depth = 1;
-    while i < chars.len() {
-        match chars[i] {
-            '\\' if i + 1 < chars.len() => {
-                match chars[i + 1] {
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    '(' => out.push('('),
-                    ')' => out.push(')'),
-                    '\\' => out.push('\\'),
-                    c if c.is_ascii_digit() => {
-                        let mut val = 0u32;
-                        let mut n = 0;
-                        while n < 3 && i + 1 + n < chars.len() && chars[i + 1 + n].is_ascii_digit() {
-                            val = val * 8 + chars[i + 1 + n].to_digit(8).unwrap_or(0);
-                            n += 1;
-                        }
-                        if let Some(c) = char::from_u32(val) { out.push(c); }
-                        i += n;
-                    }
-                    _ => {}
-                }
-                i += 2;
-            }
-            '(' => { depth += 1; out.push('('); i += 1; }
-            ')' => {
-                depth -= 1;
                 i += 1;
-                if depth == 0 { break; }
-                out.push(')');
             }
-            c => { out.push(c); i += 1; }
+            None => return None,
         }
     }
-    (out, i)
+    None
 }
 
 // ---------- ZIP-based formats (Office, OpenDocument, EPUB) ----------
@@ -383,10 +1432,12 @@ pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
         let name_len = u16::from_le_bytes([bytes[i + 26], bytes[i + 27]]) as usize;
         let extra_len = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
         let name_start = i + 30;
-        if name_start + name_len > bytes.len() { break; }
+        if name_start.checked_add(name_len).map(|e| e > bytes.len()).unwrap_or(true) { break; }
         let name = String::from_utf8_lossy(&bytes[name_start..name_start + name_len]).to_string();
-        let data_start = name_start + name_len + extra_len;
-        if comp_size > 0 && data_start + comp_size <= bytes.len() {
+        let Some(data_start) = name_start.checked_add(name_len + extra_len) else { break };
+        if out.len() > 20_000 { break; }
+        if comp_size > 0
+            && data_start.checked_add(comp_size).map(|e| e <= bytes.len()).unwrap_or(false) {
             out.push((name, method, data_start, comp_size));
             i = data_start + comp_size;
         } else {
@@ -416,11 +1467,15 @@ pub fn zip_entry(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
     zip_entry_central(bytes, wanted)
 }
 
+/// Per-entry decompressed ceiling (zip-bomb guard).
+const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+
 fn zip_read(bytes: &[u8], method: u16, start: usize, size: usize) -> Option<Vec<u8>> {
-    let raw = bytes.get(start..start + size)?;
+    let end = start.checked_add(size)?;
+    let raw = bytes.get(start..end)?;
     match method {
-        0 => Some(raw.to_vec()),
-        8 => inflate(raw).ok(),
+        0 if size <= MAX_ZIP_ENTRY_BYTES => Some(raw.to_vec()),
+        8 => inflate_capped(raw, MAX_ZIP_ENTRY_BYTES).ok(),
         _ => None,
     }
 }
@@ -442,15 +1497,17 @@ fn zip_entry_central(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
         let extra_len = u16::from_le_bytes([bytes[i + 30], bytes[i + 31]]) as usize;
         let comment_len = u16::from_le_bytes([bytes[i + 32], bytes[i + 33]]) as usize;
         let local_off = u32::from_le_bytes([bytes[i + 42], bytes[i + 43], bytes[i + 44], bytes[i + 45]]) as usize;
-        if i + 46 + name_len > bytes.len() { break; }
+        if i.checked_add(46 + name_len).map(|e| e > bytes.len()).unwrap_or(true) { break; }
         let name = String::from_utf8_lossy(&bytes[i + 46..i + 46 + name_len]).to_string();
-        if name == wanted && local_off + 30 <= bytes.len() {
+        if name == wanted
+            && local_off.checked_add(30).map(|e| e <= bytes.len()).unwrap_or(false)
+        {
             let ln = u16::from_le_bytes([bytes[local_off + 26], bytes[local_off + 27]]) as usize;
             let le = u16::from_le_bytes([bytes[local_off + 28], bytes[local_off + 29]]) as usize;
-            let start = local_off + 30 + ln + le;
+            let start = local_off.checked_add(30 + ln + le)?;
             return zip_read(bytes, method, start, comp_size);
         }
-        i += 46 + name_len + extra_len + comment_len;
+        i = i.checked_add(46 + name_len + extra_len + comment_len)?;
     }
     None
 }
@@ -600,6 +1657,9 @@ fn extract_epub(bytes: &[u8]) -> Result<String, String> {
     names.dedup();
     let mut out = String::new();
     for name in &names {
+        if out.len() > MAX_ZIP_ENTRY_BYTES {
+            break;
+        }
         if let Some(data) = zip_entry(bytes, name) {
             out.push_str(&strip_html(&lossy(&data)));
             out.push('\n');
@@ -1366,7 +2426,7 @@ fn match_cnic_span(s: &str) -> Option<usize> {
 /// Pakistani mobile: (+92|0092|0) 3XX sep? XXXXXXX, sep '-' or ' ' or none.
 fn match_phone_span(s: &str) -> Option<usize> {
     let b = s.as_bytes();
-    let mut i = 0usize;
+    let mut i;
     if s.starts_with("+92") {
         i = 3;
     } else if s.starts_with("0092") {
@@ -1598,4 +2658,61 @@ mod tests {
         let t = estimate_tokens("The quick brown fox jumps over the lazy dog.");
         assert!((8..=20).contains(&t), "got {t}");
     }
+    #[test]
+    fn pdf_tounicode_math_preserved_no_garbage() {
+        // Synthetic LaTeX-style PDF: Type1 math font whose glyph
+        // codes are NOT Unicode (0x01=integral, 0x02=partial, ...),
+        // a ToUnicode CMap, a font-program stream full of literal
+        // strings that must never be parsed as text, and a content
+        // stream. Regression for the 42-page calculus PDF that
+        // converted to 829k chars of U+FFFD/controls at 28.8%
+        // symbol preservation while claiming success.
+        let cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n            1 begincodespacerange <00> <FF> endcodespacerange\n            8 beginbfchar\n<01> <222B>\n<02> <2202>\n<03> <221A>\n<04> <221E>\n            <05> <2264>\n<06> <2192>\n<07> <03B1>\n<08> <2207>\nendbfchar\n            1 beginbfrange <41> <5A> <0041> endbfrange\nendcmap\nend\nend";
+        let content = "BT /F1 12 Tf (\\001\\002\\003\\004\\005\\006\\007\\010) Tj T*             (Gradient) Tj ET";
+        let font_program = "(garbage\\001\\002 literal) Tj (more\\377\\376 junk) Tj";
+        let pdf = format!(
+            "%PDF-1.5\n             1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n             2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n             3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R                /Resources << /Font << /F1 5 0 R >> >> >> endobj\n             4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n             5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /ABCDEE+CMSY10                /ToUnicode 6 0 R /FontDescriptor 7 0 R >> endobj\n             6 0 obj << /Length {} >> stream\n{cmap}\nendstream endobj\n             7 0 obj << /Type /FontDescriptor /FontName /ABCDEE+CMSY10                /FontFile 8 0 R >> endobj\n             8 0 obj << /Length {} >> stream\n{font_program}\nendstream endobj\n",
+            content.len(), cmap.len(), font_program.len());
+        let report = extract_pdf_report(pdf.as_bytes())
+            .expect("synthetic math pdf must extract");
+        for sym in ['∫', '∂', '√', '∞', '≤', '→', 'α', '∇'] {
+            assert!(report.text.contains(sym),
+                "lost {sym} in {:?}", report.text);
+        }
+        assert!(report.text.contains("Gradient"), "{:?}", report.text);
+        assert!(!report.text.contains("garbage"), "font program leaked: {:?}", report.text);
+        assert!(!report.text.contains('\u{FFFD}'));
+        assert!(report.text.chars().all(|c| !c.is_control() || c == '\n'),
+            "control chars in {:?}", report.text);
+        assert_eq!(report.unmapped_glyphs, 0, "{report:?}");
+        assert!(report.text.chars().count() < 200,
+            "output inflated: {} chars", report.text.chars().count());
+    }
+
+    #[test]
+    fn pdf_unmapped_glyphs_refused_loudly() {
+        // Font with no ToUnicode and codes that map to nothing:
+        // extraction must fail, not return garbage as success.
+        std::env::set_var("FOLDMARK_OCR", "0");
+        let content = "BT /F1 12 Tf (\\001\\002\\003\\004\\005\\006\\007\\010\\011\\012) Tj ET";
+        let pdf = format!(
+            "%PDF-1.5\n             2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n             3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R                /Resources << /Font << /F1 5 0 R >> >> >> endobj\n             4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n             5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /ABCDEE+CMSY10 >> endobj\n",
+            content.len());
+        // CMSY fallback maps some codes; use a plain unknown font
+        let pdf = pdf.replace("CMSY10", "UnknownMath");
+        let err = extract_pdf_report(pdf.as_bytes())
+            .expect_err("unmapped glyphs must be refused");
+        assert!(err.contains("unreliable") || err.contains("no extractable"),
+            "{err}");
+    }
+
+    #[test]
+    fn sanitize_strips_fffd_controls_pua() {
+        let (clean, removed) = sanitize_extracted_text(
+            "a\u{FFFD}b\u{0001}c\u{E001}d  e\n\n\n\nf");
+        assert_eq!(removed, 3);
+        assert!(!clean.contains('\u{FFFD}'));
+        assert!(clean.contains("abcd e"), "{clean:?}");
+    }
+
 }

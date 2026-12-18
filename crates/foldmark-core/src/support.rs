@@ -107,8 +107,8 @@ pub fn save_queue(path: &std::path::Path, entries: &[SupportEntry]) -> Result<()
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let body: Vec<String> = entries.iter().map(|e| entry_to_json(e).to_string_compact()).collect();
-    std::fs::write(path, body.join("\n") + if body.is_empty() { "" } else { "\n" })
-        .map_err(|e| e.to_string())
+    crate::write_atomic(path,
+        (body.join("\n") + if body.is_empty() { "" } else { "\n" }).as_bytes())
 }
 
 /// Add to queue file. Returns (entry, was_duplicate).

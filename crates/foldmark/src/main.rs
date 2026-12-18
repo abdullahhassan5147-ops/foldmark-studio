@@ -327,6 +327,8 @@ fn run_goal_profile(idx: &Index, goal: &str, budget: usize, model: &str,
         budget, model: model.to_string(), pinned, excluded,
         already_sent, session_id: sid.clone(), dense_query: dense_query_for(idx, goal),
         model_profile: profile,
+        low_memory: std::env::var_os("FOLDMARK_LOW_MEMORY").is_some(),
+        cancel: None,
     });
     if let Some(id) = &sid {
         if let Some(session) = store.sessions.get_mut(id) {
@@ -852,13 +854,50 @@ fn cli_convert(args: &[String]) {
     }
 }
 
+fn pct_or_null(v: Option<f64>) -> Value {
+    match v {
+        Some(p) => Value::n((p * 10.0).round() / 10.0),
+        None => Value::Null, // unknown: category not detected
+    }
+}
+
+fn preservation_json(p: &modes::PreservationReport) -> Value {
+    Value::obj(vec![
+        ("preserved_pct", pct_or_null(p.overall_retention_pct)),
+        ("original_tokens", Value::n(p.original_tokens as f64)),
+        ("optimized_tokens", Value::n(p.optimized_tokens as f64)),
+        ("reduction_pct", Value::n((p.reduction_pct * 10.0).round() / 10.0)),
+        ("numeric_retention_pct", pct_or_null(p.numeric_retention_pct)),
+        ("equation_retention_pct", pct_or_null(p.equation_retention_pct)),
+        ("table_retention_pct", pct_or_null(p.table_retention_pct)),
+        ("code_retention_pct", pct_or_null(p.code_retention_pct)),
+        ("negation_retention_pct", pct_or_null(p.negation_retention_pct)),
+        ("numbers_before", Value::n(p.numbers_before as f64)),
+        ("numbers_after", Value::n(p.numbers_after as f64)),
+        ("entities_before", Value::n(p.entities_before as f64)),
+        ("entities_after", Value::n(p.entities_after as f64)),
+        ("math_symbols_before", Value::n(p.math_symbols_before as f64)),
+        ("math_symbols_after", Value::n(p.math_symbols_after as f64)),
+        ("equations_before", Value::n(p.equations_before as f64)),
+        ("equations_after", Value::n(p.equations_after as f64)),
+        ("protected_spans_before", Value::n(p.protected_spans_before as f64)),
+        ("damaged_sections", Value::Arr(p.damaged_sections.iter().cloned().map(Value::s).collect())),
+        ("unknown", Value::Arr(p.unknown.iter().cloned().map(Value::s).collect())),
+        ("excluded_page_furniture", Value::n(p.excluded_page_furniture as f64)),
+        ("method", Value::s(p.method.clone())),
+    ])
+}
+
 fn cli_optimize(args: &[String]) {
     let (name, bytes) = read_input_file(args,
-        "Usage: foldmark optimize <file> [--budget N] [--model-profile P] [--out FILE] [--json] [--no-mask]");
+        "Usage: foldmark optimize <file> [--budget N] [--model-profile P] [--out FILE] [--json] [--no-mask] [--allow-protected-changes] [--low-memory]");
     let opts = modes::OptimizeOptions {
         profile: profile_flag(args),
         budget: flag(args, "--budget").and_then(|v| v.parse().ok()),
         mask: !has_flag(args, "--no-mask"),
+        allow_protected_changes: has_flag(args, "--allow-protected-changes"),
+        low_memory: has_flag(args, "--low-memory"),
+        cancel: None,
     };
     match modes::optimize_bytes(&name, &bytes, &opts) {
         Ok(r) => {
@@ -874,15 +913,7 @@ fn cli_optimize(args: &[String]) {
                     ("model_profile", Value::s(r.after.profile.id())),
                     ("token_exact", Value::Bool(r.after.exact)),
                     ("margin_pct", Value::n(r.after.margin_pct)),
-                    ("preservation", Value::obj(vec![
-                        ("preserved_pct", Value::n((r.preservation.preserved_pct * 10.0).round() / 10.0)),
-                        ("numbers_before", Value::n(r.preservation.numbers_before as f64)),
-                        ("numbers_after", Value::n(r.preservation.numbers_after as f64)),
-                        ("entities_before", Value::n(r.preservation.entities_before as f64)),
-                        ("entities_after", Value::n(r.preservation.entities_after as f64)),
-                        ("math_symbols_before", Value::n(r.preservation.math_symbols_before as f64)),
-                        ("math_symbols_after", Value::n(r.preservation.math_symbols_after as f64)),
-                    ])),
+                    ("preservation", preservation_json(&r.preservation)),
                     ("actions", Value::Arr(r.actions.iter().cloned().map(Value::s).collect())),
                     ("omitted_sections", Value::Arr(r.omitted_sections.iter().cloned().map(Value::s).collect())),
                     ("masked_count", Value::n(r.masked_count as f64)),
@@ -892,10 +923,13 @@ fn cli_optimize(args: &[String]) {
             }
             for w in &r.warnings { eprintln!("Note: {w}"); }
             write_output(args, &r.output, format!(
-                "~{} -> ~{} tokens ({:.1}% reduction, {} profile{}) · preservation {:.1}% (numbers {}/{}, entities {}/{}, math {}/{}) · actions: {}",
+                "~{} -> ~{} tokens ({:.1}% reduction, {} profile{}) · preservation {} (numbers {}/{}, entities {}/{}, math {}/{}) · actions: {}",
                 r.before.tokens, r.after.tokens, r.reduction_pct,
                 r.after.profile.id(), if r.after.exact { ", exact" } else { ", estimate" },
-                r.preservation.preserved_pct,
+                match r.preservation.overall_retention_pct {
+                    Some(p) => format!("{p:.1}%"),
+                    None => "unknown (nothing protected detected)".to_string(),
+                },
                 r.preservation.numbers_after, r.preservation.numbers_before,
                 r.preservation.entities_after, r.preservation.entities_before,
                 r.preservation.math_symbols_after, r.preservation.math_symbols_before,
@@ -1146,6 +1180,12 @@ fn goal_json_value(r: &GoalResult) -> Value {
         ("confidence", Value::n((r.confidence * 1000.0).round() / 1000.0)),
         ("confidence_label", Value::s(r.confidence_label.clone())),
         ("goal_terms", Value::Arr(r.goal_terms.iter().cloned().map(Value::s).collect())),
+        ("subqueries", Value::Arr(r.subqueries.iter().cloned().map(Value::s).collect())),
+        ("intent", Value::s(r.intent.clone())),
+        ("insufficient_evidence", Value::Bool(r.insufficient_evidence)),
+        ("missing_terms", Value::Arr(r.missing_terms.iter().cloned().map(Value::s).collect())),
+        ("contradictions", Value::Arr(r.contradictions.iter().cloned().map(Value::s).collect())),
+        ("cancelled", Value::Bool(r.cancelled)),
         ("matched_terms", Value::Arr(r.matched_terms.iter().cloned().map(Value::s).collect())),
         ("receipt", receipt_json(r)),
         ("manifest", Value::obj(vec![
@@ -1645,7 +1685,7 @@ fn mcp() {
                         let budget = args.get("budget").and_then(|v| v.as_f64()).map(|b| b as usize);
                         match std::fs::read(path) {
                             Ok(bytes) => match modes::optimize_bytes(path, &bytes,
-                                &modes::OptimizeOptions { profile: ModelProfile::Generic, budget, mask: true }) {
+                                &modes::OptimizeOptions { profile: ModelProfile::Generic, budget, mask: true, ..Default::default() }) {
                                 Ok(r) => mcp_text(&format!("{}\n<!-- foldmark optimize: {} -> {} tokens ({:.1}% reduction), preservation {:.1}%, actions: {} -->",
                                     r.output, r.before.tokens, r.after.tokens, r.reduction_pct,
                                     r.preservation.preserved_pct, r.actions.join("; ")), false),

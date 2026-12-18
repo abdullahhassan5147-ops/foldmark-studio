@@ -152,7 +152,9 @@ pub fn count_tokens_sum<'a>(texts: impl Iterator<Item = &'a str>, profile: Model
                 for piece in pretokenize(text, kind) {
                     if let Some(&n) = cache.get(piece) { total += n; continue; }
                     let n = bpe_piece_count(piece.as_bytes(), table);
-                    cache.insert(piece.to_string(), n);
+                    if cache.len() < 100_000 {
+                        cache.insert(piece.to_string(), n);
+                    }
                     total += n;
                 }
             }
@@ -293,7 +295,9 @@ fn bpe_count_kind(text: &str, kind: BpeKind) -> usize {
             continue;
         }
         let n = bpe_piece_count(piece.as_bytes(), table);
-        cache.insert(piece.to_string(), n);
+        if cache.len() < 100_000 {
+            cache.insert(piece.to_string(), n);
+        }
         total += n;
     }
     total
@@ -495,7 +499,7 @@ fn pretokenize(text: &str, kind: BpeKind) -> Vec<&str> {
         }
         // whitespace: \s*[\r\n] | \s+(?!\S) | \s+
         if c.is_whitespace() {
-            let mut j = i;
+            let mut j;
             // \s*[\r\n]: whitespace up to and including last newline in run
             let mut last_newline: Option<usize> = None;
             let mut k = i;

@@ -9,7 +9,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "documentation/release-10.0.0.md"
+      - "documentation/release-10.1.0.md"
       - ".github/workflows/release.yml"
     tags: ["v*"]
   workflow_dispatch:
@@ -18,8 +18,8 @@ permissions:
   contents: write
 
 env:
-  VERSION: "10.0.0"
-  TAG: "v10.0.0"
+  VERSION: "10.1.0"
+  TAG: "v10.1.0"
 
 jobs:
   release:
@@ -62,7 +62,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
           bash android/build-apk.sh
-          cp android/foldmark-studio-10.0.0.apk dist/
+          cp android/foldmark-studio-10.1.0.apk dist/
 
       - name: Build MiniLM smart pack (pinned upstream, Apache-2.0)
         run: |
@@ -87,8 +87,8 @@ jobs:
 
       - name: Source zip + checksums
         run: |
-          git archive --format=zip --prefix="foldmark-studio-10.0.0/" -o dist/foldmark-studio-10.0.0-source.zip HEAD
-          cd dist && sha256sum Foldmark-Studio-10.0.0-Setup.exe foldmark.exe foldmark-studio-10.0.0.apk foldmark-studio-10.0.0-source.zip foldmark-minilm-l6-v2.fmpack foldmark-multilingual-l12.fmpack > SHA256SUMS.txt
+          git archive --format=zip --prefix="foldmark-studio-10.1.0/" -o dist/foldmark-studio-10.1.0-source.zip HEAD
+          cd dist && sha256sum Foldmark-Studio-10.1.0-Setup.exe foldmark.exe foldmark-studio-10.1.0.apk foldmark-studio-10.1.0-source.zip foldmark-minilm-l6-v2.fmpack foldmark-multilingual-l12.fmpack > SHA256SUMS.txt
           ls -la
 
       - name: Budget gate (sizes, zero-permission APK, packs not bundled)
@@ -100,8 +100,8 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
-            gh release edit "$TAG" --title "Foldmark Studio 10.0.0" --notes-file documentation/release-10.0.0.md
+            gh release edit "$TAG" --title "Foldmark Studio 10.1.0" --notes-file documentation/release-10.1.0.md
           else
-            gh release create "$TAG" dist/* --title "Foldmark Studio 10.0.0" --notes-file documentation/release-10.0.0.md
+            gh release create "$TAG" dist/* --title "Foldmark Studio 10.1.0" --notes-file documentation/release-10.1.0.md
           fi
           gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[].name]}'

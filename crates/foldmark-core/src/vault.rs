@@ -208,7 +208,9 @@ pub struct VaultExport {
 pub fn export_vault(index: &Index, name: &str, role: Role,
                     expires_days: u64, passphrase: Option<&str>) -> VaultExport {
     let created = now_secs();
-    let expires = if expires_days > 0 { created + expires_days * 86_400 } else { 0 };
+    let expires = if expires_days > 0 {
+        created.saturating_add(expires_days.saturating_mul(86_400))
+    } else { 0 };
     let mut docs_json = Vec::new();
     let mut flagged = Vec::new();
     let mut titles = Vec::new();
@@ -327,7 +329,12 @@ pub fn import_vault(index: &mut Index, bundle: &str,
     let salt = b64_decode(v.get("kdf").and_then(|k| k.get("salt_b64"))
         .and_then(|x| x.as_str()).unwrap_or(""))?;
     let iterations = v.get("kdf").and_then(|k| k.get("iterations"))
-        .and_then(|x| x.as_f64()).unwrap_or(PBKDF2_ITERATIONS as f64) as u32;
+        .and_then(|x| x.as_f64()).unwrap_or(PBKDF2_ITERATIONS as f64);
+    // a hostile bundle must not pin the CPU for hours in PBKDF2
+    if !(1.0..=2_000_000.0).contains(&iterations) {
+        return Err("vault: implausible KDF iteration count".into());
+    }
+    let iterations = iterations as u32;
     let key_material: Vec<u8> = if manifest.encrypted {
         let p = passphrase.ok_or("vault is encrypted: passphrase required")?;
         pbkdf2_hmac_sha256(p.as_bytes(), &salt, iterations).to_vec()
@@ -360,6 +367,9 @@ pub fn import_vault(index: &mut Index, bundle: &str,
     let payload = crate::json::parse(&plain).map_err(|e| format!("vault: bad payload ({e})"))?;
     let docs = payload.get("documents").and_then(|d| d.as_arr())
         .ok_or("vault: payload has no documents")?.clone();
+    if docs.len() > 10_000 {
+        return Err("vault: implausible document count".into());
+    }
     let (mut added_docs, mut added_chunks) = (0usize, 0usize);
     for d in &docs {
         let title = d.get("title").and_then(|x| x.as_str()).unwrap_or("untitled");

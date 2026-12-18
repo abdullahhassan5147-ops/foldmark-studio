@@ -76,7 +76,13 @@ const DIST_EXTRA: [u32; 30] = [
 ];
 const CLEN_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
-fn inflate_block(bits: &mut Bits, lit: &Huffman, dist: &Huffman, out: &mut Vec<u8>) -> Result<(), String> {
+/// Hard output ceiling for any single inflate. A 64 MB input file
+/// must not expand to half a gigabyte in RAM (the old cap was
+/// 512 MB and stored blocks bypassed it entirely).
+pub const MAX_INFLATE_BYTES: usize = 128 * 1024 * 1024;
+
+fn inflate_block(bits: &mut Bits, lit: &Huffman, dist: &Huffman, out: &mut Vec<u8>,
+                 max_out: usize) -> Result<(), String> {
     loop {
         let sym = lit.decode(bits)?;
         match sym {
@@ -98,14 +104,19 @@ fn inflate_block(bits: &mut Bits, lit: &Huffman, dist: &Huffman, out: &mut Vec<u
             }
             _ => return Err("inflate: bad symbol".into()),
         }
-        if out.len() > 512 * 1024 * 1024 { return Err("inflate: output too large".into()); }
+        if out.len() > max_out { return Err("inflate: output too large".into()); }
     }
 }
 
 /// Raw DEFLATE stream.
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
+    inflate_capped(data, MAX_INFLATE_BYTES)
+}
+
+pub fn inflate_capped(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
     let mut bits = Bits::new(data);
-    let mut out = Vec::with_capacity(data.len() * 3);
+    // bounded preallocation: never trust the input size x3
+    let mut out = Vec::with_capacity(data.len().saturating_mul(3).min(1 << 20).min(max_out));
     loop {
         let last = bits.get(1)?;
         let btype = bits.get(2)?;
@@ -116,6 +127,7 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
                 let len = u16::from_le_bytes([data[bits.pos], data[bits.pos + 1]]) as usize;
                 bits.pos += 4;
                 if bits.pos + len > data.len() { return Err("inflate: truncated stored".into()); }
+                if out.len() + len > max_out { return Err("inflate: output too large".into()); }
                 out.extend_from_slice(&data[bits.pos..bits.pos + len]);
                 bits.pos += len;
             }
@@ -125,7 +137,7 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
                 for l in lit_len.iter_mut().take(280).skip(256) { *l = 7; }
                 let lit = Huffman::new(&lit_len);
                 let dist = Huffman::new(&[5u8; 30]);
-                inflate_block(&mut bits, &lit, &dist, &mut out)?;
+                inflate_block(&mut bits, &lit, &dist, &mut out, max_out)?;
             }
             2 => {
                 let hlit = bits.get(5)? as usize + 257;
@@ -154,18 +166,20 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
                         }
                         17 => {
                             let rep = 3 + bits.get(3)? as usize;
-                            i = (i + rep).min(total);
+                            if i + rep > total { return Err("inflate: length overflow".into()); }
+                            i += rep;
                         }
                         18 => {
                             let rep = 11 + bits.get(7)? as usize;
-                            i = (i + rep).min(total);
+                            if i + rep > total { return Err("inflate: length overflow".into()); }
+                            i += rep;
                         }
                         _ => return Err("inflate: bad code length symbol".into()),
                     }
                 }
                 let lit = Huffman::new(&lengths[..hlit]);
                 let dist = Huffman::new(&lengths[hlit..]);
-                inflate_block(&mut bits, &lit, &dist, &mut out)?;
+                inflate_block(&mut bits, &lit, &dist, &mut out, max_out)?;
             }
             _ => return Err("inflate: reserved block type".into()),
         }
@@ -176,8 +190,12 @@ pub fn inflate(data: &[u8]) -> Result<Vec<u8>, String> {
 
 /// zlib stream (2-byte header + DEFLATE + Adler-32). Falls back to raw.
 pub fn unzlib(data: &[u8]) -> Result<Vec<u8>, String> {
+    unzlib_capped(data, MAX_INFLATE_BYTES)
+}
+
+pub fn unzlib_capped(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
     if data.len() > 2 && (data[0] & 0x0f) == 8 {
-        inflate(&data[2..])
+        inflate_capped(&data[2..], max_out)
     } else if data.len() > 18 && data[0] == 0x1f && data[1] == 0x8b {
         // gzip: skip header (no extra/name/comment handling beyond flags)
         let flg = data[3];
@@ -185,15 +203,16 @@ pub fn unzlib(data: &[u8]) -> Result<Vec<u8>, String> {
         if flg & 0x04 != 0 {
             if pos + 2 > data.len() { return Err("gzip truncated".into()); }
             let xlen = u16::from_le_bytes([data[pos], data[pos + 1]]) as usize;
-            pos += 2 + xlen;
+            pos = pos.checked_add(2 + xlen).ok_or("gzip truncated")?;
+            if pos > data.len() { return Err("gzip truncated".into()); }
         }
         if flg & 0x08 != 0 { while pos < data.len() && data[pos] != 0 { pos += 1; } pos += 1; }
         if flg & 0x10 != 0 { while pos < data.len() && data[pos] != 0 { pos += 1; } pos += 1; }
         if flg & 0x02 != 0 { pos += 2; }
         if pos >= data.len() { return Err("gzip truncated".into()); }
-        inflate(&data[pos..])
+        inflate_capped(&data[pos..], max_out)
     } else {
-        inflate(data)
+        inflate_capped(data, max_out)
     }
 }
 
@@ -205,6 +224,13 @@ mod tests {
         // final stored block "hello": 01 05 00 FA FF + bytes
         let data = [1u8, 5, 0, 0xFA, 0xFF, b'h', b'e', b'l', b'l', b'o'];
         assert_eq!(inflate(&data).unwrap(), b"hello");
+    }
+    #[test]
+    fn stored_block_respects_cap() {
+        // regression: stored blocks bypassed the output cap entirely
+        let data = [1u8, 5, 0, 0xFA, 0xFF, b'h', b'e', b'l', b'l', b'o'];
+        assert!(inflate_capped(&data, 4).is_err());
+        assert_eq!(inflate_capped(&data, 5).unwrap(), b"hello");
     }
     #[test]
     fn zlib_roundtrip_known() {

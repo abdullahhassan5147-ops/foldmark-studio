@@ -3,39 +3,87 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark — clip &amp; package</title>
+<title>Foldmark — package for any AI</title>
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
 <main>
   <h1><span class="fold">Fold</span>mark</h1>
-  <p class="sub">Clip this page or selection, then package your clips for any AI.
-  Everything stays in this browser until you copy or download it.</p>
+  <p class="sub">Files in, one cited package out — for ChatGPT, Gemini, Claude,
+  Muse, or any AI chat. Nothing is inserted or sent anywhere until you preview
+  it and approve it below.</p>
+  <p class="note" id="tab-note" aria-live="polite">Checking the current tab…</p>
 
-  <button id="clip" type="button">Clip selection / page</button>
+  <h2><span class="n">i.</span> Add files, or clip this page</h2>
+  <div class="dropzone" id="dropzone">
+    <p><b>Drop text files here</b></p>
+    <p class="small">Read in this popup only. PDFs and binaries need the local
+    daemon — index the folder in Foldmark instead.</p>
+    <button id="pick" type="button" class="quiet">Choose files</button>
+    <input type="file" id="file-input" multiple hidden>
+  </div>
+  <ul id="sources" class="sources"></ul>
+  <div class="row">
+    <button id="clip" type="button" class="quiet">Clip selection / page</button>
+    <button id="clear" type="button" class="quiet">Clear all sources</button>
+  </div>
   <p class="note" id="clip-note" aria-live="polite"></p>
 
-  <h2>Your clips <span id="clip-count" class="small"></span></h2>
-  <ul id="clips"></ul>
-  <p class="empty" id="clips-empty">No clips yet. Select text on a page, then clip it.</p>
+  <fieldset class="source-mode">
+    <legend>Package from</legend>
+    <label><input type="radio" name="source-mode" value="local" checked>
+      Selected files &amp; clips (in this popup)</label>
+    <label><input type="radio" name="source-mode" value="daemon">
+      Indexed folder via local daemon (full engine)</label>
+    <p class="small" id="daemon-note">Daemon mode needs <code>foldmark serve</code>
+    running on this computer and your permission for 127.0.0.1:8765 — asked only
+    when you choose it. Without the daemon, local mode still works on text files.</p>
+  </fieldset>
 
-  <label for="goal">Goal for the package</label>
-  <textarea id="goal" placeholder="e.g. Summarise what these pages say about token budgets"></textarea>
+  <h2><span class="n">ii.</span> Goal, AI, budget</h2>
+  <label for="goal">Goal</label>
+  <textarea id="goal" placeholder="e.g. Summarise what these files say about token budgets"></textarea>
+  <label for="target">AI you are sending to</label>
+  <select id="target">
+    <option value="chatgpt">ChatGPT</option>
+    <option value="gemini">Gemini</option>
+    <option value="claude">Claude</option>
+    <option value="muse">Muse</option>
+    <option value="other" selected>Other AI chat</option>
+  </select>
   <label for="budget">Token budget (estimate)</label>
-  <input id="budget" type="number" value="8000" min="200" step="100">
+  <div class="budget-row">
+    <input id="budget-range" type="range" min="500" max="64000" step="500" value="8000"
+      aria-label="Token budget slider">
+    <input id="budget" type="number" value="8000" min="200" max="1000000" step="100">
+  </div>
+  <p class="small" id="budget-note"></p>
 
+  <h2><span class="n">iii.</span> Preview, then approve</h2>
+  <button id="preview" type="button">Preview package</button>
+  <p class="receipt" id="receipt" aria-live="polite"></p>
+  <label for="preview-text">Package preview — read it before sharing</label>
+  <textarea id="preview-text" readonly rows="10"
+    placeholder="Your package will appear here. Nothing has been shared yet."></textarea>
+  <label class="approve">
+    <input type="checkbox" id="approve" disabled>
+    <span>I reviewed this package and approve inserting it into the current
+    page's chat box. Foldmark will not press Send — that stays yours.</span>
+  </label>
   <div class="actions">
-    <button id="copy" type="button">Copy package</button>
-    <button id="download" type="button" class="quiet">Download .md</button>
-    <button id="clear" type="button" class="quiet">Clear clips</button>
+    <button id="insert" type="button" disabled>Insert into chat box</button>
+    <button id="copy" type="button" class="quiet" disabled>Copy instead</button>
+    <button id="download" type="button" class="quiet" disabled>Download .md</button>
   </div>
   <p class="note" id="pkg-note" aria-live="polite"></p>
-  <p class="receipt" id="receipt" aria-live="polite"></p>
-  <p class="small">Honest scope: this skeleton packages clips locally as Markdown.
-  Save the .md into a folder Foldmark indexes, or paste the package into any AI chat.
-  It does not scrape pages behind logins, read other tabs, or upload anything.
-  Image/diagram token plans and the private support queue live in the desktop app (<code>foldmark image</code>, <code>foldmark support</code>). Support: <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml" target="_blank" rel="noopener">write to us</a>
-  (GitHub issues are public).</p>
+
+  <p class="small">Honest scope: local mode ranks dropped text with a small
+  keyword ranker in this popup — it is not the full Foldmark engine, and token
+  counts are estimates. Daemon mode uses your indexed folders with citations,
+  masking and receipts. No login scraping, no reading other tabs, no uploads,
+  no analytics. Support:
+  <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml"
+     target="_blank" rel="noopener">write to us</a> (GitHub issues are public).</p>
 </main>
 <script src="popup.js"></script>
 </body>

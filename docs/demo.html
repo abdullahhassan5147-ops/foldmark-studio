@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 10.0 — sample demo (runs in your browser)</title>
+<title>Foldmark Studio 10.1 — sample demo (runs in your browser)</title>
 <meta name="description" content="A real, working sample demo of Foldmark: pick a goal and a token budget, and watch a cited context package being assembled from an embedded sample folder, entirely in your browser. Nothing is uploaded.">
 <style>
 /* Foldmark 9.0 colour theory (evolved from 7.0, same material, clearer jobs).
@@ -143,8 +143,7 @@ kbd{font:11px var(--mono);border:1px solid var(--rule);border-bottom-width:2px;b
 .meter-top .used{font:600 21px var(--serif);font-variant-numeric:tabular-nums}
 .meter-top .of{font-size:13.5px;color:var(--muted)}
 .meter{height:6px;background:var(--rule-soft);border-radius:99px;overflow:hidden;margin-top:7px;position:relative}
-.meter::after{content:"";position:absolute;inset:0;
-  background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--sheet) calc(10% - 1px) 10%)}
+.meter::after{content:"";position:absolute;inset:0}
 .meter i{display:block;height:100%;background:var(--green);border-radius:99px;transition:width .5s ease}
 .manifest{display:flex;gap:10px 22px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
 .manifest b{color:var(--ink-2);font-weight:600}
@@ -346,6 +345,27 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
 .pack-row .desc{grid-column:1/-1;color:var(--ink-2);font-size:13.5px}
 .stamp{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;border:1.5px solid var(--green);color:var(--green);border-radius:3px;padding:2px 8px;white-space:nowrap}
 .stamp.optional{border-color:#7a5a12;color:#7a5a12}
+
+/* 10.1 demo: low-confidence banner + preservation ledger. Solid colours only. */
+.confidence{display:none;border-inline-start:3px solid var(--ochre,#7a5a12);
+  background:var(--ochre-wash,#f3ead2);padding:14px 16px;margin:0 0 18px;border-radius:0 4px 4px 0}
+.confidence.on{display:block}
+.confidence.none{border-inline-start-color:var(--rust);background:var(--rust-wash)}
+.confidence b{font:600 16px var(--serif)}
+.confidence p{margin:4px 0 0;font-size:13.5px;color:var(--ink-2)}
+.preservation{margin-top:34px}
+.preservation table{width:100%;border-collapse:collapse;font-size:13.5px}
+.preservation th{text-align:start;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--muted);padding:0 12px 8px 0;border-bottom:1px solid var(--rule)}
+.preservation td{padding:8px 12px 8px 0;border-bottom:1px solid var(--rule-soft);vertical-align:top}
+.preservation td.num,.preservation th.num{text-align:end;font-variant-numeric:tabular-nums}
+.preservation .unknown{color:var(--muted);font-style:italic}
+.math-example{border:1px dashed var(--slate,#31597a);border-radius:4px;padding:14px 16px;margin-top:16px}
+.math-example h3{font:600 15px var(--serif);margin:0 0 6px}
+.math-example code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;
+  font:13px/1.6 var(--mono);background:var(--sheet-2,var(--sheet));padding:10px 12px;border-radius:4px;margin:8px 0}
+.math-example p{font-size:13px;color:var(--ink-2);margin:4px 0 0}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 </style>
 <style>/* 10.0 publish fix: Nastaliq needs tall line-height; untranslated English stays LTR in RTL mode */
 [dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3{line-height:2.05}
@@ -358,7 +378,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
 <header>
   <div class="wrap masthead">
     <p class="wordmark"><a href="index.html"><span class="fold">Fold</span>mark Studio</a></p>
-    <span class="version">10.0</span>
+    <span class="version">10.1</span>
     <nav aria-label="Site">
       <a href="index.html#how" data-i18n="how">How it works</a>
       <a href="demo.html" aria-current="page" data-i18n="demo">Sample demo</a>
@@ -373,7 +393,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
   <div class="opening">
     <p class="kicker">Not a screenshot. Not a video. The real loop, on sample files.</p>
     <h1>Try the idea here: <em>a goal, a budget, a cited package.</em></h1>
-    <p class="lede">Below is a small sample folder — seven documents, embedded in this page.
+    <p class="lede">Below is a small sample folder — ten documents, embedded in this page, calculus notes included.
       Pick a goal (or write your own), set a token budget, and this page will rank the
       passages, assemble a package that fits, cite every passage, explain why each one
       is in, and list what was left out and why. <strong>That is the whole product idea,
@@ -381,7 +401,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
     <p class="honest"><strong>Honest naming:</strong> this is a <em>sample demo</em>. It runs
       entirely in your browser — nothing is uploaded, and it works offline once loaded —
       but it is a simplified stand-in for the real engine: BM25 ranking in JavaScript over
-      seven embedded documents, not Foldmark indexing your own folders. The installed app
+      ten embedded documents, not Foldmark indexing your own folders. The installed app
       does the same job on your files, with more formats, secret masking, sessions and an
       audit trail. If this page ever fails to demonstrate anything, that is a bug —
       <a href="index.html#complaints">tell us</a>.</p>
@@ -452,10 +472,10 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
         </div>
         <div class="controls">
           <div>
-            <label class="label" for="budget">Token budget — a ceiling, not a target</label>
+            <label class="label" for="budget" data-i18n="budget-ceiling">Token budget — a ceiling, not a target</label>
             <div class="budget-row">
               <input type="range" id="budget-range" min="200" max="4000" step="50" value="900" aria-label="Token budget slider">
-              <span class="budget-num"><input type="number" id="budget" min="100" max="100000" step="50" value="900"></span>
+              <span class="budget-num"><input type="number" id="budget" min="200" max="4000" step="50" value="900"></span>
             </div>
             <p class="note" id="budget-note"></p>
           </div>
@@ -494,6 +514,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
       <h2 class="sec" id="result-h" data-i18n="package">The package</h2>
       <p class="sec-sub">Assembled just now, in this tab, from the sample folder above.
         Read it before you would paste it anywhere — that habit is the point.</p>
+      <div class="confidence" id="confidence-banner" role="alert"></div>
       <div class="meter-top">
         <span class="used" id="meter-used">–</span>
         <span class="of" id="meter-of"></span>
@@ -509,18 +530,20 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
 
       <pre class="package" id="package" tabindex="0" aria-label="Assembled sample context package"></pre>
       <div class="actions" style="margin-top:16px">
-        <button class="btn" type="button" id="copy-btn">Copy package</button>
+        <button class="btn" type="button" id="copy-btn" data-i18n="copy-package-btn">Copy package</button>
         <button class="btn quiet" type="button" id="download-btn">Download as file</button>
         <span class="note" id="copy-note" aria-live="polite" style="margin:0"></span>
       </div>
 
-      <h2 class="sec" style="margin-top:38px;font-size:19px">What went in, and why</h2>
+      <div class="preservation" id="preservation"></div>
+
+      <h2 class="sec" style="margin-top:38px;font-size:19px" data-i18n="went-in">What went in, and why</h2>
       <ol class="evidence" id="evidence"></ol>
       <p class="empty" id="evidence-empty" hidden>Nothing in the sample folder bears on that goal
         strongly enough. In the real app you would widen the goal, raise the budget, or pin a
         document — try one of the ready-made goals to see a full package.</p>
 
-      <h2 class="sec" style="margin-top:34px;font-size:19px">What was left out</h2>
+      <h2 class="sec" style="margin-top:34px;font-size:19px" data-i18n="left-out">What was left out</h2>
       <p class="sec-sub">Considered, then set aside — each with its reason. A package you can
         audit is worth more than a bigger one you cannot.</p>
       <ul class="omitted" id="omitted"></ul>
@@ -529,10 +552,10 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
   </div>
 
   <p class="next">That loop — folder, goal, budget, cited package, leftovers explained — is
-    Foldmark. The <a href="index.html#get">installed 10.0 app</a> runs it on your own files,
+    Foldmark. The <a href="index.html#get">installed app</a> runs it on your own files,
     offline, with the full engine: more formats, a living index that notices edits, secret
     masking, sessions that send only what changed, and an audit trail.
-    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">Download Foldmark Studio 10.0.0</a>
+    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0">Download Foldmark Studio 10.1.0 (current release)</a>
     when the sample folder stops being enough — it will, quickly, and that is rather the point.</p>
 
   <p class="ornament" aria-hidden="true">§ &nbsp;§ &nbsp;§</p>
@@ -540,7 +563,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
 
 <footer>
   <div class="wrap">
-    <span>Foldmark Studio 10.0 — sample demo</span>
+    <span>Foldmark Studio 10.1 — sample demo</span>
     <span class="colophon">Paper, ink, clothbound green, pencil rust.</span>
     <span class="spacer"></span>
     <span><a href="index.html">Website</a> · <a href="index.html#support">Support</a> ·
@@ -691,7 +714,7 @@ Indexing, ranking and packaging happen on the user's own machine. The daemon lis
 Text that looks like a key, token or password is redacted at index time, before it is stored, so it cannot slip into a package later by accident. Masking happens locally, like everything else. The audit trail records that a package was made, its goal and its checksum, but never the content of the package itself.
 
 ## You see what leaves
-A package is plain text the user can read before pasting it anywhere. The omitted list shows what was considered and withheld. Once a package is pasted into a cloud AI chat, that chat's privacy terms apply to what was pasted — Foldmark's job is to make the pasted slice the smallest, most relevant one, and to make sure the user knows exactly what was in it.`}
+A package is plain text the user can read before pasting it anywhere. The omitted list shows what was considered and withheld. Once a package is pasted into a cloud AI chat, that chat's privacy terms apply to what was pasted — Foldmark's job is to make the pasted slice the smallest, most relevant one, and to make sure the user knows exactly what was in it.`},
 { path:"sample/vaults-and-packs.md", kind:"md", title:"Vaults, packs and image plans (10.0)",
   body:`# Vaults, packs and image plans
 
@@ -703,6 +726,34 @@ Core is complete offline. Two optional packs add neural retrieval: MiniLM Englis
 
 ## Image and diagram plans
 Sending an image to a vision model costs tokens per model family; the estimates are labelled with their formulas. Resizing the long side to about 1024-1568 pixels keeps diagram text readable at a lower cost, and OCR or diagram text usually costs far fewer tokens than the image itself. SVG, Mermaid, DOT and PlantUML diagrams are indexed by their labels and edges.`},
+{ path:"sample/calculus-notes.md", kind:"md", title:"Calculus notes — integrals and limits",
+  body:`# Calculus notes
+
+## The definite integral
+The definite integral of f from a to b is the limit of Riemann sums:
+$$\\int_a^b f(x)\\,dx = \\lim_{n\\to\\infty} \\sum_{i=1}^{n} f(x_i^*)\\,\\Delta x$$
+If F is an antiderivative of f, the Fundamental Theorem says
+$\\int_a^b f(x)\\,dx = F(b) - F(a)$. For example
+$\\int_0^1 x^2\\,dx = \\left[\\frac{x^3}{3}\\right]_0^1 = \\frac{1}{3}$.
+
+## Derivatives to know cold
+The derivative of $\\sin(x)$ is $\\cos(x)$, and by the chain rule
+$\\frac{d}{dx} e^{3x} = 3e^{3x}$. The product rule:
+$(uv)' = u'v + uv'$. A stationary point satisfies $f'(x) = 0$ and the
+second derivative test uses the sign of $f''(x)$ at that point.
+
+## Values table
+| x | sin(x) | cos(x) | e^x |
+|---|--------|--------|-----|
+| 0 | 0.000 | 1.000 | 1.000 |
+| 0.5 | 0.479 | 0.878 | 1.649 |
+| 1.0 | 0.841 | 0.540 | 2.718 |
+
+## Limits and continuity
+$\\lim_{x\\to 0} \\frac{\\sin x}{x} = 1$. A function is continuous at c when
+$\\lim_{x\\to c} f(x) = f(c)$. The epsilon-delta definition: for every
+$\\varepsilon > 0$ there is a $\\delta > 0$ such that
+$|x-c| < \\delta$ implies $|f(x)-f(c)| < \\varepsilon$.`},
 { path:"sample/urdu-notes.md", kind:"md", title:"اردو نوٹس — امتحان اور فیس",
   body:`# امتحان کی تیاری
 
@@ -719,7 +770,8 @@ const PRESETS = [
   "Why is the Windows installer unsigned, and what is the signing plan?",
   "What does the studio spend each month, and where could it save?",
   "How do shared vaults and language packs work?",
-  "امتحان کب ہے اور فیس کی آخری تاریخ کیا ہے؟"
+  "امتحان کب ہے اور فیس کی آخری تاریخ کیا ہے؟",
+  "What is the definite integral, and what does the Fundamental Theorem say?"
 ];
 
 /* ---------- chunking: headings + paragraphs, with line numbers ---------- */
@@ -861,8 +913,14 @@ function assemble(goal, budget){
   const topCoverage = ranked.length ? ranked[0].coverage : 0;
   const confidence = !ranked.length || topCoverage < 0.34 ? "none"
     : topCoverage < 0.6 ? "low" : "ok";
-  return {included, omitted, untouched, used, budget, pkg, best,
-          consideredCount: ranked.length, topCoverage, confidence,
+  const matchedTerms = ranked.length ? ranked[0].matched.map(m => m.term) : [];
+  const warnPkg = confidence === "ok" ? pkg
+    : pkg.replace("Answer only from the evidence below",
+        "WARNING — " + (confidence === "none" ? "insufficient evidence" : "low confidence") +
+        ": only " + Math.round(topCoverage*100) + "% of the goal terms matched this folder. " +
+        "Say plainly where evidence runs out; do not fill gaps from memory.\nAnswer only from the evidence below");
+  return {included, omitted, untouched, used, budget, pkg: warnPkg, best,
+          consideredCount: ranked.length, topCoverage, confidence, matchedTerms,
           goalTermCount: ranked.length ? ranked[0].goalTermCount : 0};
 }
 
@@ -902,14 +960,38 @@ function budgetHint(){
     v <= 1200 ? "A firm ceiling, not a target. If the honest evidence is smaller, the package is too." :
                 "Roomy for this small folder. Relevance still decides; the budget only caps.";
 }
-range.addEventListener("input", () => { budgetEl.value = range.value; budgetHint(); });
-budgetEl.addEventListener("input", () => {
-  range.value = Math.min(4000, Math.max(200, Number(budgetEl.value) || 900)); budgetHint();
+function profileNote(){
+  const sel = $("model-profile");
+  const margin = Number(sel.options[sel.selectedIndex].dataset.margin) || 8;
+  const requested = Number(budgetEl.value) || 900;
+  const effective = Math.max(100, Math.floor(requested * (1 - margin / 100)));
+  $("profile-note").textContent =
+    sel.value + " profile: " + margin + "% safety margin withheld — packages are built to " +
+    fmt(effective) + " of your " + fmt(requested) + "-token ceiling. Counts remain estimates.";
+}
+function syncBudget(from){
+  if(from === "range"){ budgetEl.value = range.value; }
+  else {
+    const raw = budgetEl.value.trim();
+    if(raw === "" || isNaN(Number(raw))) return; /* mid-typing: do not jump */
+    range.value = Math.min(4000, Math.max(200, Number(raw)));
+  }
+  range.setAttribute("aria-valuetext", fmt(Number(budgetEl.value)||0) + " tokens");
+  document.querySelectorAll("[data-budget]").forEach(x =>
+    x.setAttribute("aria-pressed", Number(x.dataset.budget) === Number(budgetEl.value) ? "true" : "false"));
+  budgetHint(); profileNote();
+}
+range.addEventListener("input", () => syncBudget("range"));
+budgetEl.addEventListener("input", () => syncBudget("number"));
+budgetEl.addEventListener("change", () => {
+  budgetEl.value = Math.min(4000, Math.max(200, Number(budgetEl.value) || 900));
+  syncBudget("number");
 });
+$("model-profile").addEventListener("change", profileNote);
 document.querySelectorAll("[data-budget]").forEach(b => b.addEventListener("click", () => {
-  budgetEl.value = b.dataset.budget; range.value = b.dataset.budget; document.querySelectorAll("[data-budget]").forEach(x=>x.setAttribute("aria-pressed", x===b ? "true":"false")); budgetHint(); run();
+  budgetEl.value = b.dataset.budget; syncBudget("number"); run();
 }));
-budgetHint();
+syncBudget("number");
 
 /* ---------- run + render result ---------- */
 let lastPackage = "";
@@ -978,6 +1060,84 @@ function assembleMode(mode, budget){
           consideredCount: CHUNKS.length};
 }
 
+
+/* Low-confidence state: a banner a person cannot miss, plus the warning is
+   written into the package itself so it travels with the paste. */
+function renderConfidence(r){
+  const banner = $("confidence-banner");
+  if(fmMode !== "goal" || !r.confidence || r.confidence === "ok"){
+    banner.className = "confidence"; banner.innerHTML = ""; return;
+  }
+  const pct = Math.round((r.topCoverage || 0) * 100);
+  banner.className = "confidence on" + (r.confidence === "none" ? " none" : "");
+  const ur = document.documentElement.lang === "ur";
+  if(ur){
+    banner.innerHTML = r.confidence === "none"
+      ? `<b>ناکافی شواہد — اسے جواب نہ سمجھیں۔</b>
+         <p>آپ کے مقصد کے صرف ${pct}% الفاظ نمونہ فولڈر سے ملے۔ یہ انتباہ پیکج کے عنوان میں بھی لکھا ہے۔
+         مقصد وسیع کریں، دستاویزات کے الفاظ استعمال کریں، یا اوپر سے تیار مقصد آزمائیں۔</p>`
+      : `<b>کم اعتماد۔</b>
+         <p>مقصد کا صرف کچھ حصہ ملا (${pct}% الفاظ)۔ پیکج کے عنوان میں بھی یہ لکھا ہے۔
+         بھروسا کرنے سے پہلے چھوڑی گئی فہرست دیکھیں۔</p>`;
+    return;
+  }
+  banner.innerHTML = r.confidence === "none"
+    ? `<b>Insufficient evidence — do not treat this as an answer.</b>
+       <p>Only ${pct}% of your goal terms matched anything in the sample folder
+       (${(r.matchedTerms||[]).length} of ${r.goalTermCount || 0} terms). The package carries
+       this warning in its header. Widen the goal, use words the documents use,
+       or try a ready-made goal above. In the real app you would also pin a document.</p>`
+    : `<b>Low confidence.</b>
+       <p>Only part of your goal matched (${pct}% of goal terms). Relevance is normalised
+       by goal-term coverage, so one matched word cannot read as 100%. The package header
+       says so too. Check the omitted list before trusting the slice.</p>`;
+}
+
+/* Preservation report (demo): exact-occurrence counts of protected material
+   in the whole sample folder vs in this package. Descriptive, not a score:
+   in Goal mode dropping irrelevant numbers is the point. A type absent from
+   the source is "unknown", never 100%. */
+function countAll(text, re){ return (String(text).match(re) || []).length; }
+function renderPreservation(r){
+  const source = DOCS.map(d => d.body).join("\n");
+  const pkg = r.pkg;
+  const types = [
+    ["Formulas (LaTeX)", /\$\$[^$]+\$\$|\$[^$\n]+\$/g],
+    ["Numbers (incl. decimals)", /\b\d+(?:\.\d+)?\b/g],
+    ["Table rows", /^\|.*\|$/gm],
+    ["Headings", /^#{1,6}\s.+$/gm],
+    ["Code definitions/constants", /^(?:def\s+\w+|[A-Z][A-Z_]{2,}\s*=)/gm],
+  ];
+  const rows = types.map(([label, re]) => {
+    const src = countAll(source, re), got = countAll(pkg, re);
+    const cell = src === 0
+      ? '<span class="unknown">unknown — none in source</span>'
+      : Math.min(100, Math.round(got / src * 100)) + "%";
+    return `<tr><td>${label}</td><td class="num">${fmt(src)}</td><td class="num">${fmt(got)}</td><td class="num">${cell}</td></tr>`;
+  }).join("");
+  const citeRow = `<tr><td>Passages carrying a citation</td><td class="num">${fmt(r.included.length)}</td>
+    <td class="num">${fmt(r.included.length)}</td><td class="num">${r.included.length ? "100%" : '<span class="unknown">unknown — none included</span>'}</td></tr>`;
+  /* worked math example: one formula, checked verbatim */
+  const formula = "$$\\int_a^b f(x)\\,dx = \\lim_{n\\to\\infty} \\sum_{i=1}^{n} f(x_i^*)\\,\\Delta x$$";
+  const inPkg = pkg.includes(formula);
+  const mathTok = estTokens(formula);
+  $("preservation").innerHTML = `
+    <h2 class="sec" style="font-size:19px" data-i18n="preservation-h">Preservation report</h2>
+    <p class="sec-sub" data-i18n="preservation-sub">Exact counts of protected material in the whole sample folder versus this package. Descriptive, not a score to maximise — in Goal mode, leaving irrelevant numbers out is the point. Absent from the source means unknown, never 100%.</p>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Protected material</th><th class="num">In source</th><th class="num">In package</th><th class="num">Preserved</th></tr></thead>
+      <tbody>${rows}${citeRow}</tbody></table></div>
+    <div class="math-example">
+      <h3>Worked example — one formula, checked verbatim</h3>
+      <code>${esc(formula)}</code>
+      <p>From <span class="mono">sample/calculus-notes.md</span>, ~${fmt(mathTok)} estimated tokens.
+      In this package: <b>${inPkg ? "yes — character-for-character identical to the source" : "no — this goal/budget did not include it; it is listed under what was left out or never matched"}</b>.
+      Try the calculus ready-made goal, or Convert mode, and watch this line change.
+      Extraction that mangles a formula is a bug in the real app, and this is how you would catch it.</p>
+    </div>`;
+  if(window.__fmApplyLang) window.__fmApplyLang();
+}
+
 function run(){
   const goal = goalEl.value.trim(), note = $("run-note");
   if(!goal && fmMode === "goal"){
@@ -1016,6 +1176,8 @@ function run(){
     `<div><dt data-i18n="engine">Engine</dt><dd>core (sample)<small>BM25 in this tab, ${ms} ms — not a model pack</small></dd></div></dl>`;
   if(window.__fmApplyLang) window.__fmApplyLang();
   $("package").textContent = r.pkg;
+  renderConfidence(r);
+  renderPreservation(r);
 
   $("evidence-empty").hidden = r.included.length > 0 && r.confidence === "ok";
   if(r.confidence !== "ok"){
@@ -1122,7 +1284,11 @@ var UR = {
  "sample-folder":"نمونہ فولڈر","goal-h":"مقصد بیان کریں، بجٹ مقرر کریں",
  "receipt-note":"ٹوکن گنتی اندازہ ہے؛ بچت کا موازنہ پورے فولڈر کو بھیجنے سے ہے۔",
  "receipt-absent":"اس انجن نے رسید کے اعداد نہیں دیے — اوپر بجٹ اور خلاصہ ہی دستیاب ثبوت ہے۔",
- "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن ابھی انگریزی میں ہے۔"
+ "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن ابھی انگریزی میں ہے۔",
+ "went-in":"کیا شامل ہوا، اور کیوں","left-out":"کیا چھوڑا گیا",
+ "budget-ceiling":"ٹوکن بجٹ — حد ہے، ہدف نہیں","copy-package-btn":"پیکج نقل کریں",
+ "preservation-h":"حفاظت کی رپورٹ",
+ "preservation-sub":"پورے نمونہ فولڈر اور اس پیکج میں محفوظ مواد کی درست گنتی۔ یہ بیان ہے، بڑھانے والا اسکور نہیں — مقصد موڈ میں غیر متعلق اعداد چھوڑنا ہی اصل بات ہے۔ ماخذ میں نہ ہو تو نامعلوم، کبھی سو فیصد نہیں۔"
 };
 var EN = {};
 document.querySelectorAll("[data-i18n]").forEach(function(el){
