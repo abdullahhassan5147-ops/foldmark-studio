@@ -1,6 +1,21 @@
 # Foldmark Studio 7.0
 
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v7.0.0)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
+
 **Your files, ready for any AI, in seconds, without leaving your computer.**
+
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v7.0.0)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v7.0.0)** ·
+**[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
+**[Tutorial](documentation/tutorial.md)**
+
+```sh
+foldmark index ~/notes
+foldmark goal "exam prep: loops and arrays, practice problems, no answers" --budget 8000
+# → one cited, token-budgeted package, ready to paste into any AI chat
+```
 
 Foldmark is a living local context layer that sits underneath whatever AI you
 already use. Point it at your folders. State a goal and a token budget. It
