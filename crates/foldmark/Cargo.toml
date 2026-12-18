@@ -1,0 +1,9 @@
+[package]
+name = "foldmark"
+version = "6.0.0"
+edition = "2021"
+description = "Foldmark Studio 6.0 — daemon, CLI and MCP server"
+license = "MIT"
+
+[dependencies]
+foldmark-core = { path = "../foldmark-core" }

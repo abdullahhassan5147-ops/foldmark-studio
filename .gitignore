@@ -1,0 +1,5 @@
+/target
+.foldmark6/
+*.log
+*.docx
+*.pdf
