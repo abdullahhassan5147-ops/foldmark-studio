@@ -59,12 +59,12 @@ defines; defaults are relative to the script itself:
 
 ```sh
 makensis -DVERSION=7.0.0 \
-         -DEXE_PATH=target/x86_64-pc-windows-gnu/release/foldmark.exe \
-         -DOUTFILE=dist/Foldmark-Studio-7.0.0-Setup.exe \
+         -DEXE_PATH=../../target/x86_64-pc-windows-gnu/release/foldmark.exe \
+         -DOUTFILE=../../dist/Foldmark-Studio-7.0.0-Setup.exe \
          packaging/windows/foldmark.nsi
 ```
 
-(Override paths are relative to the directory `makensis` runs from.)
+(Override paths are relative to `packaging/windows/` — `makensis` changes into the script's directory before resolving paths — or give absolute paths.)
 
 Silent install / uninstall (per-user, still no admin):
 
@@ -81,8 +81,8 @@ With Rust + NSIS installed on Windows, either target works:
 rustup target add x86_64-pc-windows-msvc
 cargo build --release -p foldmark --target x86_64-pc-windows-msvc
 mkdir dist
-makensis /DEXE_PATH=target\x86_64-pc-windows-msvc\release\foldmark.exe ^
-         /DOUTFILE=dist\Foldmark-Studio-7.0.0-Setup.exe ^
+makensis /DEXE_PATH=..\..\target\x86_64-pc-windows-msvc\release\foldmark.exe ^
+         /DOUTFILE=..\..\dist\Foldmark-Studio-7.0.0-Setup.exe ^
          packaging\windows\foldmark.nsi
 ```
 
@@ -122,6 +122,9 @@ binaries later, so keep them boring and reproducible:
 Notes for CI:
 
 - `makensis` does not create the output directory — `mkdir -p dist` first.
+- `makensis` changes into the script's directory (`packaging/windows/`)
+  before resolving paths; the script's defaults account for that, and any
+  `-D` path overrides must be relative to `packaging/windows/` (or absolute).
 - Do not add signing steps to the release workflow until the SignPath
   application is approved; see `signing-workflow.example.yml` in this
   folder (deliberately **not** under `.github/workflows/`, so it never runs).
@@ -138,3 +141,15 @@ Notes for CI:
 | `windows/foldmark.ico` | App/installer icon (paper, clothbound green, rust margin line — same palette as the UI). |
 | `SIGNING.md` | Code-signing research, recommendation, and the exact steps the maintainer must do personally. |
 | `signing-workflow.example.yml` | Inactive GitHub Actions skeleton for SignPath signing once approved. |
+
+## Publishing the GitHub release (one manual step)
+
+The release workflow lives at `packaging/release-workflow.yml`. It must be
+copied to `.github/workflows/release.yml` in the repository to run — the
+automation that pushes code here does not have GitHub's separate
+"workflows" permission, so a human with repo access adds that one file
+(GitHub web UI: Add file → Create new file → name it
+`.github/workflows/release.yml` → paste the contents → commit). That push
+triggers the workflow, which tests, builds the Windows installer,
+`foldmark.exe`, the Android APK and the source zip, and creates the
+`v7.0.0` GitHub release with checksums.

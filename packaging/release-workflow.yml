@@ -1,0 +1,81 @@
+name: Release
+
+# Builds the Windows installer, foldmark.exe, Android APK and source zip,
+# then creates (or updates) the GitHub release. Triggered by pushing the
+# release-notes file, by a v* tag, or manually.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "documentation/release-7.0.0.md"
+      - ".github/workflows/release.yml"
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  VERSION: "7.0.0"
+  TAG: "v7.0.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Install MinGW + NSIS
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
+
+      - name: Add Rust targets
+        run: rustup target add x86_64-pc-windows-gnu wasm32-unknown-unknown
+
+      - name: Restore Windows icon (stored as base64 text in the repo)
+        run: base64 -d packaging/windows/foldmark.ico.b64 > packaging/windows/foldmark.ico
+
+      - name: Build foldmark.exe (static CRT, version resource embedded)
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release -p foldmark --target x86_64-pc-windows-gnu
+
+      - name: Build Windows installer
+        run: |
+          mkdir -p dist
+          makensis packaging/windows/foldmark.nsi
+          cp target/x86_64-pc-windows-gnu/release/foldmark.exe dist/
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build Android APK
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          bash android/build-apk.sh
+          cp android/foldmark-studio-7.0.0.apk dist/
+
+      - name: Source zip + checksums
+        run: |
+          git archive --format=zip --prefix="foldmark-studio-7.0.0/" -o dist/foldmark-studio-7.0.0-source.zip HEAD
+          cd dist && sha256sum Foldmark-Studio-7.0.0-Setup.exe foldmark.exe foldmark-studio-7.0.0.apk foldmark-studio-7.0.0-source.zip > SHA256SUMS.txt
+          ls -la
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "Foldmark Studio 7.0.0" --notes-file documentation/release-7.0.0.md
+          else
+            gh release create "$TAG" dist/* --title "Foldmark Studio 7.0.0" --notes-file documentation/release-7.0.0.md
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[].name]}'
