@@ -7,7 +7,10 @@
 ; touched by install or uninstall.
 ;
 ; CI-friendly: every path is relative to this script or overridable with
-; -D defines. No absolute machine paths. Build from the repository root:
+; -D defines. No absolute machine paths. Note makensis changes into the
+; script's directory before resolving paths, so all relative paths below
+; (including -D overrides) are relative to packaging/windows/.
+; Build from the repository root:
 ;
 ;   cargo build --release -p foldmark --target x86_64-pc-windows-gnu
 ;   mkdir -p dist
@@ -15,13 +18,13 @@
 ;
 ; Overrides (example):
 ;   makensis -DVERSION=7.0.0 \
-;            -DEXE_PATH=target/x86_64-pc-windows-gnu/release/foldmark.exe \
-;            -DOUTFILE=dist/Foldmark-Studio-7.0.0-Setup.exe \
+;            -DEXE_PATH=../../target/x86_64-pc-windows-gnu/release/foldmark.exe \
+;            -DOUTFILE=../../dist/Foldmark-Studio-7.0.0-Setup.exe \
 ;            packaging/windows/foldmark.nsi
 ;
-; Note: EXE_PATH / OUTFILE overrides are taken as given (relative to the
-; directory makensis is run from); the defaults below are relative to
-; this script, so the plain invocation works from anywhere.
+; Note: EXE_PATH / OUTFILE overrides are relative to packaging/windows/
+; (makensis chdirs there), or give absolute paths. The defaults below
+; are script-relative, so the plain invocation works from anywhere.
 ; The output directory must already exist (makensis does not create it).
 ;
 ; This installer is UNSIGNED unless a signing step is added after the
@@ -41,7 +44,7 @@ ShowUninstDetails show
 !endif
 !define PRODUCT_NAME "Foldmark Studio"
 !define PUBLISHER "Foldmark Studio"
-!define ROOT "${__FILEDIR__}/../.."
+!define ROOT "../.."
 !ifndef EXE_PATH
   !define EXE_PATH "${ROOT}/target/x86_64-pc-windows-gnu/release/foldmark.exe"
 !endif
@@ -72,8 +75,8 @@ VIAddVersionKey "OriginalFilename" "Foldmark-Studio-${VERSION}-Setup.exe"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 
-!define MUI_ICON "${__FILEDIR__}/foldmark.ico"
-!define MUI_UNICON "${__FILEDIR__}/foldmark.ico"
+!define MUI_ICON "foldmark.ico"
+!define MUI_UNICON "foldmark.ico"
 !define MUI_ABORTWARNING
 ; Finish page: launch the app (daemon + browser) via the installed launcher.
 !define MUI_FINISHPAGE_RUN "$INSTDIR\launch-foldmark.cmd"
@@ -100,7 +103,7 @@ Section "${PRODUCT_NAME} (required)" SecMain
   SetOutPath "$INSTDIR"
 
   File "/oname=foldmark.exe" "${EXE_PATH}"
-  File "${__FILEDIR__}/launch-foldmark.cmd"
+  File "launch-foldmark.cmd"
   File "${ROOT}/README.md"
   File "${ROOT}/SUPPORT.md"
   File "${ROOT}/LICENSE"
@@ -196,12 +199,12 @@ Section "Uninstall"
     Push $0
     Push ";$INSTDIR"
     Push ""
-    Call StrReplace
+    Call un.StrReplace
     Pop $0
     Push $0
     Push "$INSTDIR;"
     Push ""
-    Call StrReplace
+    Call un.StrReplace
     Pop $0
     ${If} $0 == "$INSTDIR"
       StrCpy $0 ""
@@ -270,7 +273,6 @@ Function ${un}StrContains
 FunctionEnd
 !macroend
 !insertmacro StrContainsMacro ""
-!insertmacro StrContainsMacro "un."
 
 !macro StrReplaceMacro un
 Function ${un}StrReplace
@@ -312,5 +314,4 @@ Function ${un}StrReplace
   Exch $R6
 FunctionEnd
 !macroend
-!insertmacro StrReplaceMacro ""
 !insertmacro StrReplaceMacro "un."

@@ -75,3 +75,5 @@ unsigned (see SmartScreen note above). No iOS version yet.
 
 Found a problem? Use the complaints section in the app/website or open an issue —
 genuine reports are fixed first.
+
+<!-- release build fix: installer script paths -->
