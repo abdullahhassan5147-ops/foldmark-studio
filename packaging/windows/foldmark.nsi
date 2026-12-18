@@ -17,9 +17,9 @@
 ;   makensis packaging/windows/foldmark.nsi
 ;
 ; Overrides (example):
-;   makensis -DVERSION=10.0.0 \
+;   makensis -DVERSION=10.1.0 \
 ;            -DEXE_PATH=../../target/x86_64-pc-windows-gnu/release/foldmark.exe \
-;            -DOUTFILE=../../dist/Foldmark-Studio-10.0.0-Setup.exe \
+;            -DOUTFILE=../../dist/Foldmark-Studio-10.1.0-Setup.exe \
 ;            packaging/windows/foldmark.nsi
 ;
 ; Note: EXE_PATH / OUTFILE overrides are relative to packaging/windows/
@@ -40,7 +40,7 @@ ShowInstDetails show
 ShowUninstDetails show
 
 !ifndef VERSION
-  !define VERSION "10.0.0"
+  !define VERSION "10.1.0"
 !endif
 !define PRODUCT_NAME "Foldmark Studio"
 !define PUBLISHER "Foldmark Studio"
@@ -63,7 +63,7 @@ InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 BrandingText "${PRODUCT_NAME} ${VERSION} - local-first, no account, no telemetry"
 
-VIProductVersion "10.0.0.0"
+VIProductVersion "10.1.0.0"
 VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
