@@ -432,7 +432,7 @@ h1{max-width:21ch}
             <label class="tier-card"><input type="radio" name="fm-tier" value="core" checked><b>Core</b><span class="pack-status included">Included · offline</span>
               <span class="desc" data-i18n="tier-core-desc">Included and fully offline. BM25 + concept vectors, citations, masking, receipts. No model download, works on low-end phones.</span></label>
             <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-smart-desc">Optional neural model pack (~25–40 MB) downloaded separately, only if you ask. Not included in this download; Core works without it.</span></label>
+              <span class="desc" data-i18n="tier-smart-desc">Optional MiniLM neural pack (23.3 MB, foldmark-minilm-l6-v2.fmpack) downloaded separately, only if you ask. Verified by SHA-256 before install; Core works without it.</span></label>
             <label class="tier-card"><input type="radio" name="fm-tier" value="pro"><b>Pro</b><span class="pack-status">Optional pack · not bundled</span>
               <span class="desc" data-i18n="tier-pro-desc">Optional larger pack (~120–180 MB: multilingual/Urdu embeddings, reranker, OCR) downloaded separately. Not bundled; never required.</span></label>
           </div>
@@ -705,9 +705,9 @@ foldmark mcp</code></pre>
     <table>
       <thead><tr><th>Tier</th><th>Extra download</th><th>Status</th><th>For whom</th></tr></thead>
       <tbody>
-        <tr><td><strong>Core</strong> (default)</td><td>None — small installer / ~1 MB-class APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
-        <tr><td><strong>Smart</strong></td><td>+25–40 MB model pack</td><td>Optional download, not bundled</td><td>Better semantic matching of paraphrases</td></tr>
-        <tr><td><strong>Pro</strong></td><td>+120–180 MB pack</td><td>Optional download, not bundled</td><td>Multilingual/Urdu embeddings, reranking, OCR for scans</td></tr>
+        <tr><td><strong>Core</strong> (default)</td><td>3.47 MB binary; small installer and APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
+        <tr><td><strong>Smart</strong></td><td>+23.3 MB MiniLM pack</td><td>Optional download, not bundled</td><td>Real neural semantic matching of paraphrases; eval 248/248 in 9.1</td></tr>
+        <tr><td><strong>Pro</strong></td><td>+120–180 MB pack</td><td>Optional download, not bundled</td><td>Future multilingual/Urdu embeddings and reranking; OCR today via Tesseract auto-detect (English + Urdu)</td></tr>
       </tbody>
     </table>
     </div>
