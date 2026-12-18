@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 9.1</title>
+<title>Foldmark Studio 10.0</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your computer.">
 <style>
 /* Foldmark 9.0 — a paper notebook that happens to be software.
@@ -20,24 +20,26 @@
    Rules and whitespace do the separating; boxes are kept for the sheet itself.
    First run reads as three steps: pick a folder, set goal + budget, copy. */
 :root{
-  --paper:#f7f2e7; --sheet:#fffdf7; --sheet-2:#fbf7ec;
-  --ink:#201c16; --ink-2:#4d463c; --muted:#6f6455;
-  --rule:#ded3bd; --rule-soft:#e9e0cd;
-  --green:#1f5c40; --green-deep:#17452f; --green-wash:#e6efe7;
-  --rust:#a64b1f; --rust-wash:#f7e9dd;
-  --focus:#1f5c40;
+  --paper:#f6f1e5; --sheet:#fffdf7; --sheet-2:#fbf6ea;
+  --ink:#211d16; --ink-2:#4e473b; --muted:#6b6050;
+  --rule:#dbcdaf; --rule-soft:#eae0cb;
+  --green:#1d5a3d; --green-deep:#16452e; --green-wash:#e4eee5;
+  --rust:#9c451d; --rust-wash:#f6e8da;
+  --focus:#1d5a3d; --ochre:#7a5a12; --ochre-wash:#f3ead2;
+  --slate:#31597a; --slate-wash:#e3eaf0;
   --serif:Georgia,"Iowan Old Style","Palatino Linotype","Book Antiqua",serif;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --mono:ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
   --shadow:0 1px 2px rgba(60,48,28,.06),0 12px 32px -18px rgba(60,48,28,.28);
 }
 html[data-theme="dark"]{
-  --paper:#1b1712; --sheet:#241e17; --sheet-2:#2a231b;
-  --ink:#ede4d3; --ink-2:#cfc3ac; --muted:#a2947d;
-  --rule:#453a2c; --rule-soft:#372e23;
-  --green:#8fc3a5; --green-deep:#a9d4ba; --green-wash:#26362b;
-  --rust:#e0a071; --rust-wash:#3d2c1e;
-  --focus:#8fc3a5;
+  --paper:#1a1611; --sheet:#241e16; --sheet-2:#2b241a;
+  --ink:#efe6d4; --ink-2:#c9bda6; --muted:#a3947c;
+  --rule:#473b2c; --rule-soft:#382e22;
+  --green:#93c7a8; --green-deep:#aad6bc; --green-wash:#26362b;
+  --rust:#e2a276; --rust-wash:#3d2c1e;
+  --focus:#93c7a8; --ochre:#e3c878; --ochre-wash:#38301c;
+  --slate:#9dbfd8; --slate-wash:#24313c;
   --shadow:0 1px 2px rgba(0,0,0,.35),0 14px 34px -18px rgba(0,0,0,.7);
 }
 *{box-sizing:border-box}
@@ -84,8 +86,6 @@ main{min-width:0}
 .ledger{border-top:3px double var(--ink);padding-top:12px;margin-bottom:34px}
 .ledger h2,.rail h2{font:600 17px var(--serif);margin:0 0 2px}
 .ledger .sub{font-size:12.5px;color:var(--muted);margin:0 0 14px}
-.stats{display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid var(--rule-soft)}
-.stat{padding:10px 8px 8px 0;border-bottom:1px solid var(--rule-soft)}
 .stat b{display:block;font:600 21px/1.15 var(--serif);font-variant-numeric:tabular-nums}
 .stat span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
 .kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px dotted var(--rule);font-size:13.5px}
@@ -145,24 +145,9 @@ html[data-theme="dark"] .btn.quiet{color:var(--green)}
 .hit .why{font-size:11.5px;color:var(--muted);font-style:italic}
 
 /* ---------- first-run steps: pick, set, copy ---------- */
-.steps{list-style:none;counter-reset:st;display:grid;grid-template-columns:repeat(3,1fr);
   margin:0 0 34px;padding:0;border-top:2px solid var(--ink)}
-.steps li{counter-increment:st;position:relative}
-.steps li+li{border-left:1px solid var(--rule-soft)}
-.steps a{display:block;padding:16px 14px 10px 42px;text-decoration:none;color:inherit;min-height:44px}
-.steps a::before{content:counter(st);position:absolute;left:8px;top:12px;
   font:italic 600 23px var(--serif);color:var(--muted)}
-.steps b{display:block;font:600 15.5px var(--serif)}
-.steps span{font-size:12.5px;color:var(--muted);line-height:1.45;display:block;margin-top:2px}
-.steps li.now a::before{color:var(--green)}
-.steps li.now b{color:var(--green)}
-.steps li.done a::before{color:var(--green)}
-.steps a:hover b{color:var(--green);text-decoration:underline;text-underline-offset:3px}
 @media (max-width:640px){
-  .steps{grid-template-columns:1fr;margin-bottom:26px}
-  .steps li+li{border-left:0;border-top:1px solid var(--rule-soft)}
-  .steps a{padding:12px 4px 10px 40px}
-  .steps a::before{top:9px;font-size:21px}
 }
 
 /* ---------- main sheet ---------- */
@@ -338,29 +323,11 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
   font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
 .lang-btn:hover{border-color:var(--muted);color:var(--ink)}
 .lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
-.onboard{border:1px solid var(--rule);border-inline-start:3px solid var(--green);background:var(--sheet);
   border-radius:6px;padding:18px 20px;margin:0 0 30px}
-.onboard h2{font:600 19px var(--serif);margin:0 0 6px}
-.onboard p{margin:0 0 12px;color:var(--ink-2);max-width:62ch}
-.onboard ol{margin:0 0 14px;padding-inline-start:22px;color:var(--ink-2)}
-.onboard li{margin-bottom:5px}
-.onboard .row-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.tiers{border:0;margin:0 0 8px;padding:0;min-width:0}
-.tiers legend{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;
   color:var(--muted);margin:0 0 10px;padding:0}
 .tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.tier-card{display:block;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);
   padding:14px 16px;cursor:pointer;min-height:44px}
-.tier-card:hover{border-color:var(--muted)}
-.tier-card:has(input:checked){border-color:var(--green);background:var(--green-wash)}
-.tier-card:has(input:focus-visible){outline:2px solid var(--focus,var(--green));outline-offset:2px}
-.tier-card input{accent-color:var(--green);width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px}
-[dir="rtl"] .tier-card input{margin:0 0 0 8px}
-.tier-card b{font:600 16px var(--serif)}
-.tier-card .pack-status{display:inline-block;font-size:11px;font-weight:650;letter-spacing:.06em;
   text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
-.tier-card .pack-status.included{color:var(--green);border-color:var(--green)}
-.tier-card span.desc{display:block;font-size:13px;color:var(--ink-2);margin-top:7px;line-height:1.5}
 .tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
 .receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
   padding:16px 18px;margin:18px 0 4px}
@@ -387,31 +354,21 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
 [dir="rtl"] .evidence li{padding:13px 38px 13px 0}
 [dir="rtl"] .evidence li::before{left:auto;right:2px}
 [dir="rtl"] .evidence .text{border-left:0;border-right:2px solid var(--rule);padding:4px 14px 4px 0}
-[dir="rtl"] .steps li+li{border-left:0;border-right:1px solid var(--rule-soft)}
-[dir="rtl"] .steps a{padding:16px 42px 10px 14px}
-[dir="rtl"] .steps a::before{left:auto;right:8px}
 [dir="rtl"] .public-warning{border-left:0;border-right:2px solid var(--rust);padding:2px 16px 2px 0}
 [dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
 [dir="rtl"] .contents ol{padding-right:0}
-[dir="rtl"] .label,[dir="rtl"] .tiers legend{letter-spacing:0}
 @media (max-width:640px){
   .tier-grid{grid-template-columns:1fr}
   .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .doors{grid-template-columns:1fr}
-  .onboard{padding:16px}
-  .onboard .row-actions .btn{flex:1 1 100%}
   [dir="rtl"] section.block{padding-right:0}
   [dir="rtl"] hr.rule{margin:0 0 34px}
   [dir="rtl"] .evidence li{padding-right:30px}
-  [dir="rtl"] .steps li+li{border-right:0}
-  [dir="rtl"] .steps a{padding:12px 40px 10px 4px}
-  [dir="rtl"] .steps a::before{right:8px}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
 @media (forced-colors:active){
-  .tier-card,.receipt,.onboard,.btn,.lang-btn{border:1px solid ButtonText}
   .dot{forced-color-adjust:none}
 }
 
@@ -451,19 +408,13 @@ a.btn,.btn{text-decoration:none}
 .btn:hover{text-decoration:none}
 ::selection{color:var(--ink)}
 :focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
-.label,.tiers legend{letter-spacing:.12em}
-.tier-card .pack-status{display:block;width:fit-content;max-width:100%;
   white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
-[dir="rtl"] .tier-card .pack-status{margin:7px 0 0}
-.tier-card:has(input:checked){box-shadow:inset 3px 0 0 var(--green)}
-[dir="rtl"] .tier-card:has(input:checked){box-shadow:inset -3px 0 0 var(--green)}
 .modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
 [dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
 .receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .receipt-grid dd{font-size:18px}
 select{text-overflow:ellipsis;padding-inline-end:32px}
 @media (max-width:640px){
-  .tiers legend{font-size:10.5px;letter-spacing:.1em;line-height:1.6}
   .modes{display:grid;grid-template-columns:1fr 1fr}
   .modes button{min-height:64px}
   .modes button:last-child{grid-column:1/-1;min-height:56px}
@@ -483,6 +434,38 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
   .daemon{padding-top:2px}
 }
 h1.page{max-width:24ch}
+
+/* 10.0 bound-ledger additions: packs ledger, vault slate, Urdu RTL */
+.pack-ledger{list-style:none;margin:14px 0 0;padding:0;border-top:2px solid var(--ink)}
+.pack-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;padding:14px 2px;border-bottom:1px solid var(--rule-soft)}
+.pack-row b{font:600 16px var(--serif)}
+.pack-row .desc{grid-column:1/-1;color:var(--ink-2);font-size:13.5px;max-width:64ch}
+.stamp{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  border:1.5px solid var(--green);color:var(--green);border-radius:3px;padding:2px 8px;white-space:nowrap;align-self:start}
+.stamp.optional{border-color:var(--ochre);color:var(--ochre)}
+.stamp.planned{border-color:var(--muted);color:var(--muted)}
+.stamp.slate{border-color:var(--slate);color:var(--slate)}
+.vault-row{border-inline-start:3px solid var(--slate);padding:10px 0 10px 14px;margin-bottom:12px}
+html[dir="rtl"] .vault-row{padding:10px 14px 10px 0}
+.first-note{border-inline-start:2px solid var(--ochre);padding:2px 0 2px 14px;color:var(--ink-2);font-size:13.5px;margin:0 0 18px}
+html[dir="rtl"] body{font-family:"Noto Nastaliq Urdu","Gulzar",Georgia,serif;line-height:2.1}
+html[dir="rtl"] .label,html[dir="rtl"] .stamp{letter-spacing:0;text-transform:none}
+html[dir="rtl"] .sheet::before{inset:0 30px 0 auto}
+html[dir="rtl"] section.block{padding-left:0;padding-right:34px}
+html[dir="rtl"] .sec-no{left:auto;right:-6px}
+html[dir="rtl"] .evidence li{padding:13px 38px 13px 0}
+html[dir="rtl"] .evidence li::before{left:auto;right:2px}
+html[dir="rtl"] .evidence .text{border-left:0;border-right:2px solid var(--rule);padding:4px 14px 4px 0}
+html[dir="rtl"] .doc{padding:10px 10px 10px 2px;margin-left:0;margin-right:-10px;border-left:0;border-right:2px solid transparent}
+html[dir="rtl"] .roots li{padding:4px 16px 4px 0}
+html[dir="rtl"] .roots li::before{left:auto;right:0}
+html[dir="rtl"] .package,html[dir="rtl"] .mono,html[dir="rtl"] code{direction:ltr;unicode-bidi:isolate;text-align:left}
+@media (max-width:640px){section.block{padding-left:0}html[dir="rtl"] section.block{padding-right:0}.sec-no{display:none}}
+.ledger-line{border-top:2px solid var(--ink);border-bottom:1px solid var(--rule-soft);padding:10px 2px;font-size:14px}
+</style>
+<style>/* 10.0 publish fix: Nastaliq needs tall line-height; untranslated English stays LTR in RTL mode */
+[dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3{line-height:2.05}
+[dir="rtl"] p,[dir="rtl"] li{line-height:2.05;unicode-bidi:plaintext;text-align:start}
 </style>
 </head>
 <body>
@@ -491,7 +474,7 @@ h1.page{max-width:24ch}
 <header>
   <div class="masthead">
     <h1 class="wordmark"><span class="fold">Fold</span>mark Studio</h1>
-    <span class="version" id="version">9.1</span>
+    <span class="version" id="version">10.0</span>
     <span class="tagline" data-i18n="tagline">Your files, ready for any AI — without leaving this computer.</span>
     <span class="spacer"></span>
     <span class="daemon"><span class="dot" id="daemon-dot" aria-hidden="true"></span><span id="daemon-label">Looking for the local daemon…</span></span>
@@ -511,11 +494,7 @@ h1.page{max-width:24ch}
     <div class="ledger">
       <h2 data-i18n="index-h">The index</h2>
       <p class="sub" id="ledger-sub">What Foldmark is holding for you, on this machine only.</p>
-      <div class="stats">
-        <div class="stat"><b id="st-docs">–</b><span>Documents</span></div>
-        <div class="stat"><b id="st-chunks">–</b><span>Chunks</span></div>
-        <div class="stat"><b id="st-tokens">–</b><span>Tokens</span></div>
-      </div>
+      <p class="ledger-line"><b id="st-docs">–</b> documents · <b id="st-chunks">–</b> chunks · <b id="st-tokens">–</b> tokens</p>
       <dl>
         <div class="kv"><dt>Watcher</dt><dd id="kv-watcher">–</dd></div>
         <div class="kv"><dt>Last scan</dt><dd id="kv-scan">–</dd></div>
@@ -572,47 +551,10 @@ h1.page{max-width:24ch}
 
   <main id="main" tabindex="-1">
     <div class="sheet">
-      
-      <section class="onboard" id="onboard" aria-labelledby="onboard-h">
-        <h2 id="onboard-h" data-i18n="onboard-h">First cited package in under a minute</h2>
-        <p>The invisible layer: Foldmark sits under the AI tools you already use — editor, browser, notes, terminal, phone share sheet. Opening this app shows proof and control, not a chore. No account, ever.</p>
-        <ol>
-          <li data-i18n="onboard-1">Pick a tier (Core is enough — offline, no account).</li>
-          <li data-i18n="onboard-2">Pick a folder, or use the sample corpus.</li>
-          <li data-i18n="onboard-3">State one goal, set a budget, get a cited package with a receipt.</li>
-        </ol>
-
-        <fieldset class="tiers" aria-describedby="tier-note">
-          <legend data-i18n="tier-legend">Choose a tier — Core is included; Smart and Pro are optional downloads, not bundled</legend>
-          <div class="tier-grid">
-            <label class="tier-card"><input type="radio" name="fm-tier" value="core" checked><b>Core</b><span class="pack-status included">Included · offline</span>
-              <span class="desc" data-i18n="tier-core-desc">Included and fully offline. BM25 + concept vectors, citations, masking, receipts. No model download, works on low-end phones.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">MiniLM pack · 23 MB optional</span>
-              <span class="desc" data-i18n="tier-smart-desc">Real neural retrieval: download foldmark-minilm-l6-v2.fmpack from the release page, then run foldmark pack install. Pinned-hash verified, fully offline after install. Core works without it.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="pro"><b>Pro</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-pro-desc">Optional larger pack (~120–180 MB: multilingual/Urdu embeddings, reranker, OCR) downloaded separately. Not bundled; never required.</span></label>
-          </div>
-          <p class="tier-note" id="tier-note" aria-live="polite">Core is the default and is complete on its own. Choosing Smart or Pro here only records a preference — nothing is downloaded from this page. Install the Smart pack with the CLI command on the card.</p>
-        </fieldset>
-
-        <div class="row-actions">
-          <a class="btn" href="#add-folder" data-i18n="start-folder">Start with a folder</a>
-          <a class="btn quiet" href="#goal-form" data-i18n="start-goal">Write the goal</a>
-          <button class="btn quiet" type="button" id="onboard-dismiss" data-i18n="dismiss">Got it, hide this</button>
-        </div>
-        <p class="note" id="lang-note" data-i18n="lang-note" hidden>Key headings are in Urdu; detailed copy is still in English.</p>
-      </section>
-      <ol class="steps" id="steps" aria-label="How Foldmark works, in three steps">
-        <li id="step-folder"><a href="#add-folder"><b data-i18n="pick-folder">Pick a folder</b>
-          <span id="step-folder-note">Index it once, on this machine. Files are read, never uploaded.</span></a></li>
-        <li id="step-goal"><a href="#goal-form"><b data-i18n="set-goal">Set a goal &amp; budget</b>
-          <span>Say what you need evidence for, and the most tokens it may use.</span></a></li>
-        <li id="step-copy"><a href="#result"><b data-i18n="copy-package">Copy the package</b>
-          <span>One cited package, ready to paste into any AI chat.</span></a></li>
-      </ol>
       <section class="block" aria-labelledby="goal-h">
         <span class="sec-no" aria-hidden="true">1.</span>
-        <h1 class="page" id="goal-h">State the goal. Get back only what matters, <em style="color:var(--green)">with receipts.</em></h1>
+        <h1 class="page" id="goal-h" data-i18n="what-making">What are you making?</h1>
+        <p class="first-note" data-i18n="first-note">First time? Add a folder in the rail, state one goal, copy the cited package. No account, ever. Core is complete on its own; packs are optional.</p>
         <p class="lede">Foldmark reads your indexed files, picks the passages that bear on your goal,
           and assembles them into one cited package that fits the token budget you set.
           Everything it leaves out is listed, with the reason.</p>
@@ -667,10 +609,15 @@ h1.page{max-width:24ch}
       <hr class="rule">
       <section class="block result" id="result" aria-labelledby="result-h">
         <span class="sec-no" aria-hidden="true">2.</span>
-        <h2 class="sec" id="result-h" data-i18n="package">The package</h2>
+        <h2 class="sec" id="result-h" data-i18n="proof">Proof receipt</h2>
         <p class="sec-sub">Read it before you paste it anywhere. Every passage carries its citation,
           so you — and the model — can check where each claim came from.</p>
 
+        <div class="receipt" id="receipt" aria-live="polite">
+          <h3 data-i18n="proof">Proof receipt</h3>
+          <p class="receipt-sub" data-i18n="receipt-note">Token counts are estimates; savings are versus sending the whole indexed folder.</p>
+          <div id="receipt-body"><p class="receipt-absent" data-i18n="receipt-absent">Receipt figures appear here when the engine provides them.</p></div>
+        </div>
         <div class="meter-wrap">
           <div class="meter-top">
             <span class="used" id="meter-used">–</span>
@@ -678,12 +625,6 @@ h1.page{max-width:24ch}
           </div>
           <div class="meter" id="meter" role="progressbar" aria-label="Tokens used against budget" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="meter-fill" style="width:0%"></i></div>
           <div class="manifest" id="manifest"></div>
-        <div class="receipt" id="receipt" aria-live="polite">
-          <h3 data-i18n="proof">Proof receipt</h3>
-          <p class="receipt-sub" data-i18n="receipt-note">Token counts are estimates; savings are versus sending the whole indexed folder.</p>
-          <div id="receipt-body"><p class="receipt-absent" data-i18n="receipt-absent">Receipt figures appear here when the engine provides them.</p></div>
-        </div>
-
         </div>
 
         <pre class="package" id="package" tabindex="0" aria-label="Assembled context package"></pre>
@@ -723,9 +664,48 @@ h1.page{max-width:24ch}
         <p class="empty" id="audit-empty" hidden>No packages prepared yet. Your first one will be recorded here.</p>
       </section>
 
+
+      <hr class="rule">
+      <section class="block" id="packs" aria-labelledby="packs-h">
+        <span class="sec-no" aria-hidden="true">4.</span>
+        <h2 class="sec" id="packs-h" data-i18n="packs-h">Packs — a ledger, not tiers</h2>
+        <p class="sec-sub" data-i18n="packs-sub">Core is complete on its own and works offline. Packs are optional supplements, hash-verified on install, never downloaded silently.</p>
+        <ul class="pack-ledger" id="pack-ledger">
+          <li class="pack-row"><b data-i18n="pack-core">Core engine</b><span class="stamp" data-i18n="stamp-included">Included · offline</span>
+            <span class="desc" data-i18n="pack-core-desc">BM25 + concept vectors, citations, masking, receipts. No model download; works on low-end phones.</span></li>
+          <li class="pack-row"><b>MiniLM English</b><span class="stamp optional">Optional · 23.3 MB</span>
+            <span class="desc" data-i18n="pack-minilm-desc">Neural paraphrase matching in English. Install: foldmark pack install foldmark-minilm-l6-v2.fmpack</span></li>
+          <li class="pack-row"><b data-i18n="pack-ml">Multilingual Urdu + English</b><span class="stamp optional">Optional · 42.5 MB</span>
+            <span class="desc" data-i18n="pack-ml-desc">Urdu script, Roman Urdu and English in one meaning space. Vocabulary pruned to Latin + Arabic-Urdu scripts. Install: foldmark pack install foldmark-multilingual-l12.fmpack</span></li>
+        </ul>
+        <p class="note" id="pack-state" aria-live="polite"></p>
+      </section>
+
+      <hr class="rule">
+      <section class="block" id="vaults" aria-labelledby="vaults-h">
+        <span class="sec-no" aria-hidden="true">5.</span>
+        <h2 class="sec" id="vaults-h" data-i18n="vaults-h">Shared vaults</h2>
+        <p class="sec-sub" data-i18n="vaults-sub">Export the index as one bundle to share with a class or team. With a passphrase it is encrypted; without one it is integrity-signed only and labelled not private. Roles: viewer searches, editor re-exports, admin changes roles.</p>
+        <div class="vault-row"><b class="mono">foldmark vault export class.fmvault --role viewer --passphrase-env FM_PASS</b>
+          <p class="note" data-i18n="vault-note">Import verifies integrity and expiry before merging; imported documents carry injection labels.</p></div>
+      </section>
+
+      <hr class="rule">
+      <section class="block" id="image-plan" aria-labelledby="image-h">
+        <span class="sec-no" aria-hidden="true">6.</span>
+        <h2 class="sec" id="image-h" data-i18n="image-h">Image &amp; diagram plan</h2>
+        <p class="sec-sub" data-i18n="image-sub">What would this image cost a vision model, what does its text cost instead, and what resize keeps it readable? Estimates are labelled per model family.</p>
+        <form id="image-form"><div class="field">
+          <label class="label" for="image-path" data-i18n="image-path">Image path on this computer</label>
+          <div class="row"><input type="text" id="image-path" placeholder="/home/you/diagram.png" autocomplete="off" spellcheck="false">
+          <button class="btn quiet" type="submit" data-i18n="image-btn">Plan it</button></div>
+        </div></form>
+        <div id="image-result" aria-live="polite"></div>
+      </section>
+
       <hr class="rule">
       <section class="block" id="complaints" aria-labelledby="complaints-h">
-        <span class="sec-no" id="complaints-no" aria-hidden="true">3.</span>
+        <span class="sec-no" id="complaints-no" aria-hidden="true">7.</span>
         <h2 class="sec" id="complaints-h" data-i18n="complaints-h">Write to us — complaints &amp; feedback</h2>
         <p class="sec-sub">Something broken, something annoying, an idea, a question — write it here.
           Support comes first: messages are checked every few hours, read and verified,
@@ -746,7 +726,7 @@ h1.page{max-width:24ch}
 
           <div class="field">
             <label class="flabel" for="c-version">Foldmark version</label>
-            <input type="text" id="c-version" value="9.1.0" autocomplete="off" spellcheck="false">
+            <input type="text" id="c-version" value="10.0.0" autocomplete="off" spellcheck="false">
             <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
           </div>
 
@@ -777,13 +757,14 @@ h1.page{max-width:24ch}
           </div>
 
           <p class="public-warning"><strong>Please read before sending:</strong>
-            GitHub Issues are <strong>public — anyone can read them</strong>, including everything you
+            GitHub Issues are <strong>public — anyone can read them</strong>. The private queue button keeps your message on this computer, redacted, until you choose to send it, including everything you
             write above. Do not include passwords, private documents, or personal details.
             If your message needs those to make sense, describe the problem without them.</p>
 
           <div class="actions" style="margin-top:4px">
             <button class="btn" type="submit">Open this on GitHub to send it</button>
             <button class="btn quiet" type="button" id="c-copy">Copy the text instead</button>
+            <button class="btn quiet" type="button" id="c-queue" data-i18n="queue-local">Queue privately on this computer</button>
           </div>
           <p class="note" id="c-note" aria-live="polite" style="min-height:1.4em">No GitHub account? Copy the text and keep it, or send it to us another way — the words are yours either way.</p>
         </form>
@@ -793,9 +774,9 @@ h1.page{max-width:24ch}
 </div>
 
 <footer>
-  <span>Foldmark Studio 9.1 — local first, by design. <a href="#complaints">Write to us</a></span>
+  <span>Foldmark Studio 10.0 — local first, by design. <a href="#complaints">Write to us</a></span>
   <span class="spacer"></span>
-  <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f7f2e7"></i><i style="background:#201c16"></i><i style="background:#1f5c40"></i><i style="background:#a64b1f"></i> paper · ink · clothbound green · pencil rust</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
+  <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f6f1e5"></i><i style="background:#211d16"></i><i style="background:#1d5a3d"></i><i style="background:#9c451d"></i> paper · ink · clothbound green · pencil rust · ledger ochre · archive slate</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
 </footer>
 
 <script>
@@ -838,7 +819,7 @@ themeBtn.addEventListener("click", () =>
 
 /* ---------- demo data (preview only, clearly labelled) ---------- */
 const DEMO = {
-  status:{version:"9.1",documents:14,chunks:412,tokens:96480,
+  status:{version:"10.0",documents:14,chunks:412,tokens:96480,
     roots:["D:\\Notes\\thesis","D:\\FoldMark\\docs"],uptime_secs:0,sessions:2,audit_entries:3,
     watcher:{mode:"polling",last_scan_ms:41,changed_files:0}},
   documents:[
@@ -898,7 +879,7 @@ function setDaemon(live){
 
 let complaintVersionTouched = false;
 function renderStatus(s){
-  $("version").textContent = s.version || "9.1";
+  $("version").textContent = s.version || "10.0";
   /* Prefill the complaints form from the daemon's own version (never in
      preview, and never over something the person typed themselves). */
   if(!demo && s.version && !complaintVersionTouched){
@@ -914,10 +895,12 @@ function renderStatus(s){
   $("kv-sessions").textContent = fmt(s.sessions);
   $("kv-audit").textContent = fmt(s.audit_entries);
   $("kv-uptime").textContent = demo ? "preview" : uptime(s.uptime_secs);
-  const packInfo = s.packs || s.engine || s.tier;
-  if(packInfo && $("tier-note") && !demo){
-    $("tier-note").textContent = "Engine reports: " + (typeof packInfo === "string" ? packInfo : JSON.stringify(packInfo)) +
-      ". Smart/Pro model packs are optional separate downloads and are not bundled.";
+  const packInfo = s.packs || s.engine;
+  if($("pack-state")){
+    $("pack-state").textContent = demo
+      ? "Preview data — pack state appears when the daemon is running."
+      : (packInfo ? "Engine reports: " + (typeof packInfo === "string" ? packInfo : JSON.stringify(packInfo)) + "."
+                  : "No pack installed — core retrieval. Packs are optional separate downloads.");
   }
   const roots = s.roots || [];
   $("roots").innerHTML = roots.length
@@ -925,17 +908,7 @@ function renderStatus(s){
     : "<li>None yet — add a folder below.</li>";
 }
 
-function renderSteps(){
-  const hasDocs = documents.length > 0;
-  const hasPackage = $("result").classList.contains("on");
-  $("step-folder").className = hasDocs ? "done" : "now";
-  $("step-goal").className = hasPackage ? "done" : (hasDocs ? "now" : "");
-  $("step-copy").className = hasPackage ? "now" : "";
-  $("step-folder-note").textContent = hasDocs
-    ? fmt(documents.length) + " document" + (documents.length === 1 ? "" : "s") +
-      " indexed on this machine. Add another folder any time."
-    : "Index it once, on this machine. Files are read, never uploaded.";
-}
+function renderSteps(){}
 function renderDocs(){
   const q = $("doc-filter").value.trim().toLowerCase();
   const list = documents.filter(d => !q || (d.title+" "+d.path).toLowerCase().includes(q));
@@ -1338,6 +1311,37 @@ $("c-copy").addEventListener("click", async () => {
   complaintNote("Copied. Paste it into a GitHub issue, an email, or anywhere else — and thank you for writing it down.", "ok");
 });
 
+
+/* 10.0 image plan + private support queue */
+const imageForm = $("image-form");
+if(imageForm) imageForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const path = $("image-path").value.trim();
+  const box = $("image-result");
+  if(!path){ box.innerHTML = '<p class="note err">Give an image path first.</p>'; return; }
+  try{
+    const r = await api("/api/image?path=" + encodeURIComponent(path));
+    const est = (r.vision_estimates||[]).map(x =>
+      `<div class="kv"><dt>${esc(x.family)} vision (estimate)</dt><dd>~${fmt(x.tokens)} tokens</dd></div>`).join("");
+    const rec = r.recommended ? `<p class="note ok">Resize to ${r.recommended.width}×${r.recommended.height} → ~${fmt(r.recommended.gpt_tokens)} GPT vision tokens.</p>` : "";
+    box.innerHTML = `<p><b>${esc(r.format)} ${r.width}×${r.height}</b></p><dl>${est}</dl>` +
+      (r.text_tokens != null ? `<p class="note">Text representation ~${fmt(r.text_tokens)} tokens.</p>` : "") +
+      rec + (r.advice||[]).map(a => `<p class="note">${esc(a)}</p>`).join("");
+  }catch(err){ box.innerHTML = '<p class="note err">Could not plan that image: ' + esc(err.message) + '</p>'; }
+});
+const queueBtn = $("c-queue");
+if(queueBtn) queueBtn.addEventListener("click", async () => {
+  const c = complaintReady(); if(!c) return;
+  try{
+    const r = await fetch("/api/support", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({kind:"bug", platform:"web", message: c.title + "\n\n" + c.body})});
+    const data = await r.json();
+    complaintNote(r.ok ? ("Queued privately as " + data.id + " (priority " + data.priority +
+      ", redacted " + data.redacted_count + " span(s)). Nothing has been sent.")
+      : ("Queue failed: " + (data.error || r.status)), r.ok ? "ok" : "err");
+  }catch(e){ complaintNote("Local daemon not answering, so the private queue is unavailable. Copy the text instead.", "err"); }
+});
+
 /* ---------- boot: live if the daemon answers, honest preview if not ---------- */
 (async () => {
   try{
@@ -1365,7 +1369,7 @@ var UR = {
  "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
  "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
  "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
- "support":"مدد","faq":"سوالات","get9":"Foldmark 9.1 حاصل کریں",
+ "support":"مدد","faq":"سوالات","get9":"Foldmark 10.0 حاصل کریں",
  "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
  "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
@@ -1386,7 +1390,23 @@ var UR = {
  "sample-folder":"نمونہ فولڈر","goal-h":"مقصد بیان کریں، بجٹ مقرر کریں",
  "receipt-note":"ٹوکن گنتی اندازہ ہے؛ بچت کا موازنہ پورے فولڈر کو بھیجنے سے ہے۔",
  "receipt-absent":"اس انجن نے رسید کے اعداد نہیں دیے — اوپر بجٹ اور خلاصہ ہی دستیاب ثبوت ہے۔",
- "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن ابھی انگریزی میں ہے۔"
+ "lang-note":"انٹرفیس اردو میں ہے؛ تفصیلی دستاویزات انگریزی میں ہیں اور یہ بات وہاں لکھی ہے۔",
+ "what-making":"آپ کیا بنا رہے ہیں؟",
+ "first-note":"پہلی بار؟ ریل میں فولڈر شامل کریں، ایک مقصد لکھیں، اور حوالوں والا پیکج نقل کریں۔ کوئی اکاؤنٹ نہیں۔ کور خود مکمل ہے؛ پیک اختیاری ہیں۔",
+ "packs-h":"پیک — فہرست، درجے نہیں",
+ "packs-sub":"کور خود مکمل ہے اور آف لائن کام کرتا ہے۔ پیک اختیاری ہیں، انسٹال پر ہیش سے جانچے جاتے ہیں، اور کبھی خاموشی سے ڈاؤن لوڈ نہیں ہوتے۔",
+ "pack-core":"کور انجن","stamp-included":"شامل · آف لائن",
+ "pack-core-desc":"تلاش، حوالے، راز چھپانا اور رسیدیں۔ کوئی ماڈل ڈاؤن لوڈ نہیں؛ کمزور فون پر بھی کام کرتا ہے۔",
+ "pack-minilm-desc":"انگریزی میں معنوی تلاش۔ انسٹال: foldmark pack install foldmark-minilm-l6-v2.fmpack",
+ "pack-ml":"کثیر لسانی اردو + انگریزی",
+ "pack-ml-desc":"اردو رسم الخط، رومن اردو اور انگریزی ایک ہی معنوی فضا میں۔ انسٹال: foldmark pack install foldmark-multilingual-l12.fmpack",
+ "vaults-h":"مشترکہ والٹ",
+ "vaults-sub":"انڈیکس کو ایک بنڈل میں برآمد کر کے کلاس یا ٹیم سے بانٹیں۔ پاس فریز کے ساتھ یہ خفیہ ہوتا ہے؛ اس کے بغیر صرف دستخط شدہ اور غیر نجی لکھا ہوتا ہے۔",
+ "vault-note":"درآمد سے پہلے سالمیت اور میعاد جانچی جاتی ہے؛ درآمد شدہ دستاویزات پر انجیکشن کے لیبل ہوتے ہیں۔",
+ "image-h":"تصویر اور خاکے کا منصوبہ",
+ "image-sub":"یہ تصویر وژن ماڈل کو کتنے ٹوکن میں پڑے گی، اس کا متن کتنے میں، اور کون سا سائز پڑھنے کے قابل رہے گا؟ اندازے ہر ماڈل کے ساتھ لکھے ہیں۔",
+ "image-path":"اس کمپیوٹر پر تصویر کا راستہ","image-btn":"منصوبہ بنائیں",
+ "queue-local":"نجی طور پر اسی کمپیوٹر پر قطار میں رکھیں"
 };
 var EN = {};
 document.querySelectorAll("[data-i18n]").forEach(function(el){
@@ -1417,24 +1437,6 @@ if(btn) btn.addEventListener("click", function(){
 var saved = null;
 try{ saved = localStorage.getItem("foldmark-lang"); }catch(e){}
 apply(saved === "ur" ? "ur" : "en"); /* English is the default */
-/* Tier picker: records a local preference only. It never downloads a pack
-   and never pretends Smart/Pro is installed. */
-var tierNote = document.getElementById("tier-note");
-document.querySelectorAll('input[name="fm-tier"]').forEach(function(r){
-  r.addEventListener("change", function(){
-    try{ localStorage.setItem("foldmark-tier", r.value); }catch(e){}
-    if(!tierNote) return;
-    tierNote.textContent = r.value === "core"
-      ? "Core selected: included, fully offline, nothing to download."
-      : (r.value === "smart" ? "Smart" : "Pro") +
-        " selected as a preference. The model pack is an optional separate download and is NOT bundled or installed by this page; Core keeps working offline meanwhile.";
-  });
-});
-try{
-  var t = localStorage.getItem("foldmark-tier");
-  if(t){ var el = document.querySelector('input[name="fm-tier"][value="'+t+'"]');
-    if(el){ el.checked = true; el.dispatchEvent(new Event("change")); } }
-}catch(e){}
 /* Onboarding dismiss (local only) */
 var ob = document.getElementById("onboard"), dismiss = document.getElementById("onboard-dismiss");
 try{ if(ob && localStorage.getItem("foldmark-onboard-done") === "1") ob.hidden = true; }catch(e){}

@@ -102,6 +102,21 @@ pub fn registry() -> &'static [ModelEntry] {
             notes: "Shipped in 9.1 as foldmark-minilm-l6-v2.fmpack (23.3 MB, int8, pinned hashes); real BERT runtime in bert.rs.",
         },
         ModelEntry {
+            id: "paraphrase-multilingual-minilm-l12-v2-pruned-int8",
+            name: "Paraphrase multilingual MiniLM L12 (vocab-pruned int8)",
+            tier: Tier::Smart,
+            dim: 384,
+            params_millions: 118.0,
+            int8_mb: 42.5,
+            license: "Apache-2.0",
+            context_tokens: 256,
+            languages: "Latin + Arabic/Urdu scripts (pruned from 50+ languages)",
+            query_prefix: "",
+            passage_prefix: "",
+            recommended: true,
+            notes: "Shipped in 10.0 as foldmark-multilingual-l12.fmpack (42.5 MB, int8, vocab pruned 250002 -> 50416 keeping Latin + Arabic-Urdu, pinned hashes); SentencePiece unigram runtime in bert.rs/lib.rs.",
+        },
+        ModelEntry {
             id: "multilingual-e5-small-int8",
             name: "Multilingual E5 small (int8 ONNX)",
             tier: Tier::Pro,
@@ -114,7 +129,7 @@ pub fn registry() -> &'static [ModelEntry] {
             query_prefix: "query: ",
             passage_prefix: "passage: ",
             recommended: false,
-            notes: "Pro pack: Urdu/multilingual retrieval. Needs query:/passage: prefixes.",
+            notes: "Evaluated for 10.0 and not shipped: same 118M XLM-R body as the paraphrase model, full int8 118 MB, needs query:/passage: prefixes. The pruned paraphrase pack covers Urdu at 42.5 MB.",
         },
     ]
 }
@@ -281,12 +296,12 @@ pub fn pack_status() -> PackStatus {
         download_performed: false,
         installed: Vec::new(),
         engine_label: "core/concept (BM25 + concept vectors; no neural model)",
-        detail: "9.1 bundles a real MiniLM BERT runtime. The model itself is \
-                 an optional 23.3 MB pack (foldmark-minilm-l6-v2.fmpack, \
-                 Apache-2.0, pinned hashes) installed with \
-                 `foldmark pack install <file>`; nothing is downloaded \
-                 automatically. Without the pack, retrieval is the core \
-                 BM25 + concept-vector engine, labelled as such.",
+        detail: "10.0 bundles a real BERT runtime for two optional packs: \
+                 MiniLM English (23.3 MB) and multilingual L12 Urdu+English \
+                 (42.5 MB, vocab-pruned), both Apache-2.0 and pinned-hash \
+                 verified on `foldmark pack install <file>`. Nothing is \
+                 downloaded automatically. Without a pack, retrieval is \
+                 the core BM25 + concept-vector engine, labelled as such.",
     }
 }
 
@@ -442,6 +457,105 @@ impl WordPiece {
                 ids.push(id);
             }
         }
+    }
+}
+
+
+// ---------- SentencePiece unigram tokenizer (10.0 multilingual) ----------
+
+/// SentencePiece unigram tokenizer (XLM-R family): Viterbi search
+/// over token scores, `▁` word-boundary marker, `<s>`/`</s>` wrap.
+/// Vocab + scores come from the pack (pruned to Latin + Arabic-Urdu
+/// scripts for the 10.0 multilingual pack); characters outside the
+/// kept scripts degrade to `<unk>`, never a panic. Normalisation is
+/// lowercase + whitespace collapse — an approximation of the
+/// upstream precompiled charsmap, stated in the pack docs.
+#[derive(Clone, Debug, Default)]
+pub struct SentencePiece {
+    vocab: HashMap<String, (u32, f32)>,
+    max_token_chars: usize,
+    pub unk_id: u32,
+    pub cls_id: u32,
+    pub sep_id: u32,
+}
+
+impl SentencePiece {
+    /// Lines of `score<TAB>token`; line number = pack-local id.
+    pub fn from_scored_lines<'a>(lines: impl Iterator<Item = &'a str>) -> SentencePiece {
+        let mut vocab = HashMap::new();
+        let mut max_token_chars = 1usize;
+        for (i, line) in lines.enumerate() {
+            if line.is_empty() { continue; }
+            let Some((score, token)) = line.split_once('\t') else { continue };
+            let score: f32 = score.parse().unwrap_or(-20.0);
+            max_token_chars = max_token_chars.max(token.chars().count());
+            vocab.insert(token.to_string(), (i as u32, score));
+        }
+        let get = |t: &str, v: &HashMap<String, (u32, f32)>| {
+            v.get(t).map(|&(id, _)| id).unwrap_or(0)
+        };
+        SentencePiece {
+            unk_id: get("<unk>", &vocab),
+            cls_id: get("<s>", &vocab),
+            sep_id: get("</s>", &vocab),
+            vocab, max_token_chars,
+        }
+    }
+
+    pub fn vocab_size(&self) -> usize { self.vocab.len() }
+
+    pub fn encode(&self, text: &str, max_len: usize) -> Vec<u32> {
+        // lowercase, collapse whitespace, ▁ before each word
+        let mut norm = String::new();
+        let mut last_space = true;
+        for c in text.chars() {
+            if c.is_whitespace() {
+                last_space = true;
+            } else {
+                if last_space { norm.push('\u{2581}'); }
+                norm.extend(c.to_lowercase());
+                last_space = false;
+            }
+        }
+        let chars: Vec<char> = norm.chars().collect();
+        let n = chars.len();
+        // Viterbi: best score to each position + backpointer
+        const UNK_PENALTY: f32 = -20.0;
+        let mut best = vec![f32::NEG_INFINITY; n + 1];
+        let mut back: Vec<Option<(usize, u32)>> = vec![None; n + 1];
+        best[0] = 0.0;
+        for i in 0..n {
+            if best[i] == f32::NEG_INFINITY { continue; }
+            // unknown single char
+            if best[i] + UNK_PENALTY > best[i + 1] {
+                best[i + 1] = best[i] + UNK_PENALTY;
+                back[i + 1] = Some((i, self.unk_id));
+            }
+            let mut piece = String::new();
+            for j in i..n.min(i + self.max_token_chars) {
+                piece.push(chars[j]);
+                if let Some(&(id, score)) = self.vocab.get(&piece) {
+                    if best[i] + score > best[j + 1] {
+                        best[j + 1] = best[i] + score;
+                        back[j + 1] = Some((i, id));
+                    }
+                }
+            }
+        }
+        let mut ids_rev = Vec::new();
+        let mut pos = n;
+        while pos > 0 {
+            match back[pos] {
+                Some((prev, id)) => { ids_rev.push(id); pos = prev; }
+                None => break,
+            }
+        }
+        ids_rev.reverse();
+        let mut ids = vec![self.cls_id];
+        ids.extend(ids_rev);
+        ids.truncate(max_len.max(2) - 1);
+        ids.push(self.sep_id);
+        ids
     }
 }
 
@@ -703,13 +817,14 @@ mod tests {
     #[test]
     fn registry_is_honest_and_complete() {
         let reg = registry();
-        assert_eq!(reg.len(), 3);
+        assert_eq!(reg.len(), 4);
         let rec: Vec<_> = reg.iter().filter(|m| m.recommended).collect();
-        assert_eq!(rec.len(), 1);
-        assert_eq!(rec[0].id, "all-minilm-l6-v2-int8");
-        assert_eq!(rec[0].license, "Apache-2.0");
+        assert_eq!(rec.len(), 2);
+        assert!(rec.iter().any(|m| m.id == "all-minilm-l6-v2-int8"));
+        assert!(rec.iter().any(|m| m.id == "paraphrase-multilingual-minilm-l12-v2-pruned-int8"));
+        assert!(rec.iter().all(|m| m.license == "Apache-2.0"));
         assert!(reg.iter().any(|m| m.id == "all-minilm-l6-v2-int8" && m.license == "Apache-2.0"));
-        assert!(reg.iter().any(|m| m.tier == Tier::Pro && m.languages.contains("Urdu")));
+        assert!(reg.iter().any(|m| m.id == "paraphrase-multilingual-minilm-l12-v2-pruned-int8" && m.languages.contains("Urdu") && m.license == "Apache-2.0"));
         let status = pack_status();
         assert!(status.runtime_bundled && !status.download_performed);
         assert!(status.installed.is_empty());

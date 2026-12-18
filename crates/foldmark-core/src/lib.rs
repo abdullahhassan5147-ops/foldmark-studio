@@ -18,6 +18,9 @@
 //! 256-dim IDF-weighted concept vectors, trigram fuzzy expansion.
 
 pub mod eval;
+pub mod media;
+pub mod support;
+pub mod vault;
 pub mod extract;
 pub mod modes;
 pub mod tokens;
@@ -37,7 +40,7 @@ use std::time::UNIX_EPOCH;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::SystemTime;
 
-pub const VERSION: &str = "9.1.0";
+pub const VERSION: &str = "10.0.0";
 const SEMANTIC_DIMS: usize = 256;
 
 #[derive(Clone, Debug)]
@@ -379,6 +382,22 @@ fn concepts(term: &str) -> &'static [&'static str] {
         "جامعہ" => &["university"],
         "بازار" | "دکان" => &["market", "buy"],
         "موسم" => &["weather"],
+        // 10.0 Urdu bridge widening (playtest: English goal vs Urdu doc)
+        "فیس" | "قیمت" | "خرچہ" | "بل" => &["money"],
+        "تیاری" => &["assessment", "study"],
+        "لائبریری" => &["book"],
+        "آخری" | "تاریخ" | "ڈیڈلائن" => &["deadline", "time"],
+        "پیر" | "منگل" | "بدھ" | "جمعرات" | "جمعہ" | "ہفتہ" | "اتوار" => &["deadline", "time"],
+        "ہاسٹل" | "کمرہ" | "میس" => &["hostel"],
+        "بس" | "ٹرانسپورٹ" => &["transport"],
+        "موبائل" | "فون" => &["phone"],
+        "کمپیوٹر" | "لیپ" => &["computer"],
+        "شکایت" | "مسئلہ" => &["problem"],
+        "مدد" => &["problem"],
+        "نتیجہ" | "نمبر" => &["grade"],
+        "preparation" | "prepare" | "prepar" => &["assessment", "study"],
+        "tayyari" | "tayari" => &["assessment", "study"],
+        "aakhri" | "akhri" | "tareekh" | "tarikh" => &["deadline", "time"],
         // stemmed forms of the keys above (terms are stemmed before lookup)
         "calculu" => &["calculus"],
         "campu" => &["university"],
@@ -1341,6 +1360,12 @@ impl Index {
                 score *= 1.5;
                 flags |= WHY_PHRASE;
             }
+            // Language hint (10.0): "urdu" in the query means the user
+            // wants the Urdu-script material, not English notes about it.
+            if qterms.iter().any(|t| t == "urdu")
+                && chunk.text.chars().any(|c| ('\u{0600}'..='\u{06ff}').contains(&c)) {
+                score *= 2.2;
+            }
             if let Some(doc) = self.documents.get(self.chunk_doc[ci] as usize) {
                 let age_days = now.saturating_sub(doc.modified) / 86_400;
                 if age_days <= 7 { score *= 1.06; flags |= WHY_RECENT; }
@@ -1364,7 +1389,7 @@ impl Index {
             if flags & WHY_RECENT != 0 { why.push("recently changed".into()); }
             if flags & WHY_PINNED != 0 { why.push("pinned source".into()); }
             if flags & WHY_DENSE != 0 {
-                why.push("dense vector match (MiniLM smart pack)".into());
+                why.push("dense vector match (language pack)".into());
             }
             let exact = matched_mask[ci] & !EXPANSION_BIT;
             let coverage = if qterms.is_empty() { 0.0 } else {
@@ -1621,7 +1646,11 @@ impl Index {
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
         let mut warnings = Vec::new();
-        let budget = opts.budget.max(200);
+        let budget = opts.budget;
+        if budget < 200 {
+            warnings.push(format!(
+                "Budget {budget} is below the 200-token minimum for a cited package with receipt; package will contain the receipt and as much evidence as fits, and may exceed the budget — raise the budget to at least 500 for useful evidence."));
+        }
         let reserve = 460usize.min(budget / 2); // package header + proof receipt
         let content_budget = budget - reserve;
         let pinned_set: HashSet<&str> = opts.pinned.iter().map(|s| s.as_str()).collect();
@@ -1714,6 +1743,24 @@ impl Index {
             if !is_pinned && opts.already_sent.contains(&chunk.content_hash) {
                 omit(&mut omitted, ci, "already sent in this session (delta mode)");
                 continue;
+            }
+            // 10.0 playtest fix: zero-coverage filler (e.g. a photo
+            // chunk for an unrelated goal) is omitted, not padded in
+            // as the first evidence. Dense matches carry coverage 0
+            // lexically, so they are exempt via their why label.
+            if !is_pinned {
+                if let Some(h) = hit_of.get(&ci) {
+                    let meaningful = h.why.iter().any(|w|
+                        w.contains("dense") || w.contains("close in meaning")
+                        || w.contains("similar word") || w.contains("related terms")
+                        || w.contains("matches"));
+                    if h.coverage == 0.0 && (!meaningful
+                        || (!evidence.is_empty() && h.score / max_score < 0.20
+                            && !h.why.iter().any(|w| w.contains("dense")))) {
+                        omit(&mut omitted, ci, "no goal terms matched (weak filler omitted)");
+                        continue;
+                    }
+                }
             }
             if !is_pinned && !evidence.is_empty()
                 && hit_of.get(&ci).map(|h| h.score / max_score).unwrap_or(0.0) < 0.10 {
@@ -1936,8 +1983,17 @@ impl Index {
 }
 
 fn chunk_by_id_terms(index: &Index, chunk_id: &str, term: &str) -> bool {
+    // Exact term, or a concept equivalent (e.g. English "fees" matched
+    // by Urdu "فیس" through the shared money concept) — confidence must
+    // not report "none" for evidence the concept bridge retrieved.
+    let term_concepts = concepts(term);
     index.chunks.iter().find(|c| c.id == chunk_id)
-        .map(|c| c.term_freq.binary_search_by(|(t, _)| t.as_str().cmp(term)).is_ok())
+        .map(|c| {
+            c.term_freq.binary_search_by(|(t, _)| t.as_str().cmp(term)).is_ok()
+                || (!term_concepts.is_empty() && c.term_freq.iter().any(|(t, _)| {
+                    concepts(t).iter().any(|cc| term_concepts.contains(cc))
+                }))
+        })
         .unwrap_or(false)
 }
 
@@ -1991,7 +2047,7 @@ fn render_package(goal: &str, model: &str, budget: usize,
             }
             let _ = write!(out, "{}\n\n", e.text.trim());
         }
-        out.push_str("---\nGenerated locally by Foldmark Studio 9.0. No data left this machine.\n");
+        let _ = write!(out, "---\nGenerated locally by Foldmark Studio {VERSION}. No data left this machine.\n");
         return out;
     }
     out.push_str("\n\n## Proof receipt\n\n");
@@ -2054,7 +2110,7 @@ fn render_package(goal: &str, model: &str, budget: usize,
         }
         out.push('\n');
     }
-    out.push_str("---\nGenerated locally by Foldmark Studio 9.0. No data left this machine.\n");
+    let _ = write!(out, "---\nGenerated locally by Foldmark Studio {VERSION}. No data left this machine.\n");
     out
 }
 
@@ -2674,10 +2730,10 @@ pub fn doctor(index: &Index) -> DoctorReport {
             pack_on_disk, pack.detail));
     match &index.embeddings {
         Some(store) if !store.is_empty() => check("embeddings", "ok",
-            format!("{} stored vectors, model {}, dim {} (MiniLM smart pack)",
+            format!("{} stored vectors, model {}, dim {} (language pack)",
                 store.entries.len(), store.model_id, store.dim)),
         _ => check("embeddings", "ok",
-            "no stored embeddings (install the MiniLM smart pack for dense retrieval)".to_string()),
+            "no stored embeddings (install a language pack for dense retrieval)".to_string()),
     }
     let sessions = SessionStore::load().sessions.len();
     check("sessions_audit", "ok",

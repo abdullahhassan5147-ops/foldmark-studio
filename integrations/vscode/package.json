@@ -1,8 +1,8 @@
 {
   "name": "foldmark-studio",
   "displayName": "Foldmark Studio (alpha)",
-  "description": "Build cited, token-budgeted context packages from your workspace with the local Foldmark 9.0 CLI, with a proof receipt when the engine reports one. Alpha \u2014 install from source, not on the Marketplace yet.",
-  "version": "0.2.0",
+  "description": "Build cited, token-budgeted context packages from your workspace with the local Foldmark 10.0 CLI, with a proof receipt when the engine reports one. Alpha \u2014 install from source, not on the Marketplace yet.",
+  "version": "0.3.0",
   "publisher": "foldmark-studio",
   "license": "MIT",
   "repository": {
@@ -63,6 +63,22 @@
       {
         "command": "foldmark.openSupport",
         "title": "Foldmark: Support and complaints"
+      },
+      {
+        "command": "foldmark.vaultExport",
+        "title": "Foldmark: Export shared vault (viewer, signed)"
+      },
+      {
+        "command": "foldmark.imagePlan",
+        "title": "Foldmark: Image & diagram token plan"
+      },
+      {
+        "command": "foldmark.supportQueue",
+        "title": "Foldmark: Queue complaint privately"
+      },
+      {
+        "command": "foldmark.packStatus",
+        "title": "Foldmark: Pack status (ledger, not tiers)"
       }
     ],
     "menus": {
@@ -107,16 +123,6 @@
           "default": "any",
           "description": "Target model name recorded in the package header (does not change retrieval)."
         },
-        "foldmark.tier": {
-          "type": "string",
-          "enum": [
-            "core",
-            "smart",
-            "pro"
-          ],
-          "default": "core",
-          "description": "Resource tier preference. Core is included and offline. Smart/Pro model packs are optional separate downloads and are NOT bundled with Foldmark or this extension; selecting them here downloads nothing."
-        },
         "foldmark.indexBeforeBuild": {
           "type": "boolean",
           "default": true,
@@ -138,12 +144,12 @@
       {
         "id": "foldmark.gettingStarted",
         "title": "Foldmark: first cited package in under a minute",
-        "description": "Pick a tier, index a folder, state a goal, copy the cited package with its proof receipt. No account, Core works offline.",
+        "description": "Index a folder, state a goal, copy the cited package with its proof receipt. No account, core works offline, packs optional.",
         "steps": [
           {
-            "id": "tier",
-            "title": "1. Pick a tier (Core is enough)",
-            "description": "Core is included and fully offline. Smart/Pro model packs are optional separate downloads and are not bundled.\n[Open Foldmark settings](command:workbench.action.openSettings?%5B%22foldmark.tier%22%5D)",
+            "id": "packs",
+            "title": "1. Core is enough (packs optional)",
+            "description": "Core is included and fully offline. MiniLM English and multilingual Urdu+English packs are optional separate downloads, hash-verified, never bundled.\n[Pack status](command:foldmark.packStatus)",
             "media": {
               "markdown": "walkthrough/tier.md"
             }

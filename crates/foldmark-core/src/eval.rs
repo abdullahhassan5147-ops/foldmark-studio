@@ -1,5 +1,5 @@
-//! Deterministic 248-question eval harness (plan §5.4/§24):
-//! 200 generated + 48 hand-written realistic questions (9.1).
+//! Deterministic 302-question eval harness (plan §5.4/§24):
+//! 200 generated + 48 (9.1) + 54 (10.0) hand-written realistic questions.
 //!
 //! Honesty note: this is a *generated* golden set over a generated
 //! corpus (fixed seed, no randomness at runtime), built to regression-
@@ -181,6 +181,80 @@ const HUMAN_QUESTIONS: &[(&str, &str)] = &[
     ("pH scale room temperature", "0 to 14"),
 ];
 
+
+/// 10.0 hand-written expansion: 10 more documents (incl. Urdu
+/// script and mixed-script) + 54 questions. Authored by us, like
+/// the 9.1 set — hand-written, not independent human labelling.
+const HUMAN_DOCS_10: &[(&str, &str)] = &[
+    ("urdu-exam.md", "# امتحان کی تیاری\nامتحان پیر کو صبح نو بجے ہال بی میں ہے۔ فیس کی آخری تاریخ پندرہ جنوری ہے۔ کتاب لائبریری سے چودہ دن کے لیے ملتی ہے۔ ہاسٹل کا کرایہ بارہ ہزار روپے ہے۔"),
+    ("urdu-hostel.md", "# ہاسٹل کے اصول\nمہمان رات دس بجے تک جا سکتے ہیں۔ میس کے charges آٹھ ہزار پانچ سو روپے ماہانہ ہیں۔ وارڈن جمعہ کو کمرے چیک کرتا ہے۔"),
+    ("mixed-notes.md", "# Mixed Notes\nCalculus ka imtihan Monday ko hai, tayyari ke liye LIATE order yaad rakho. Library se kitab fourteen days ke liye milti hai. Fees ki aakhri tareekh 15 January hai."),
+    ("vault-guide.md", "# Shared Vaults\nA vault bundle can be encrypted with a passphrase using ChaCha20 and HMAC. Viewer role can search and build goal packages but cannot re-export. Editor can re-export. Admin can change roles. Imported documents carry injection labels."),
+    ("support-guide.md", "# Support Queue\nComplaints are redacted locally before export. Crash and data-loss reports get urgent priority. The local queue deduplicates by content hash. Nothing is transmitted until the user sends the bundle."),
+    ("image-guide.md", "# Image Planning\nVision token estimates differ per model family and are labelled estimates. Resizing the long side to 1568 pixels keeps diagram text readable. OCR text usually costs far fewer tokens than sending the image."),
+    ("diagram-arch.md", "# Architecture Diagram\nClient connects to API Gateway. API Gateway connects to Database and to the job Queue. Workers read from the Queue and write results to Storage."),
+    ("pack-guide.md", "# Language Packs\nThe multilingual pack keeps Latin and Arabic-Urdu script tokens and prunes the rest of the vocabulary. The English MiniLM pack is 23.3 MB. Packs are optional and hash-verified on install. Core works offline without any pack."),
+    ("budget-receipt.md", "# Proof Receipt\nThe receipt shows tokens used, citations verified, secrets masked in the included evidence, and what was left out with reasons. Confidence comes from goal-term coverage. A ceiling is not a target."),
+    ("android-guide.md", "# Android\nThe Android app requests zero permissions. Share a file to Foldmark to convert it. The quick-goal widget uses the last vault. Everything runs on the phone."),
+];
+
+const HUMAN_QUESTIONS_10: &[(&str, &str)] = &[
+    ("امتحان کب ہے", "پیر"),
+    ("فیس کی آخری تاریخ", "پندرہ جنوری"),
+    ("کتاب کتنے دن کے لیے ملتی ہے", "چودہ دن"),
+    ("ہاسٹل کا کرایہ کتنا ہے", "بارہ ہزار"),
+    ("مہمان کب تک جا سکتے ہیں", "دس بجے"),
+    ("وارڈن کب چیک کرتا ہے", "جمعہ"),
+    ("exam preparation fees deadline", "پندرہ جنوری"),
+    ("library book borrow days urdu", "چودہ دن"),
+    ("hostel rent urdu notes", "بارہ ہزار"),
+    ("calculus imtihan tayyari LIATE", "LIATE"),
+    ("fees aakhri tareekh january", "15 January"),
+    ("kitab fourteen days library", "fourteen days"),
+    ("vault passphrase encryption ChaCha20", "ChaCha20"),
+    ("viewer role re-export vault", "cannot re-export"),
+    ("editor admin change roles vault", "Admin can change roles"),
+    ("imported documents injection labels", "injection labels"),
+    ("support complaints redacted locally", "redacted locally"),
+    ("crash data loss urgent priority support", "urgent priority"),
+    ("support queue deduplicates content hash", "content hash"),
+    ("vision token estimates model family", "labelled estimates"),
+    ("resize long side 1568 diagram text", "1568"),
+    ("ocr text cheaper than image tokens", "far fewer tokens"),
+    ("architecture client api gateway database", "API Gateway"),
+    ("workers queue storage diagram", "Workers read from the Queue"),
+    ("multilingual pack prunes vocabulary scripts", "prunes the rest"),
+    ("english minilm pack size 23.3", "23.3 MB"),
+    ("packs optional hash verified install", "hash-verified"),
+    ("core works offline without pack", "without any pack"),
+    ("proof receipt citations verified masked", "citations verified"),
+    ("confidence goal term coverage receipt", "goal-term coverage"),
+    ("budget ceiling not a target", "ceiling is not a target"),
+    ("android zero permissions share file", "zero permissions"),
+    ("quick goal widget last vault android", "quick-goal widget"),
+    ("shikayat support queue redacted", "redacted locally"),
+    ("madad vault passphrase", "passphrase"),
+    ("tasveer image resize tokens", "1568"),
+    ("diagram gateway queue workers", "job Queue"),
+    ("pack urdu english scripts tokens", "Arabic-Urdu"),
+    ("receipt left out reasons omitted", "left out with reasons"),
+    ("secrets masked included evidence receipt", "included evidence"),
+    ("vault viewer search goal packages", "search and build goal"),
+    ("support bundle user sends transmitted", "Nothing is transmitted"),
+    ("image ocr tesseract text cost", "OCR text"),
+    ("android share convert file phone", "Share a file"),
+    ("امتحان ہال بی صبح", "ہال بی"),
+    ("میس charges ماہانہ", "آٹھ ہزار"),
+    ("لائبریری کتاب دن", "چودہ دن"),
+    ("ہاسٹل مہمان رات", "دس بجے"),
+    ("quantum vault banana", "ChaCha20"),
+    ("nonexistent zebra telescope", ""),
+    ("underwater vault submarine", "vault"),
+    ("exam hall monday morning urdu", "ہال بی"),
+    ("fees january deadline mixed notes", "15 January"),
+    ("gateway database storage architecture", "Database"),
+];
+
 pub fn build_eval_corpus() -> (Index, Vec<EvalQuestion>) {
     let mut idx = Index::new();
     let mut questions: Vec<EvalQuestion> = Vec::new();
@@ -259,6 +333,17 @@ pub fn build_eval_corpus() -> (Index, Vec<EvalQuestion>) {
     for (query, expected) in HUMAN_QUESTIONS {
         questions.push(EvalQuestion {
             category: "human-style",
+            query: query.to_string(),
+            expected: expected.to_string(),
+        });
+    }
+    // 10.0 hand-written expansion (54; one is a hard negative)
+    for (name, text) in HUMAN_DOCS_10 {
+        idx.add_text_document(name, "markdown", text);
+    }
+    for (query, expected) in HUMAN_QUESTIONS_10 {
+        questions.push(EvalQuestion {
+            category: if expected.is_empty() { "negative" } else { "human-style" },
             query: query.to_string(),
             expected: expected.to_string(),
         });
@@ -365,7 +450,7 @@ mod tests {
     #[test]
     fn eval_200_questions() {
         let report = run_eval();
-        assert_eq!(report.total, 248, "categories: {:?}", report.per_category);
+        assert_eq!(report.total, 302, "categories: {:?}", report.per_category);
         for (cat, score) in &report.per_category {
             // every category must be meaningfully above chance; exact
             // identifiers and negatives near-perfect
@@ -373,7 +458,7 @@ mod tests {
             assert!(rate >= 0.7, "{cat} recall {}/{} failures: {:?}",
                 score.passed, score.total, report.failures);
         }
-        assert!(report.passed >= 220, "passed {}/248 failures: {:?}",
+        assert!(report.passed >= 270, "passed {}/302 failures: {:?}",
             report.passed, report.failures);
         for b in &report.budgets {
             assert!(b.citation_verified_pct >= 99.0);

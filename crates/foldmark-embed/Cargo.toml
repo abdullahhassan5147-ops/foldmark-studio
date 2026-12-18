@@ -1,6 +1,6 @@
 [package]
 name = "foldmark-embed"
-version = "9.1.0"
+version = "10.0.0"
 edition = "2021"
 license = "MIT"
 description = "Foldmark 9.0 smart-pack plumbing: model registry, manifest format, WordPiece tokenizer, int8 embedding store and hybrid fusion. No neural runtime is bundled; see pack_status()."

@@ -38,6 +38,8 @@ pub fn kind_of(path: &str) -> Option<&'static str> {
         "json" | "jsonl" | "toml" | "yaml" | "yml" | "xml" | "ini" | "cfg" => "data",
         "eml" | "mbox" => "email",
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff" => "image",
+        "svg" => "diagram",
+        "mmd" | "mermaid" | "dot" | "gv" | "puml" | "plantuml" => "diagram",
         "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "mjs" | "c" | "h" | "cpp" | "hpp"
         | "cc" | "java" | "go" | "rb" | "php" | "sh" | "bash" | "zsh" | "ps1" | "bat"
         | "sql" | "css" | "scss" | "swift" | "kt" | "kts" | "lua" | "pl" | "r"
@@ -56,6 +58,7 @@ pub fn extract_text(kind: &str, path: &str, bytes: &[u8]) -> Result<String, Stri
         "html" => Ok(strip_html(&lossy(bytes))),
         "email" => Ok(extract_email(&lossy(bytes))),
         "image" => Ok(extract_image(path, bytes)),
+        "diagram" => Ok(extract_diagram(path, bytes)),
         _ => Ok(lossy(bytes)),
     }
 }
@@ -689,6 +692,12 @@ fn extract_image(path: &str, bytes: &[u8]) -> String {
     } else {
         lines.push(format!("Image file, {} KB.", bytes.len() / 1024));
     }
+    let meta = image_metadata_text(bytes);
+    if !meta.trim().is_empty() {
+        lines.push("Text embedded in image metadata:".into());
+        lines.push(meta);
+    }
+    lines.push("Run `foldmark image <file>` for per-model vision-token estimates and a resize plan.".into());
     if ocr_enabled() {
         match run_ocr(bytes) {
             Some(text) => {
@@ -733,6 +742,113 @@ fn image_dimensions(b: &[u8]) -> Option<(u32, u32, &'static str)> {
         return Some((0, 0, "JPEG"));
     }
     None
+}
+
+
+/// Public wrapper for media planning (10.0).
+pub fn image_dimensions_pub(b: &[u8]) -> Option<(u32, u32, &'static str)> {
+    image_dimensions(b)
+}
+
+/// Local OCR if tesseract is installed (10.0 public wrapper).
+pub fn ocr_image(bytes: &[u8]) -> Option<String> {
+    if ocr_enabled() { run_ocr(bytes) } else { None }
+}
+
+/// Text embedded in the image file itself: PNG tEXt/iTXt chunks,
+/// JPEG COM segments. Structure is parsed; PNG CRCs are not
+/// verified (metadata is advisory text, never trusted as code).
+pub fn image_metadata_text(b: &[u8]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    if b.len() > 8 && &b[0..8] == b"\x89PNG\r\n\x1a\n" {
+        let mut i = 8usize;
+        while i + 12 <= b.len() {
+            let len = u32::from_be_bytes([b[i], b[i+1], b[i+2], b[i+3]]) as usize;
+            let kind = &b[i+4..i+8];
+            let start = i + 8;
+            let end = start.saturating_add(len).min(b.len());
+            if kind == b"tEXt" || kind == b"iTXt" {
+                let data = &b[start..end];
+                if let Some(z) = data.iter().position(|&c| c == 0) {
+                    let key = String::from_utf8_lossy(&data[..z]).to_string();
+                    let mut rest = &data[z+1..];
+                    if kind == b"iTXt" {
+                        // skip compression flag/method + language + translated key
+                        let mut skips = 0;
+                        let mut idx = 2usize;
+                        while idx < rest.len() && skips < 2 {
+                            if rest[idx] == 0 { skips += 1; }
+                            idx += 1;
+                        }
+                        rest = &rest[idx.min(rest.len())..];
+                    }
+                    let val = String::from_utf8_lossy(rest).trim().to_string();
+                    if !val.is_empty() { out.push(format!("{key}: {val}")); }
+                }
+            }
+            if kind == b"IEND" { break; }
+            i = end + 4; // CRC
+        }
+    } else if b.len() > 4 && b[0] == 0xFF && b[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 4 < b.len() {
+            if b[i] != 0xFF { i += 1; continue; }
+            let marker = b[i + 1];
+            if marker == 0xDA { break; } // start of scan
+            let len = u16::from_be_bytes([b[i+2], b[i+3]]) as usize;
+            if len < 2 || i + 2 + len > b.len() { break; }
+            if marker == 0xFE {
+                let val = String::from_utf8_lossy(&b[i+4..i+2+len]).trim().to_string();
+                if !val.is_empty() { out.push(val); }
+            }
+            i += 2 + len;
+        }
+    }
+    out.join("\n")
+}
+
+/// Diagram text extraction (10.0): SVG labels, Mermaid/DOT/PlantUML
+/// node + edge text in reading order. The diagram becomes a normal
+/// indexed document instead of an unsupported file (9.1 playtest).
+pub fn extract_diagram(path: &str, bytes: &[u8]) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let text = lossy(bytes);
+    let lower = name.to_ascii_lowercase();
+    let mut lines = vec![format!("# {name} (diagram)")];
+    if lower.ends_with(".svg") || text.contains("<svg") {
+        // title/desc/text elements + aria-labels, in document order
+        let mut rest = text.as_str();
+        loop {
+            let next = ["<title", "<desc", "<text"].iter()
+                .filter_map(|tag| rest.find(tag).map(|i| (i, *tag)))
+                .min_by_key(|(i, _)| *i);
+            let Some((i, tag)) = next else { break };
+            let after = &rest[i..];
+            let Some(gt) = after.find('>') else { break };
+            let close = format!("</{}>", &tag[1..]);
+            let Some(end) = after.find(&close) else { break };
+            let inner = strip_html(&after[gt+1..end]);
+            let inner = inner.trim().to_string();
+            if !inner.is_empty() { lines.push(inner); }
+            rest = &after[end + close.len()..];
+        }
+        if lines.len() == 1 {
+            lines.push("SVG diagram with no embedded text labels. Send the image or add <title>/<text> labels.".into());
+        }
+    } else {
+        // Mermaid / DOT / PlantUML source: keep node labels and edges,
+        // drop styling directives that carry no meaning for a reader.
+        for line in text.lines() {
+            let t = line.trim();
+            if t.is_empty() || t.starts_with("%%") || t.starts_with("skinparam")
+                || t.starts_with("style ") || t.starts_with("classDef")
+                || t.starts_with("linkStyle") {
+                continue;
+            }
+            lines.push(t.to_string());
+        }
+    }
+    lines.join("\n")
 }
 
 // ---------- chunking ----------
@@ -780,7 +896,7 @@ pub fn chunk_text(text: &str, kind: &str) -> Vec<RawChunk> {
             heading = h;
             buf_line = lineno;
             // keep the heading line itself in the chunk for code symbols
-            if kind == "code" {
+            if kind == "code" || kind == "diagram" {
                 buf.push_str(line);
                 buf.push('\n');
             }
@@ -825,7 +941,7 @@ fn heading_of(line: &str, kind: &str) -> Option<String> {
         let h = t.trim_start_matches('#').trim();
         if !h.is_empty() && h.len() < 140 { return Some(h.to_string()); }
     }
-    if kind == "code" {
+    if kind == "code" || kind == "diagram" {
         // function / class / type declarations become the heading, so a
         // citation can say [main.rs · fn serve · line 227]
         for kw in ["fn ", "pub fn ", "async fn ", "pub async fn ", "def ", "class ",

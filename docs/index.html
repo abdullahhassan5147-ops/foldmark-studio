@@ -216,29 +216,11 @@ footer .spacer{flex:1}
   font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
 .lang-btn:hover{border-color:var(--muted);color:var(--ink)}
 .lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
-.onboard{border:1px solid var(--rule);border-inline-start:3px solid var(--green);background:var(--sheet);
   border-radius:6px;padding:18px 20px;margin:0 0 30px}
-.onboard h2{font:600 19px var(--serif);margin:0 0 6px}
-.onboard p{margin:0 0 12px;color:var(--ink-2);max-width:62ch}
-.onboard ol{margin:0 0 14px;padding-inline-start:22px;color:var(--ink-2)}
-.onboard li{margin-bottom:5px}
-.onboard .row-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.tiers{border:0;margin:0 0 8px;padding:0;min-width:0}
-.tiers legend{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;
   color:var(--muted);margin:0 0 10px;padding:0}
 .tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.tier-card{display:block;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);
   padding:14px 16px;cursor:pointer;min-height:44px}
-.tier-card:hover{border-color:var(--muted)}
-.tier-card:has(input:checked){border-color:var(--green);background:var(--green-wash)}
-.tier-card:has(input:focus-visible){outline:2px solid var(--focus,var(--green));outline-offset:2px}
-.tier-card input{accent-color:var(--green);width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px}
-[dir="rtl"] .tier-card input{margin:0 0 0 8px}
-.tier-card b{font:600 16px var(--serif)}
-.tier-card .pack-status{display:inline-block;font-size:11px;font-weight:650;letter-spacing:.06em;
   text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
-.tier-card .pack-status.included{color:var(--green);border-color:var(--green)}
-.tier-card span.desc{display:block;font-size:13px;color:var(--ink-2);margin-top:7px;line-height:1.5}
 .tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
 .receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
   padding:16px 18px;margin:18px 0 4px}
@@ -271,13 +253,10 @@ footer .spacer{flex:1}
 [dir="rtl"] .public-warning{border-left:0;border-right:2px solid var(--rust);padding:2px 16px 2px 0}
 [dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
 [dir="rtl"] .contents ol{padding-right:0}
-[dir="rtl"] .label,[dir="rtl"] .tiers legend{letter-spacing:0}
 @media (max-width:640px){
   .tier-grid{grid-template-columns:1fr}
   .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .doors{grid-template-columns:1fr}
-  .onboard{padding:16px}
-  .onboard .row-actions .btn{flex:1 1 100%}
   [dir="rtl"] section.block{padding-right:0}
   [dir="rtl"] hr.rule{margin:0 0 34px}
   [dir="rtl"] .evidence li{padding-right:30px}
@@ -289,7 +268,6 @@ footer .spacer{flex:1}
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
 @media (forced-colors:active){
-  .tier-card,.receipt,.onboard,.btn,.lang-btn{border:1px solid ButtonText}
   .dot{forced-color-adjust:none}
 }
 
@@ -329,19 +307,13 @@ a.btn,.btn{text-decoration:none}
 .btn:hover{text-decoration:none}
 ::selection{color:var(--ink)}
 :focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
-.label,.tiers legend{letter-spacing:.12em}
-.tier-card .pack-status{display:block;width:fit-content;max-width:100%;
   white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
-[dir="rtl"] .tier-card .pack-status{margin:7px 0 0}
-.tier-card:has(input:checked){box-shadow:inset 3px 0 0 var(--green)}
-[dir="rtl"] .tier-card:has(input:checked){box-shadow:inset -3px 0 0 var(--green)}
 .modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
 [dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
 .receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .receipt-grid dd{font-size:18px}
 select{text-overflow:ellipsis;padding-inline-end:32px}
 @media (max-width:640px){
-  .tiers legend{font-size:10.5px;letter-spacing:.1em;line-height:1.6}
   .modes{display:grid;grid-template-columns:1fr 1fr}
   .modes button{min-height:64px}
   .modes button:last-child{grid-column:1/-1;min-height:56px}
@@ -374,6 +346,15 @@ h1{max-width:21ch}
   .masthead nav a{min-height:46px;font-size:14px}
   .get .small{max-width:34ch}
 }
+.pack-ledger{list-style:none;margin:14px 0;padding:0;border-top:2px solid var(--ink)}
+.pack-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;padding:14px 2px;border-bottom:1px solid var(--rule-soft)}
+.pack-row .desc{grid-column:1/-1;color:var(--ink-2);font-size:13.5px}
+.stamp{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;border:1.5px solid var(--green);color:var(--green);border-radius:3px;padding:2px 8px;white-space:nowrap}
+.stamp.optional{border-color:#7a5a12;color:#7a5a12}
+</style>
+<style>/* 10.0 publish fix: Nastaliq needs tall line-height; untranslated English stays LTR in RTL mode */
+[dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3{line-height:2.05}
+[dir="rtl"] p,[dir="rtl"] li{line-height:2.05;unicode-bidi:plaintext;text-align:start}
 </style>
 </head>
 <body>
@@ -382,7 +363,7 @@ h1{max-width:21ch}
 <header>
   <div class="wrap masthead">
     <p class="wordmark"><span class="fold">Fold</span>mark Studio</p>
-    <span class="version">9.1</span>
+    <span class="version">10.0</span>
     <nav aria-label="Site">
       <a href="#how" data-i18n="how">How it works</a>
       <a href="demo.html" data-i18n="demo">Sample demo</a>
@@ -409,39 +390,36 @@ h1{max-width:21ch}
       Your files themselves never move.</p>
     <div class="get">
       <a class="btn" href="demo.html">Try the sample demo</a>
-      <a class="btn quiet" href="#get">Get Foldmark 9.1</a>
+      <a class="btn quiet" href="#get">Get Foldmark 10.0</a>
       <span class="small">The demo runs in your browser on sample files — nothing uploaded. Or <a href="#tutorial">start the tutorial</a>. One Rust binary; no account, no cloud, no telemetry.</span>
     </div>
 
     
     <section class="onboard" id="onboard" aria-labelledby="onboard-h">
       <h2 id="onboard-h" data-i18n="onboard-h">First cited package in under a minute</h2>
-      <p>9.1 is not another app to open. It is a layer under the tools you already use —
+      <p>10.0 is not another app to open. It is a layer under the tools you already use —
         editor, browser, notes, terminal, phone share sheet — that hands each AI cited,
         token-budgeted context with a receipt proving what was saved. Opening Foldmark
         shows proof, health and control.</p>
       <ol>
-        <li data-i18n="onboard-1">Pick a tier (Core is enough — offline, no account).</li>
+        <li data-i18n="onboard-1">Core is enough — offline, no account. Packs are optional.</li>
         <li data-i18n="onboard-2">Pick a folder, or use the sample corpus.</li>
         <li data-i18n="onboard-3">State one goal, set a budget, get a cited package with a receipt.</li>
       </ol>
 
-        <fieldset class="tiers" aria-describedby="tier-note">
-          <legend data-i18n="tier-legend">Choose a tier — Core is included; Smart and Pro are optional downloads, not bundled</legend>
-          <div class="tier-grid">
-            <label class="tier-card"><input type="radio" name="fm-tier" value="core" checked><b>Core</b><span class="pack-status included">Included · offline</span>
-              <span class="desc" data-i18n="tier-core-desc">Included and fully offline. BM25 + concept vectors, citations, masking, receipts. No model download, works on low-end phones.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-smart-desc">Optional MiniLM neural pack (23.3 MB, foldmark-minilm-l6-v2.fmpack) downloaded separately, only if you ask. Verified by SHA-256 before install; Core works without it.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="pro"><b>Pro</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-pro-desc">Optional larger pack (~120–180 MB: multilingual/Urdu embeddings, reranker, OCR) downloaded separately. Not bundled; never required.</span></label>
-          </div>
-          <p class="tier-note" id="tier-note" aria-live="polite">Core is the default and is complete on its own. Choosing Smart or Pro here only records a preference — nothing is downloaded from this page.</p>
-        </fieldset>
+        <ul class="pack-ledger">
+          <li class="pack-row"><b>Core engine</b><span class="stamp">Included · offline</span>
+            <span class="desc">BM25 + concept vectors, citations, masking, receipts. No model download; works on low-end phones.</span></li>
+          <li class="pack-row"><b>MiniLM English</b><span class="stamp optional">Optional · 23.3 MB</span>
+            <span class="desc">Neural paraphrase matching in English, pinned-hash verified on install. Core works without it.</span></li>
+          <li class="pack-row"><b>Multilingual Urdu + English</b><span class="stamp optional">Optional · 42.5 MB</span>
+            <span class="desc">Urdu script, Roman Urdu and English in one meaning space; vocabulary pruned to Latin + Arabic-Urdu scripts. New in 10.0.</span></li>
+        </ul>
+        <p class="tier-note">Packs are a ledger list, not tiers. Nothing downloads from this page; install a pack with <code>foldmark pack install &lt;file&gt;</code>.</p>
 
       <div class="row-actions">
         <a class="btn" href="demo.html" data-i18n="demo">Sample demo</a>
-        <a class="btn quiet" href="#get" data-i18n="get9">Get Foldmark 9.1</a>
+        <a class="btn quiet" href="#get" data-i18n="get9">Get Foldmark 10.0</a>
         <button class="btn quiet" type="button" id="onboard-dismiss" data-i18n="dismiss">Got it, hide this</button>
       </div>
       <p class="note" id="lang-note" data-i18n="lang-note" hidden>Key headings are in Urdu; detailed copy is still in English.</p>
@@ -480,7 +458,7 @@ h1{max-width:21ch}
         <li><a href="#mcp">Using it from an AI agent (MCP)</a></li>
         <li><a href="#proof">Proof Mode receipts</a></li>
         <li><a href="#doors">Many doors, one engine</a></li>
-        <li><a href="#tiers">Resource tiers</a></li>
+        <li><a href="#packs">Packs, not tiers</a></li>
         <li><a href="#token-accuracy">Token accuracy</a></li>
         <li><a href="#compare">Vs Repomix / Gitingest</a></li>
         <li><a href="#privacy">Privacy, stated plainly</a></li>
@@ -549,12 +527,12 @@ h1{max-width:21ch}
     <ol class="steps">
       <li>
         <h3>Install it</h3>
-        <p>On Windows, download <code>Foldmark-Studio-9.1.0-Setup.exe</code> from the
-          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0">9.1.0 release page</a>
+        <p>On Windows, download <code>Foldmark-Studio-10.0.0-Setup.exe</code> from the
+          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">10.0.0 release page</a>
           and run it. If Windows SmartScreen objects that the publisher is not recognised,
           that is what an unsigned installer looks like — <em>More info</em>, then
           <em>Run anyway</em>, or build from source instead and skip the question entirely.
-          On Android, install <code>foldmark-studio-9.1.0.apk</code> from the same page
+          On Android, install <code>foldmark-studio-10.0.0.apk</code> from the same page
           (Android 8.0 or newer; sideloaded, not the Play Store, and it asks for no
           permissions at all — not even internet).</p>
       </li>
@@ -695,19 +673,19 @@ foldmark mcp</code></pre>
     </ul>
   </section>
 
-  <section id="tiers">
+  <section id="packs">
     <span class="sec-no">§</span>
-    <h2>Resource tiers, honestly</h2>
+    <h2>Packs, not tiers — honestly</h2>
     <p>Core is complete and offline. Optional model packs are separate downloads you
       explicitly choose; they are <strong>not bundled</strong> in the installer or APK,
       and nothing downloads silently.</p>
-    <div class="table-scroll" tabindex="0" aria-label="Resource tiers table, scrollable">
+    <div class="table-scroll" tabindex="0" aria-label="Packs table, scrollable">
     <table>
-      <thead><tr><th>Tier</th><th>Extra download</th><th>Status</th><th>For whom</th></tr></thead>
+      <thead><tr><th>Pack</th><th>Extra download</th><th>Status</th><th>For whom</th></tr></thead>
       <tbody>
         <tr><td><strong>Core</strong> (default)</td><td>3.47 MB binary; small installer and APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
-        <tr><td><strong>Smart</strong></td><td>+23.3 MB MiniLM pack</td><td>Optional download, not bundled</td><td>Real neural semantic matching of paraphrases; eval 248/248 in 9.1</td></tr>
-        <tr><td><strong>Pro</strong></td><td>+120–180 MB pack</td><td>Optional download, not bundled</td><td>Future multilingual/Urdu embeddings and reranking; OCR today via Tesseract auto-detect (English + Urdu)</td></tr>
+        <tr><td><strong>MiniLM English</strong></td><td>+23.3 MB pack</td><td>Optional download, not bundled</td><td>Neural paraphrase matching in English</td></tr>
+        <tr><td><strong>Multilingual Urdu + English</strong></td><td>+42.5 MB pack</td><td>Optional download, not bundled</td><td>Urdu script + Roman Urdu + English dense retrieval (vocab-pruned); OCR via Tesseract auto-detect (English + Urdu)</td></tr>
       </tbody>
     </table>
     </div>
@@ -720,7 +698,7 @@ foldmark mcp</code></pre>
     <span class="sec-no">§</span>
     <h2>Token accuracy: profiles, margins, measured error</h2>
     <p>Every count is an estimate, and every model family tokenizes
-      differently — code, numbers and Urdu text especially. So Foldmark 9.0
+      differently — code, numbers and Urdu text especially. So Foldmark
       asks where the package is headed, applies that family&rsquo;s
       <strong>token profile</strong>, and withholds a
       <strong>hard-budget safety margin</strong> from your ceiling before
@@ -766,7 +744,7 @@ foldmark mcp</code></pre>
       they are simpler for that and need no index.</p>
     <div class="table-scroll" tabindex="0" aria-label="Comparison table, scrollable">
     <table>
-      <thead><tr><th></th><th>Repomix / Gitingest</th><th>Foldmark 9.1</th></tr></thead>
+      <thead><tr><th></th><th>Repomix / Gitingest</th><th>Foldmark 10.0</th></tr></thead>
       <tbody>
         <tr><td>Unit of work</td><td>Whole repo / folder dump</td><td>One goal, one token budget</td></tr>
         <tr><td>Selection</td><td>Include/exclude patterns</td><td>Ranked passages, pin/exclude, omitted-with-reasons</td></tr>
@@ -779,7 +757,7 @@ foldmark mcp</code></pre>
     </table>
     </div>
     <p class="dim">Honest limits: Foldmark's token counts are estimates, its Core ranking is
-      lexical/concept-based (not a neural model unless you add the Smart pack), and a
+      lexical/concept-based (not a neural model unless you add a pack), and a
       whole-repo dump can beat selection when the task really is global. We would rather
       say that here than have you discover it mid-exam.</p>
   </section>
@@ -816,7 +794,7 @@ foldmark mcp</code></pre>
         hashed concept vector — fast, explainable, and private, which is why every inclusion can state
         its reason. It is not a neural embedding model, and it will not infer a connection that shares
         no vocabulary with your goal; pinning exists for exactly that case.</li>
-      <li><strong>It is young.</strong> Version 9.1 is a living local layer, not a finished platform.
+      <li><strong>It is young.</strong> Version 10.0 is a living local layer, not a finished platform.
         Expect rough edges, and expect them to be documented rather than hidden.</li>
     </ul>
   </section>
@@ -824,9 +802,9 @@ foldmark mcp</code></pre>
   <section id="get">
     <span class="sec-no">8.</span>
     <h2>Get it and build it</h2>
-    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0">9.1.0 release</a>:
-      <code>Foldmark-Studio-9.1.0-Setup.exe</code> for Windows, or
-      <code>foldmark-studio-9.1.0.apk</code> for Android (8.0 or newer, sideloaded,
+    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">10.0.0 release</a>:
+      <code>Foldmark-Studio-10.0.0-Setup.exe</code> for Windows, or
+      <code>foldmark-studio-10.0.0.apk</code> for Android (8.0 or newer, sideloaded,
       zero permissions). Then follow the <a href="#tutorial">tutorial</a> above, or the
       <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full version on GitHub</a>.</p>
     <p>Prefer to build it yourself? Foldmark is a single Rust binary with no external crates to fetch, so building it is short work:</p>
@@ -928,7 +906,7 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
 
       <div class="field">
         <label class="flabel" for="c-version">Foldmark version</label>
-        <input type="text" id="c-version" value="9.1.0" autocomplete="off" spellcheck="false">
+        <input type="text" id="c-version" value="10.0.0" autocomplete="off" spellcheck="false">
         <p class="hint">Shown in the app’s masthead, or by <code>foldmark status</code>.</p>
       </div>
 
@@ -976,7 +954,7 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
 
 <footer>
   <div class="wrap">
-    <span>Foldmark Studio 9.1</span>
+    <span>Foldmark Studio 10.0</span>
     <span class="colophon">Set in Georgia and your system sans, on paper that never needed a printer.</span>
     <span class="spacer"></span>
     <span>Built to run locally. <a href="demo.html">Sample demo</a> · <a href="#support">Support</a> · <a href="#complaints">Write to us</a></span>
@@ -1066,7 +1044,7 @@ var UR = {
  "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
  "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
  "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
- "support":"مدد","faq":"سوالات","get9":"Foldmark 9.1 حاصل کریں",
+ "support":"مدد","faq":"سوالات","get9":"Foldmark 10.0 حاصل کریں",
  "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
  "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
@@ -1118,24 +1096,6 @@ if(btn) btn.addEventListener("click", function(){
 var saved = null;
 try{ saved = localStorage.getItem("foldmark-lang"); }catch(e){}
 apply(saved === "ur" ? "ur" : "en"); /* English is the default */
-/* Tier picker: records a local preference only. It never downloads a pack
-   and never pretends Smart/Pro is installed. */
-var tierNote = document.getElementById("tier-note");
-document.querySelectorAll('input[name="fm-tier"]').forEach(function(r){
-  r.addEventListener("change", function(){
-    try{ localStorage.setItem("foldmark-tier", r.value); }catch(e){}
-    if(!tierNote) return;
-    tierNote.textContent = r.value === "core"
-      ? "Core selected: included, fully offline, nothing to download."
-      : (r.value === "smart" ? "Smart" : "Pro") +
-        " selected as a preference. The model pack is an optional separate download and is NOT bundled or installed by this page; Core keeps working offline meanwhile.";
-  });
-});
-try{
-  var t = localStorage.getItem("foldmark-tier");
-  if(t){ var el = document.querySelector('input[name="fm-tier"][value="'+t+'"]');
-    if(el){ el.checked = true; el.dispatchEvent(new Event("change")); } }
-}catch(e){}
 /* Onboarding dismiss (local only) */
 var ob = document.getElementById("onboard"), dismiss = document.getElementById("onboard-dismiss");
 try{ if(ob && localStorage.getItem("foldmark-onboard-done") === "1") ob.hidden = true; }catch(e){}

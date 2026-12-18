@@ -632,13 +632,13 @@ exactly. The issue template asks for kind (Bug / Complaint / Idea /
 Question), version, and platform, and all three are required — that is
 deliberate, so reports are actionable without a round-trip.
 
-## 12b. Proof receipts, tiers and token profiles (9.0)
+## 12b. Proof receipts, packs and token profiles
 
 Every package can carry a **proof receipt**: tokens used/saved, secrets
 masked, engine, and model token profile + safety margin. Pick the
 profile for your destination model (Any/OpenAI/Claude/Gemini/Llama/Urdu);
 the margin (4–12%) is withheld from your ceiling before assembly.
-**Core** tier is included and offline; **Smart/Pro** model packs are
+The **core engine** is included and offline; optional model packs are
 optional separate downloads, not bundled. Measured error rates:
 BENCHMARKS-9.md / EVAL.md (measured 2026-12-19) and
 [token-accuracy.md](token-accuracy.md). Urdu RTL toggle is in the app

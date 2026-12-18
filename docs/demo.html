@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 9.1 — sample demo (runs in your browser)</title>
+<title>Foldmark Studio 10.0 — sample demo (runs in your browser)</title>
 <meta name="description" content="A real, working sample demo of Foldmark: pick a goal and a token budget, and watch a cited context package being assembled from an embedded sample folder, entirely in your browser. Nothing is uploaded.">
 <style>
 /* Foldmark 9.0 colour theory (evolved from 7.0, same material, clearer jobs).
@@ -218,29 +218,11 @@ footer .spacer{flex:1}
   font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
 .lang-btn:hover{border-color:var(--muted);color:var(--ink)}
 .lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
-.onboard{border:1px solid var(--rule);border-inline-start:3px solid var(--green);background:var(--sheet);
   border-radius:6px;padding:18px 20px;margin:0 0 30px}
-.onboard h2{font:600 19px var(--serif);margin:0 0 6px}
-.onboard p{margin:0 0 12px;color:var(--ink-2);max-width:62ch}
-.onboard ol{margin:0 0 14px;padding-inline-start:22px;color:var(--ink-2)}
-.onboard li{margin-bottom:5px}
-.onboard .row-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.tiers{border:0;margin:0 0 8px;padding:0;min-width:0}
-.tiers legend{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;
   color:var(--muted);margin:0 0 10px;padding:0}
 .tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.tier-card{display:block;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);
   padding:14px 16px;cursor:pointer;min-height:44px}
-.tier-card:hover{border-color:var(--muted)}
-.tier-card:has(input:checked){border-color:var(--green);background:var(--green-wash)}
-.tier-card:has(input:focus-visible){outline:2px solid var(--focus,var(--green));outline-offset:2px}
-.tier-card input{accent-color:var(--green);width:18px;height:18px;margin:0 8px 0 0;vertical-align:-3px}
-[dir="rtl"] .tier-card input{margin:0 0 0 8px}
-.tier-card b{font:600 16px var(--serif)}
-.tier-card .pack-status{display:inline-block;font-size:11px;font-weight:650;letter-spacing:.06em;
   text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
-.tier-card .pack-status.included{color:var(--green);border-color:var(--green)}
-.tier-card span.desc{display:block;font-size:13px;color:var(--ink-2);margin-top:7px;line-height:1.5}
 .tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
 .receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
   padding:16px 18px;margin:18px 0 4px}
@@ -273,13 +255,10 @@ footer .spacer{flex:1}
 [dir="rtl"] .public-warning{border-left:0;border-right:2px solid var(--rust);padding:2px 16px 2px 0}
 [dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
 [dir="rtl"] .contents ol{padding-right:0}
-[dir="rtl"] .label,[dir="rtl"] .tiers legend{letter-spacing:0}
 @media (max-width:640px){
   .tier-grid{grid-template-columns:1fr}
   .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .doors{grid-template-columns:1fr}
-  .onboard{padding:16px}
-  .onboard .row-actions .btn{flex:1 1 100%}
   [dir="rtl"] section.block{padding-right:0}
   [dir="rtl"] hr.rule{margin:0 0 34px}
   [dir="rtl"] .evidence li{padding-right:30px}
@@ -291,7 +270,6 @@ footer .spacer{flex:1}
   *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
 @media (forced-colors:active){
-  .tier-card,.receipt,.onboard,.btn,.lang-btn{border:1px solid ButtonText}
   .dot{forced-color-adjust:none}
 }
 
@@ -331,19 +309,13 @@ a.btn,.btn{text-decoration:none}
 .btn:hover{text-decoration:none}
 ::selection{color:var(--ink)}
 :focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
-.label,.tiers legend{letter-spacing:.12em}
-.tier-card .pack-status{display:block;width:fit-content;max-width:100%;
   white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
-[dir="rtl"] .tier-card .pack-status{margin:7px 0 0}
-.tier-card:has(input:checked){box-shadow:inset 3px 0 0 var(--green)}
-[dir="rtl"] .tier-card:has(input:checked){box-shadow:inset -3px 0 0 var(--green)}
 .modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
 [dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
 .receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .receipt-grid dd{font-size:18px}
 select{text-overflow:ellipsis;padding-inline-end:32px}
 @media (max-width:640px){
-  .tiers legend{font-size:10.5px;letter-spacing:.1em;line-height:1.6}
   .modes{display:grid;grid-template-columns:1fr 1fr}
   .modes button{min-height:64px}
   .modes button:last-child{grid-column:1/-1;min-height:56px}
@@ -369,6 +341,15 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
     border-top:1px solid var(--rule-soft);margin-top:10px;margin-left:0}
   .masthead nav a{min-height:46px;font-size:14.5px}
 }
+.pack-ledger{list-style:none;margin:14px 0;padding:0;border-top:2px solid var(--ink)}
+.pack-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;padding:14px 2px;border-bottom:1px solid var(--rule-soft)}
+.pack-row .desc{grid-column:1/-1;color:var(--ink-2);font-size:13.5px}
+.stamp{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;border:1.5px solid var(--green);color:var(--green);border-radius:3px;padding:2px 8px;white-space:nowrap}
+.stamp.optional{border-color:#7a5a12;color:#7a5a12}
+</style>
+<style>/* 10.0 publish fix: Nastaliq needs tall line-height; untranslated English stays LTR in RTL mode */
+[dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3{line-height:2.05}
+[dir="rtl"] p,[dir="rtl"] li{line-height:2.05;unicode-bidi:plaintext;text-align:start}
 </style>
 </head>
 <body>
@@ -377,7 +358,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
 <header>
   <div class="wrap masthead">
     <p class="wordmark"><a href="index.html"><span class="fold">Fold</span>mark Studio</a></p>
-    <span class="version">9.1</span>
+    <span class="version">10.0</span>
     <nav aria-label="Site">
       <a href="index.html#how" data-i18n="how">How it works</a>
       <a href="demo.html" aria-current="page" data-i18n="demo">Sample demo</a>
@@ -412,23 +393,20 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
         In the installed app the same loop runs on your own folders, and context can
         arrive from your editor, browser, notes or phone share sheet.</p>
       <ol>
-        <li data-i18n="onboard-1">Pick a tier (Core is enough — offline, no account).</li>
+        <li data-i18n="onboard-1">Core is enough — offline, no account. Packs are optional.</li>
         <li data-i18n="onboard-2">Pick a folder, or use the sample corpus.</li>
         <li data-i18n="onboard-3">State one goal, set a budget, get a cited package with a receipt.</li>
       </ol>
 
-        <fieldset class="tiers" aria-describedby="tier-note">
-          <legend data-i18n="tier-legend">Choose a tier — Core is included; Smart and Pro are optional downloads, not bundled</legend>
-          <div class="tier-grid">
-            <label class="tier-card"><input type="radio" name="fm-tier" value="core" checked><b>Core</b><span class="pack-status included">Included · offline</span>
-              <span class="desc" data-i18n="tier-core-desc">Included and fully offline. BM25 + concept vectors, citations, masking, receipts. No model download, works on low-end phones.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="smart"><b>Smart</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-smart-desc">Optional neural model pack (~25–40 MB) downloaded separately, only if you ask. Not included in this download; Core works without it.</span></label>
-            <label class="tier-card"><input type="radio" name="fm-tier" value="pro"><b>Pro</b><span class="pack-status">Optional pack · not bundled</span>
-              <span class="desc" data-i18n="tier-pro-desc">Optional larger pack (~120–180 MB: multilingual/Urdu embeddings, reranker, OCR) downloaded separately. Not bundled; never required.</span></label>
-          </div>
-          <p class="tier-note" id="tier-note" aria-live="polite">Core is the default and is complete on its own. Choosing Smart or Pro here only records a preference — nothing is downloaded from this page.</p>
-        </fieldset>
+        <ul class="pack-ledger">
+          <li class="pack-row"><b>Core engine</b><span class="stamp">Included · offline</span>
+            <span class="desc">BM25 + concept vectors, citations, masking, receipts. No model download; works on low-end phones.</span></li>
+          <li class="pack-row"><b>MiniLM English</b><span class="stamp optional">Optional · 23.3 MB</span>
+            <span class="desc">Neural paraphrase matching in English, pinned-hash verified on install. Core works without it.</span></li>
+          <li class="pack-row"><b>Multilingual Urdu + English</b><span class="stamp optional">Optional · 42.5 MB</span>
+            <span class="desc">Urdu script, Roman Urdu and English in one meaning space; vocabulary pruned to Latin + Arabic-Urdu scripts. New in 10.0.</span></li>
+        </ul>
+        <p class="tier-note">Packs are a ledger list, not tiers. Nothing downloads from this page; install a pack with <code>foldmark pack install &lt;file&gt;</code>.</p>
 
       <div class="row-actions">
         <a class="btn" href="#goal" data-i18n="start-goal">Write the goal</a>
@@ -551,10 +529,10 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
   </div>
 
   <p class="next">That loop — folder, goal, budget, cited package, leftovers explained — is
-    Foldmark. The <a href="index.html#get">installed 9.1 app</a> runs it on your own files,
+    Foldmark. The <a href="index.html#get">installed 10.0 app</a> runs it on your own files,
     offline, with the full engine: more formats, a living index that notices edits, secret
     masking, sessions that send only what changed, and an audit trail.
-    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v9.1.0">Download Foldmark Studio 9.1.0</a>
+    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">Download Foldmark Studio 10.0.0</a>
     when the sample folder stops being enough — it will, quickly, and that is rather the point.</p>
 
   <p class="ornament" aria-hidden="true">§ &nbsp;§ &nbsp;§</p>
@@ -562,7 +540,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
 
 <footer>
   <div class="wrap">
-    <span>Foldmark Studio 9.1 — sample demo</span>
+    <span>Foldmark Studio 10.0 — sample demo</span>
     <span class="colophon">Paper, ink, clothbound green, pencil rust.</span>
     <span class="spacer"></span>
     <span><a href="index.html">Website</a> · <a href="index.html#support">Support</a> ·
@@ -714,6 +692,24 @@ Text that looks like a key, token or password is redacted at index time, before 
 
 ## You see what leaves
 A package is plain text the user can read before pasting it anywhere. The omitted list shows what was considered and withheld. Once a package is pasted into a cloud AI chat, that chat's privacy terms apply to what was pasted — Foldmark's job is to make the pasted slice the smallest, most relevant one, and to make sure the user knows exactly what was in it.`}
+{ path:"sample/vaults-and-packs.md", kind:"md", title:"Vaults, packs and image plans (10.0)",
+  body:`# Vaults, packs and image plans
+
+## Shared vaults
+A vault bundle exports the index as one file for a class or team. With a passphrase it is encrypted (ChaCha20 with HMAC-SHA256, keys derived by PBKDF2); without one it is integrity-signed only and labelled not private. Viewer role can search and build goal packages but cannot re-export; editor can re-export; admin can change roles. Import verifies integrity and expiry before merging, and imported documents carry prompt-injection labels because shared content is untrusted content.
+
+## Packs, not tiers
+Core is complete offline. Two optional packs add neural retrieval: MiniLM English at 23.3 MB, and the multilingual Urdu plus English pack at 42.5 MB, whose vocabulary is pruned to Latin and Arabic-Urdu scripts so it stays a third of the full model size. Both are hash-verified on install and never downloaded silently.
+
+## Image and diagram plans
+Sending an image to a vision model costs tokens per model family; the estimates are labelled with their formulas. Resizing the long side to about 1024-1568 pixels keeps diagram text readable at a lower cost, and OCR or diagram text usually costs far fewer tokens than the image itself. SVG, Mermaid, DOT and PlantUML diagrams are indexed by their labels and edges.`},
+{ path:"sample/urdu-notes.md", kind:"md", title:"اردو نوٹس — امتحان اور فیس",
+  body:`# امتحان کی تیاری
+
+امتحان پیر کو صبح نو بجے ہال بی میں ہے۔ فیس کی آخری تاریخ پندرہ جنوری ہے۔ کتاب لائبریری سے چودہ دن کے لیے ملتی ہے۔ ہاسٹل کا کرایہ بارہ ہزار روپے ہے اور میس کے charges آٹھ ہزار پانچ سو روپے ماہانہ ہیں۔
+
+Roman Urdu mein bhi yahi baat: calculus ka imtihan Monday ko hai, tayyari ke liye LIATE order yaad rakho, fees ki aakhri tareekh 15 January hai.`}
+
 ];
 
 const PRESETS = [
@@ -721,7 +717,9 @@ const PRESETS = [
   "How does support work, and what should a good complaint contain?",
   "What are the library lending rules for renewals and fines?",
   "Why is the Windows installer unsigned, and what is the signing plan?",
-  "What does the studio spend each month, and where could it save?"
+  "What does the studio spend each month, and where could it save?",
+  "How do shared vaults and language packs work?",
+  "امتحان کب ہے اور فیس کی آخری تاریخ کیا ہے؟"
 ];
 
 /* ---------- chunking: headings + paragraphs, with line numbers ---------- */
@@ -1103,7 +1101,7 @@ var UR = {
  "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
  "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
  "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
- "support":"مدد","faq":"سوالات","get9":"Foldmark 9.1 حاصل کریں",
+ "support":"مدد","faq":"سوالات","get9":"Foldmark 10.0 حاصل کریں",
  "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
  "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
@@ -1155,24 +1153,6 @@ if(btn) btn.addEventListener("click", function(){
 var saved = null;
 try{ saved = localStorage.getItem("foldmark-lang"); }catch(e){}
 apply(saved === "ur" ? "ur" : "en"); /* English is the default */
-/* Tier picker: records a local preference only. It never downloads a pack
-   and never pretends Smart/Pro is installed. */
-var tierNote = document.getElementById("tier-note");
-document.querySelectorAll('input[name="fm-tier"]').forEach(function(r){
-  r.addEventListener("change", function(){
-    try{ localStorage.setItem("foldmark-tier", r.value); }catch(e){}
-    if(!tierNote) return;
-    tierNote.textContent = r.value === "core"
-      ? "Core selected: included, fully offline, nothing to download."
-      : (r.value === "smart" ? "Smart" : "Pro") +
-        " selected as a preference. The model pack is an optional separate download and is NOT bundled or installed by this page; Core keeps working offline meanwhile.";
-  });
-});
-try{
-  var t = localStorage.getItem("foldmark-tier");
-  if(t){ var el = document.querySelector('input[name="fm-tier"][value="'+t+'"]');
-    if(el){ el.checked = true; el.dispatchEvent(new Event("change")); } }
-}catch(e){}
 /* Onboarding dismiss (local only) */
 var ob = document.getElementById("onboard"), dismiss = document.getElementById("onboard-dismiss");
 try{ if(ob && localStorage.getItem("foldmark-onboard-done") === "1") ob.hidden = true; }catch(e){}

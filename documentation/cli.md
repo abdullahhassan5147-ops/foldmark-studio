@@ -70,3 +70,27 @@ a hard-budget safety margin (4–12%) from the requested ceiling before
 assembly. Receipts record profile + margin. Measured per-profile error
 rates: BENCHMARKS-9.md / EVAL.md (measured 2026-12-19);
 method in token-accuracy.md.
+
+## Packs, vaults, support, images (10.0)
+
+```bash
+foldmark pack status|list [--json]     # ledger: core + two optional packs
+foldmark pack install <file.fmpack>    # MiniLM or multilingual, pinned-hash verified
+foldmark pack test                     # sample cosines incl. English↔Urdu
+foldmark vault export <file> [--name N] [--role viewer|editor|admin]
+                   [--expires-days N] [--passphrase-env VAR]
+foldmark vault inspect <file> [--json]
+foldmark vault import <file> [--passphrase-env VAR]
+foldmark support add "<message>" [--kind bug] [--platform P]
+foldmark support list [--json]
+foldmark support export [--out FILE]
+foldmark support done|sent <id>
+foldmark image <file> [--model-profile P] [--json] [--write-resized FILE]
+```
+
+Passphrases come from environment variables only, never argv. Without a
+passphrase a vault is integrity-signed only and labelled not private.
+`--write-resized` writes a plan sidecar, not pixels (core has no image
+codec) and says so. Budgets below 200 tokens warn explicitly instead of
+silently growing. See vaults.md, private-support.md,
+packs-multilingual.md, images-diagrams.md.

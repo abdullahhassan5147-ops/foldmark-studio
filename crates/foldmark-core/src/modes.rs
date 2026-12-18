@@ -218,6 +218,15 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
         }
     }
 
+    // 1b. Representation choice, measured (10.0): key=value blocks
+    //     and short bullet lists become compact rows only when the
+    //     measured token count actually drops.
+    if kind != "code" && kind != "table" {
+        let (converted, notes) = representation_choices(&work, opts.profile);
+        actions.extend(notes);
+        work = converted;
+    }
+
     // 2. Boilerplate: repeated short lines (headers/footers/page
     //    furniture) and standalone page numbers.
     let (work2, removed_boiler) = strip_boilerplate(&work);
@@ -281,6 +290,101 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
         masked_count,
         warnings,
     }
+}
+
+
+/// Measured representation choices (10.0). Each candidate form is
+/// token-counted under the active profile and adopted only if it is
+/// strictly cheaper; the saving is recorded in the action note.
+fn representation_choices(text: &str, profile: ModelProfile) -> (String, Vec<String>) {
+    let mut notes = Vec::new();
+    let mut work = text.to_string();
+
+    // key: value blocks (>=4 consecutive, same-ish keys) -> CSV rows
+    {
+        let lines: Vec<&str> = work.lines().collect();
+        let mut out: Vec<String> = Vec::new();
+        let mut i = 0usize;
+        let mut converted = 0usize;
+        while i < lines.len() {
+            let mut j = i;
+            let mut pairs: Vec<(String, String)> = Vec::new();
+            while j < lines.len() {
+                let t = lines[j].trim();
+                match t.split_once(':') {
+                    Some((k, v)) if !k.is_empty() && k.chars().count() <= 32
+                        && !k.contains(' ') || (k.split_whitespace().count() <= 3
+                        && k.chars().count() <= 32 && !v.trim().is_empty()
+                        && !t.starts_with("http")) => {
+                        if v.trim().is_empty() { break; }
+                        pairs.push((k.trim().to_string(), v.trim().to_string()));
+                        j += 1;
+                    }
+                    _ => break,
+                }
+            }
+            if pairs.len() >= 4 {
+                let original = lines[i..j].join("\n");
+                let mut csv = String::from("key,value\n");
+                for (k, v) in &pairs {
+                    csv.push_str(&format!("{},{}\n", k.replace(',', ";"), v.replace(',', ";")));
+                }
+                let before = count_tokens(&original, profile).tokens;
+                let after = count_tokens(csv.trim_end(), profile).tokens;
+                if after < before {
+                    out.push("```csv".into());
+                    out.push(csv.trim_end().to_string());
+                    out.push("```".into());
+                    converted += 1;
+                    notes.push(format!(
+                        "representation: key=value block -> CSV rows ({before} -> {after} tokens, measured)"));
+                    i = j;
+                    continue;
+                }
+            }
+            out.push(lines[i].to_string());
+            i += 1;
+        }
+        if converted > 0 { work = out.join("\n") + "\n"; }
+    }
+
+    // short bullet lists (>=5 items, each <=60 chars) -> one
+    // semicolon line, only when measured cheaper
+    {
+        let lines: Vec<&str> = work.lines().collect();
+        let mut out: Vec<String> = Vec::new();
+        let mut i = 0usize;
+        while i < lines.len() {
+            let mut j = i;
+            let mut items: Vec<String> = Vec::new();
+            while j < lines.len() {
+                let t = lines[j].trim();
+                if (t.starts_with("- ") || t.starts_with("* "))
+                    && t.chars().count() <= 62 {
+                    items.push(t[2..].trim().to_string());
+                    j += 1;
+                } else { break; }
+            }
+            if items.len() >= 5 {
+                let original = lines[i..j].join("\n");
+                let joined = items.join("; ");
+                let before = count_tokens(&original, profile).tokens;
+                let after = count_tokens(&joined, profile).tokens;
+                if after < before {
+                    out.push(joined);
+                    notes.push(format!(
+                        "representation: {}-item bullet list -> semicolon line ({before} -> {after} tokens, measured)",
+                        items.len()));
+                    i = j;
+                    continue;
+                }
+            }
+            out.push(lines[i].to_string());
+            i += 1;
+        }
+        work = out.join("\n") + "\n";
+    }
+    (work, notes)
 }
 
 fn compact_csv(text: &str) -> String {

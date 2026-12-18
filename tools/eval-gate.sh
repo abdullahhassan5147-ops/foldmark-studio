@@ -1,6 +1,7 @@
 #!/bin/sh
-# Foldmark 9.0 CI regression gate (see BENCHMARKS-9.md / EVAL.md).
-# Thresholds: tests pass, built-in eval >= 230/248 with no category
+# Foldmark 10.0 CI regression gate (see BENCHMARKS-10.md / EVAL.md).
+# Thresholds: tests pass, built-in eval >= 295/302 (measured 302/302;
+# measured 302/302) with no category
 # below 70%, human golden set 25/25, binary <= 20 MB.
 set -eu
 cd "$(dirname "$0")/.."
@@ -15,21 +16,21 @@ SIZE=$(stat -c%s "$BIN" 2>/dev/null || stat -f%z "$BIN")
 echo "binary: $SIZE bytes"
 [ "$SIZE" -le 20971520 ] || { echo "FAIL: binary over 20 MB"; exit 1; }
 
-# Built-in 248-question eval (exit 1 if any failure; gate allows >=230)
+# Built-in 302-question eval (exit 1 if any failure; gate allows >=295)
 set +e
 OUT=$("$BIN" eval --json)
 set -e
 echo "$OUT" | python3 -c '
 import json, sys
 r = json.load(sys.stdin)
-assert r["total"] == 248, r["total"]
-assert r["passed"] >= 180, "eval passed %d/248" % r["passed"]
+assert r["total"] == 302, r["total"]
+assert r["passed"] >= 295, "eval passed %d/302" % r["passed"]
 for c in r["per_category"]:
     rate = c["passed"] / c["total"]
     assert rate >= 0.70, "%s recall %.2f" % (c["category"], rate)
 for b in r["budgets"]:
     assert b["citation_verified_pct"] >= 99.0
-print("eval gate ok: %d/248" % r["passed"])
+print("eval gate ok: %d/302" % r["passed"])
 '
 
 # Human golden questions on the sample corpus must stay perfect

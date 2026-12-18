@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Foldmark Studio 8.0</title>
+<title>Foldmark Studio 10.0</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your phone.">
 <style>
 :root{
@@ -78,11 +78,12 @@ footer{margin-top:44px;border-top:3px double var(--ink);padding-top:14px;color:v
 .hidden{display:none}
 [hidden]{display:none!important}
 #status-line{font-size:14px;color:var(--muted);margin-top:10px;min-height:1.4em}
+html,body{overflow-x:hidden}*{box-sizing:border-box}img,pre,table{max-width:100%}
 </style>
 </head>
 <body>
 <header>
-  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">8.0</span>
+  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.0</span>
   <div class="tagline">Your files, ready for any AI — without leaving this phone.</div>
 </header>
 
@@ -175,7 +176,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
 </section>
 
 <footer>
-  Foldmark Studio 8.0.0 for Android. One Rust core, compiled to WebAssembly,
+  Foldmark Studio 10.0.0 for Android. One Rust core, compiled to WebAssembly,
   running entirely on this phone. No account, no cloud, no telemetry.
 </footer>
 
@@ -296,7 +297,7 @@ $("download").addEventListener("click", () => {
 function complaintText() {
   return [
     `Kind: ${$("c-type").value}`,
-    "Foldmark version: 8.0.0",
+    "Foldmark version: 10.0.0",
     "Platform: Android",
     "",
     "What happened:",
@@ -304,7 +305,7 @@ function complaintText() {
   ].join("\n");
 }
 $("c-send").addEventListener("click", () => {
-  const title = encodeURIComponent(`[${$("c-type").value}] Android 8.0.0`);
+  const title = encodeURIComponent(`[${$("c-type").value}] Android 10.0.0`);
   const body = encodeURIComponent(complaintText());
   window.open(
     `https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml&title=${title}&body=${body}`,

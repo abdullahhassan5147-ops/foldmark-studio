@@ -1,4 +1,4 @@
-//! Foldmark Studio 9.1 — one binary: CLI, local daemon + UI, MCP server.
+//! Foldmark Studio 10.0 — one binary: CLI, local daemon + UI, MCP server.
 //!
 //! Three modes: Convert (faithful extraction), Optimize (no-question
 //! token optimisation with measured preservation), Goal (cited
@@ -11,9 +11,9 @@
 use foldmark_core::json::Value;
 use foldmark_core::tokens::ModelProfile;
 use foldmark_core::{
-    audit_append, audit_read, data_dir, doctor, embed, eval, git_context, modes,
-    now_secs, tokens, AuditEntry, GoalOptions, GoalResult, Index, SessionStore,
-    VERSION,
+    audit_append, audit_read, data_dir, doctor, embed, eval, git_context, media, modes,
+    now_secs, support, tokens, vault, AuditEntry, GoalOptions, GoalResult, Index,
+    SessionStore, VERSION,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -25,6 +25,13 @@ use std::time::{Duration, Instant};
 const UI_HTML: &str = include_str!("../../../ui/index.html");
 
 fn main() {
+    // Piping into `head` must not panic with Broken pipe (zero crates,
+    // so reset SIGPIPE to default via libc signal directly).
+    #[cfg(unix)]
+    unsafe {
+        extern "C" { fn signal(signum: i32, handler: usize) -> usize; }
+        signal(13, 0);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
     match cmd {
@@ -42,6 +49,9 @@ fn main() {
         "optimize" | "optimise" => cli_optimize(&args),
         "tokens" => cli_tokens(&args),
         "audit" => cli_audit(&args),
+        "vault" => cli_vault(&args),
+        "support" => cli_support(&args),
+        "image" => cli_image(&args),
         "sessions" => cli_sessions(&args),
         "version" | "--version" | "-V" => println!("foldmark {VERSION}"),
         "help" | "--help" | "-h" => print_help(),
@@ -73,7 +83,7 @@ COMMANDS
   foldmark status [--json]            Index, sessions, audit, engine and pack state
   foldmark doctor [--json]            Health checks (index integrity, masking, migration)
   foldmark pack status|list [--json]  Smart-pack registry + honest runtime status
-  foldmark pack install <file.fmpack> Install the MiniLM smart pack (pinned-hash verified)
+  foldmark pack install <file.fmpack> Install a pack (MiniLM or multilingual, pinned-hash verified)
   foldmark pack test                  Embed sample sentences and show cosines
   foldmark tokens <file|-> [--model-profile P] [--json]
                                       Token count (exact BPE for GPT profiles)
@@ -81,10 +91,24 @@ COMMANDS
                                       Local daemon + UI at http://127.0.0.1:8765
   foldmark mcp                        MCP server over stdio (for AI agents)
   foldmark bench <folder> [--json]    Honest speed numbers
-  foldmark eval [--json]              Built-in deterministic 200-question eval
+  foldmark eval [--json]              Built-in deterministic 302-question eval
   foldmark eval <folder> <queries>    Golden-question retrieval check (TSV)
   foldmark audit [--limit N] [--json] What context was given to which tool
   foldmark sessions [--json]          Agent sessions and delta state
+  foldmark vault export <file> [--name N] [--role viewer|editor|admin]
+                     [--expires-days N] [--passphrase-env VAR]
+                                      Export index as a shared vault bundle
+                                      (encrypted with passphrase, else signed-only)
+  foldmark vault inspect <file> [--json]
+                                      Manifest, role, expiry, injection labels
+  foldmark vault import <file> [--passphrase-env VAR]
+                                      Verify + merge a vault into the index
+  foldmark support add \"<message>\" [--kind bug] [--platform P]
+                                      Queue a complaint locally (redacted first)
+  foldmark support list|export [--out FILE]|done <id>
+                                      Local private support queue (nothing sent)
+  foldmark image <file> [--model-profile P] [--json] [--write-resized FILE]
+                                      Vision-token estimates per model + resize plan
   foldmark version
 
 GOAL / OPTIMIZE OPTIONS
@@ -110,10 +134,11 @@ Data lives in ~/.foldmark9 (override with FOLDMARK_HOME). An 8.0 index in
 read-only on first run; older installs are untouched.
 Per-folder privacy: put patterns in .foldmarkignore or .foldmark9ignore
 inside a folder and matching files are never indexed.
-Smart pack (9.1): a real MiniLM BERT runtime is bundled; the 23.3 MB
-model pack is an optional separate download, verified against pinned
-hashes on install. Without it, core BM25 + concept retrieval runs and
-receipts label the engine honestly.");
+Packs (10.0): a real BERT runtime is bundled for two optional packs —
+MiniLM English (23.3 MB) and multilingual Urdu+English L12 (42.5 MB,
+vocab-pruned) — verified against pinned hashes on install. Without a
+pack, core BM25 + concept retrieval runs and receipts label the engine
+honestly.");
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -164,7 +189,27 @@ fn pack_file_path() -> PathBuf {
     if let Ok(p) = std::env::var("FOLDMARK_PACK") {
         return PathBuf::from(p);
     }
-    data_dir().join("packs").join("foldmark-minilm-l6-v2.fmpack")
+    // Active pack recorded at install time; multilingual preferred
+    // when both are installed and no active file exists.
+    let dir = data_dir().join("packs");
+    if let Ok(active) = std::fs::read_to_string(dir.join("active.txt")) {
+        let name = active.trim();
+        if !name.is_empty() { return dir.join(name); }
+    }
+    let ml = dir.join("foldmark-multilingual-l12.fmpack");
+    if ml.exists() { return ml; }
+    dir.join("foldmark-minilm-l6-v2.fmpack")
+}
+
+fn known_pack(bytes_len: u64, sha: &str) -> Option<(&'static str, &'static str)> {
+    // (model_id, installed filename)
+    if bytes_len == embed::bert::MINILM_PACK_BYTES && sha == embed::bert::MINILM_PACK_SHA256 {
+        Some((embed::bert::MINILM_MODEL_ID, "foldmark-minilm-l6-v2.fmpack"))
+    } else if bytes_len == embed::bert::ML_PACK_BYTES && sha == embed::bert::ML_PACK_SHA256 {
+        Some((embed::bert::ML_MODEL_ID, "foldmark-multilingual-l12.fmpack"))
+    } else {
+        None
+    }
 }
 
 fn load_pack() -> Option<&'static embed::bert::BertPack> {
@@ -176,8 +221,10 @@ fn load_pack() -> Option<&'static embed::bert::BertPack> {
         // Full SHA-256 verification happens at install time; load
         // checks exact size + manifest pins (BertPack::load) so CLI
         // search does not re-hash 23 MB on every invocation.
-        if bytes.len() as u64 != embed::bert::MINILM_PACK_BYTES {
-            eprintln!("Warning: smart pack at {} has wrong size; ignoring it. Reinstall with `foldmark pack install`.", path.display());
+        if bytes.len() as u64 != embed::bert::MINILM_PACK_BYTES
+            && bytes.len() as u64 != embed::bert::ML_PACK_BYTES
+        {
+            eprintln!("Warning: pack at {} has wrong size; ignoring it. Reinstall with `foldmark pack install`.", path.display());
             return None;
         }
         match embed::bert::BertPack::load(&bytes) {
@@ -199,18 +246,18 @@ fn ensure_embeddings(idx: &mut Index) -> bool {
     // Fast path: store already covers every chunk — do not load the
     // 23 MB pack just to confirm nothing is missing (9.1 playtest:
     // pack load dominated search latency).
+    let Some(pack) = load_pack() else { return false };
     if let Some(store) = &idx.embeddings {
-        if store.model_id == embed::bert::MINILM_MODEL_ID
+        if store.model_id == pack.model_id
             && idx.chunks.iter().all(|c| store.get(&c.id).is_some())
         {
             return false;
         }
     }
-    let Some(pack) = load_pack() else { return false };
     let mut store = idx.embeddings.take().unwrap_or_else(||
-        embed::EmbeddingStore::new(embed::bert::MINILM_MODEL_ID, pack.dim()));
-    if store.model_id != embed::bert::MINILM_MODEL_ID || store.dim != pack.dim() {
-        store = embed::EmbeddingStore::new(embed::bert::MINILM_MODEL_ID, pack.dim());
+        embed::EmbeddingStore::new(&pack.model_id, pack.dim()));
+    if store.model_id != pack.model_id || store.dim != pack.dim() {
+        store = embed::EmbeddingStore::new(&pack.model_id, pack.dim());
     }
     let todo: Vec<(String, String)> = idx.chunks.iter()
         .filter(|c| store.get(&c.id).is_none())
@@ -249,7 +296,10 @@ fn ensure_embeddings(idx: &mut Index) -> bool {
 fn dense_query_for(idx: &Index, text: &str) -> Option<Vec<f32>> {
     let store = idx.embeddings.as_ref()?;
     if store.is_empty() { return None; }
-    load_pack()?.embed(text).ok()
+    let pack = load_pack()?;
+    // Vectors from a different model are not comparable; never mix.
+    if store.model_id != pack.model_id { return None; }
+    pack.embed(text).ok()
 }
 
 fn run_goal(idx: &Index, goal: &str, budget: usize, model: &str,
@@ -508,6 +558,21 @@ fn cli_bench(args: &[String]) {
     let index_bytes = std::fs::metadata(tmp.join("index.fm9")).map(|m| m.len()).unwrap_or(0);
     println!("Persist:           save {:.1} ms, load {:.1} ms ({} docs, index file {} KB)",
         save_ms, load_ms, loaded.documents.len(), index_bytes / 1024);
+    // 10.0: token-table + pack load latency (cold-ish: first count
+    // in this process loads exactly one BPE table, lazily).
+    for (label, profile) in [("gpt-o200k", ModelProfile::GptO200k),
+                             ("gpt-cl100k", ModelProfile::GptCl100k)] {
+        let t = Instant::now();
+        let n = tokens::count_tokens("Foldmark bench token counting sample text.", profile);
+        println!("Tokens {label}:    {} tokens, first count {:.1} ms (includes lazy BPE table load if cold)",
+            n.tokens, t.elapsed().as_secs_f64() * 1000.0);
+    }
+    let t = Instant::now();
+    match load_pack() {
+        Some(pack) => println!("Pack:              {} ({} layers) load+check {:.1} ms",
+            pack.model_id, pack.layers, t.elapsed().as_secs_f64() * 1000.0),
+        None => println!("Pack:              none installed (core retrieval)"),
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Ok(meta) = std::fs::metadata(&exe) {
             println!("Binary:            {} KB", meta.len() / 1024);
@@ -519,7 +584,7 @@ fn cli_bench(args: &[String]) {
 /// per line. Reports how often the expected text is in the top-5 hits.
 fn cli_eval(args: &[String]) {
     if args.get(1).map(|a| a.starts_with("--")).unwrap_or(true) {
-        // Built-in deterministic 200-question eval (generated corpus;
+        // Built-in deterministic 302-question eval (generated corpus;
         // see EVAL.md for what this does and does not prove).
         let report = eval::run_eval();
         if has_flag(args, "--json") {
@@ -597,11 +662,13 @@ fn cli_pack(args: &[String]) {
             println!("  download performed:    {}", pack.download_performed);
             println!("  installed packs:       {}", if pack_installed() { 1 } else { 0 });
             if pack_installed() {
-                println!("  active pack:           {} ({})", embed::bert::MINILM_MODEL_ID, pack_file_path().display());
+                if let Some(pack) = load_pack() {
+                    println!("  active pack:           {} ({} layers, {})", pack.model_id, pack.layers, pack_file_path().display());
+                }
             }
             println!("  engine: {}", pack.engine_label);
             println!("  {}", pack.detail);
-            println!("\nRegistry (MiniLM pack shipped + pinned in 9.1; others planned):");
+            println!("\nPacks (a ledger list, not tiers — core is complete without any pack):");
             for m in embed::registry() {
                 println!("  {:<28} {:<6} {:>5.0} MB int8  dim {}  {:<10} {}{}",
                     m.id, m.tier.label(), m.int8_mb, m.dim, m.license, m.languages,
@@ -623,18 +690,17 @@ fn cli_pack(args: &[String]) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Could not read {arg}: {e}"); std::process::exit(1); }
             };
-            if bytes.len() as u64 != embed::bert::MINILM_PACK_BYTES
-                || foldmark_core::sha256::sha256_hex(&bytes) != embed::bert::MINILM_PACK_SHA256
-            {
-                eprintln!("Refusing pack: size/hash does not match the pinned MiniLM artefact ({} bytes, sha256 {}). Nothing installed.",
-                    embed::bert::MINILM_PACK_BYTES, embed::bert::MINILM_PACK_SHA256);
+            let sha = foldmark_core::sha256::sha256_hex(&bytes);
+            let Some((model_id, filename)) = known_pack(bytes.len() as u64, &sha) else {
+                eprintln!("Refusing pack: size/hash matches no pinned artefact (MiniLM {} bytes / multilingual {} bytes). Nothing installed.",
+                    embed::bert::MINILM_PACK_BYTES, embed::bert::ML_PACK_BYTES);
                 std::process::exit(5);
-            }
+            };
             if let Err(e) = embed::bert::BertPack::load(&bytes) {
                 eprintln!("Refusing pack: {e}");
                 std::process::exit(5);
             }
-            let dest = data_dir().join("packs").join("foldmark-minilm-l6-v2.fmpack");
+            let dest = data_dir().join("packs").join(filename);
             if let Some(parent) = dest.parent() {
                 if let Err(e) = std::fs::create_dir_all(parent) {
                     eprintln!("Could not create {}: {e}", parent.display());
@@ -642,8 +708,11 @@ fn cli_pack(args: &[String]) {
                 }
             }
             match std::fs::write(&dest, &bytes) {
-                Ok(()) => println!("Installed {} ({} bytes, pinned hash verified) to {}. Dense retrieval is now active for goal/search after indexing.",
-                    embed::bert::MINILM_MODEL_ID, bytes.len(), dest.display()),
+                Ok(()) => {
+                    let _ = std::fs::write(data_dir().join("packs").join("active.txt"), filename);
+                    println!("Installed {} ({} bytes, pinned hash verified) to {}. Dense retrieval is now active for goal/search after indexing.",
+                        model_id, bytes.len(), dest.display());
+                }
                 Err(e) => { eprintln!("Could not write {}: {e}", dest.display()); std::process::exit(6); }
             }
         }
@@ -658,6 +727,9 @@ fn cli_pack(args: &[String]) {
                 "Quarterly revenue grew by twelve percent.",
                 "How do I reset my password?",
                 "I forgot my login credentials.",
+                "The exam is on Monday and the fees deadline is 15 January.",
+                "امتحان پیر کو ہے اور فیس کی آخری تاریخ پندرہ جنوری ہے۔",
+                "Hostel mess charges are due before the fifth of the month.",
             ];
             let started = Instant::now();
             let vecs: Vec<Vec<f32>> = samples.iter()
@@ -669,6 +741,9 @@ fn cli_pack(args: &[String]) {
             println!("cos(0,1) paraphrase = {:.3}", cos(&vecs[0], &vecs[1]));
             println!("cos(0,2) unrelated  = {:.3}", cos(&vecs[0], &vecs[2]));
             println!("cos(3,4) paraphrase = {:.3}", cos(&vecs[3], &vecs[4]));
+            println!("cos(5,6) english-urdu same meaning = {:.3}", cos(&vecs[5], &vecs[6]));
+            println!("cos(5,7) english-english different topic = {:.3}", cos(&vecs[5], &vecs[7]));
+            println!("pack: {} ({} layers)", pack.model_id, pack.layers);
             println!("{} embeddings in {:.1} ms ({:.1} ms each), dim {}",
                 samples.len(), started.elapsed().as_secs_f64() * 1000.0,
                 started.elapsed().as_secs_f64() * 1000.0 / samples.len() as f64, pack.dim());
@@ -967,12 +1042,14 @@ fn pack_json() -> Value {
     Value::obj(vec![
         ("runtime_bundled", Value::Bool(pack.runtime_bundled)),
         ("download_performed", Value::Bool(pack.download_performed)),
-        ("installed", Value::Arr(if pack_installed() {
-            vec![Value::s(embed::bert::MINILM_MODEL_ID)]
-        } else { Vec::new() })),
-        ("engine_label", Value::s(if pack_installed() {
-            "core/concept + MiniLM dense (smart pack installed)"
-        } else { pack.engine_label })),
+        ("installed", Value::Arr(match load_pack() {
+            Some(p) => vec![Value::s(p.model_id.clone())],
+            None => Vec::new(),
+        })),
+        ("engine_label", Value::s(match load_pack() {
+            Some(p) => format!("core/concept + dense ({})", p.model_id),
+            None => pack.engine_label.to_string(),
+        })),
         ("detail", Value::s(pack.detail)),
         ("registry", Value::Arr(embed::registry().iter().map(|m| Value::obj(vec![
             ("id", Value::s(m.id)),
@@ -987,6 +1064,8 @@ fn pack_json() -> Value {
             ("recommended", Value::Bool(m.recommended)),
             ("manifest_sha256", Value::s(if m.id == embed::bert::MINILM_MODEL_ID {
                 embed::bert::MINILM_PACK_SHA256
+            } else if m.id == embed::bert::ML_MODEL_ID {
+                embed::bert::ML_PACK_SHA256
             } else { "UNPINNED" })),
             ("notes", Value::s(m.notes)),
         ])).collect())),
@@ -1354,6 +1433,45 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 json_ok(goal_json_value(&result))
             }
         }
+        ("GET", "/api/support") => {
+            let entries = support::load_queue(&support::queue_path());
+            json_ok(Value::obj(vec![("entries",
+                Value::Arr(entries.iter().map(support::entry_to_json).collect()))]))
+        }
+        ("POST", "/api/support") => {
+            let Ok(v) = foldmark_core::json::parse(body) else {
+                return (400, "application/json", "{\"error\":\"bad json\"}".into());
+            };
+            let message = v.get("message").and_then(|x| x.as_str()).unwrap_or("");
+            if message.trim().is_empty() {
+                return (400, "application/json", "{\"error\":\"message required\"}".into());
+            }
+            let entry = support::new_entry(
+                v.get("kind").and_then(|x| x.as_str()).unwrap_or("bug"),
+                v.get("platform").and_then(|x| x.as_str()).unwrap_or("web"),
+                VERSION, message);
+            match support::add_to_queue(&support::queue_path(), entry) {
+                Ok((e, dup)) => json_ok(Value::obj(vec![
+                    ("id", Value::s(e.id)), ("duplicate", Value::Bool(dup)),
+                    ("priority", Value::s(e.priority)),
+                    ("redacted_count", Value::n(e.redacted_count as f64)),
+                    ("note", Value::s("queued locally; nothing sent")),
+                ])),
+                Err(e) => (500, "application/json",
+                    Value::obj(vec![("error", Value::s(e))]).to_string_compact()),
+            }
+        }
+        ("GET", "/api/image") => {
+            let Some(path) = query.get("path") else {
+                return (400, "application/json", "{\"error\":\"path required\"}".into());
+            };
+            match std::fs::read(path) {
+                Ok(bytes) => json_ok(image_plan_json(
+                    &media::plan_image(path, &bytes, ModelProfile::Generic, true))),
+                Err(e) => (404, "application/json",
+                    Value::obj(vec![("error", Value::s(e.to_string()))]).to_string_compact()),
+            }
+        }
         _ => (404, "application/json", "{\"error\":\"not found\"}".into()),
     }
 }
@@ -1432,11 +1550,33 @@ fn mcp() {
                     "Index size, watched roots, sessions and audit count.",
                     vec![], vec![]),
                 tool_def("foldmark_pack_status",
-                    "Smart-pack status. 9.1 bundles a real MiniLM BERT runtime; the model pack is optional and pinned-hash verified. Without it, retrieval is core BM25 + concept vectors.",
+                    "Pack status. 10.0 bundles a BERT runtime for two optional packs (MiniLM English, multilingual Urdu+English), pinned-hash verified. Without a pack, retrieval is core BM25 + concept vectors.",
                     vec![], vec![]),
                 tool_def("foldmark_doctor",
                     "Index health report: integrity, migration state, masking self-test, pack status.",
                     vec![], vec![]),
+                tool_def("foldmark_convert",
+                    "Convert a local file to clean cited Markdown (no question needed). Secrets masked and counted.",
+                    vec![("path", "string", "Absolute path to file")],
+                    vec!["path"]),
+                tool_def("foldmark_optimize",
+                    "Optimize a local file for AI input: representation selection, dedup, optional budget, measured preservation.",
+                    vec![("path", "string", "Absolute path to file"),
+                         ("budget", "number", "Optional token budget")],
+                    vec!["path"]),
+                tool_def("foldmark_image_plan",
+                    "Vision-token estimates per model family + resize plan + OCR/metadata text for a local image.",
+                    vec![("path", "string", "Absolute path to image")],
+                    vec!["path"]),
+                tool_def("foldmark_vault_inspect",
+                    "Inspect a shared vault bundle manifest (role, expiry, injection labels) without importing it.",
+                    vec![("path", "string", "Absolute path to .fmvault file")],
+                    vec!["path"]),
+                tool_def("foldmark_support_add",
+                    "Queue a complaint in the local private support queue (redacted first; nothing is transmitted).",
+                    vec![("message", "string", "What happened"),
+                         ("kind", "string", "bug|question|feature")],
+                    vec!["message"]),
                 tool_def("foldmark_audit",
                     "Recent audit entries: what context was given to which tool, with hashes.",
                     vec![("limit", "number", "Max entries (default 20)")], vec![]),
@@ -1488,6 +1628,68 @@ fn mcp() {
                     }
                     "foldmark_doctor" => {
                         mcp_text(&doctor_json(&doctor(&idx)).to_string_compact(), false)
+                    }
+                    "foldmark_convert" => {
+                        let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        match std::fs::read(path) {
+                            Ok(bytes) => match modes::convert_bytes(path, &bytes, ModelProfile::Generic, true) {
+                                Ok(r) => mcp_text(&format!("{}\n<!-- foldmark convert: {} tokens, {} masked -->",
+                                    r.markdown, r.tokens.tokens, r.masked_count), false),
+                                Err(e) => mcp_text(&e, true),
+                            },
+                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                        }
+                    }
+                    "foldmark_optimize" => {
+                        let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        let budget = args.get("budget").and_then(|v| v.as_f64()).map(|b| b as usize);
+                        match std::fs::read(path) {
+                            Ok(bytes) => match modes::optimize_bytes(path, &bytes,
+                                &modes::OptimizeOptions { profile: ModelProfile::Generic, budget, mask: true }) {
+                                Ok(r) => mcp_text(&format!("{}\n<!-- foldmark optimize: {} -> {} tokens ({:.1}% reduction), preservation {:.1}%, actions: {} -->",
+                                    r.output, r.before.tokens, r.after.tokens, r.reduction_pct,
+                                    r.preservation.preserved_pct, r.actions.join("; ")), false),
+                                Err(e) => mcp_text(&e, true),
+                            },
+                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                        }
+                    }
+                    "foldmark_image_plan" => {
+                        let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        match std::fs::read(path) {
+                            Ok(bytes) => mcp_text(&image_plan_json(
+                                &media::plan_image(path, &bytes, ModelProfile::Generic, true))
+                                .to_string_compact(), false),
+                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                        }
+                    }
+                    "foldmark_vault_inspect" => {
+                        let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        match std::fs::read_to_string(path) {
+                            Ok(bundle) => match vault::inspect_vault(&bundle) {
+                                Ok(m) => mcp_text(&format!(
+                                    "Vault '{}': role {}, {}, {} documents, {} chunks, ~{} tokens, expired={}, injection-flagged: {}",
+                                    m.name, m.role.label(),
+                                    if m.encrypted { "encrypted" } else { "signed only, NOT private" },
+                                    m.documents, m.chunks, m.tokens, m.expired(),
+                                    m.injection_flagged_docs.join("; ")), false),
+                                Err(e) => mcp_text(&e, true),
+                            },
+                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                        }
+                    }
+                    "foldmark_support_add" => {
+                        let message = args.get("message").and_then(|v| v.as_str()).unwrap_or("");
+                        let entry = support::new_entry(
+                            args.get("kind").and_then(|v| v.as_str()).unwrap_or("bug"),
+                            "mcp", VERSION, message);
+                        match support::add_to_queue(&support::queue_path(), entry) {
+                            Ok((e, dup)) => mcp_text(&format!(
+                                "{} {} priority {} redacted {} — queued locally, nothing transmitted.",
+                                if dup { "already queued" } else { "queued" },
+                                e.id, e.priority, e.redacted_count), false),
+                            Err(e) => mcp_text(&e, true),
+                        }
                     }
                     "foldmark_audit" => {
                         let limit = args.get("limit").and_then(|v| v.as_f64()).unwrap_or(20.0) as usize;
@@ -1551,3 +1753,252 @@ fn mcp_text(text: &str, is_error: bool) -> Value {
 // keep PathBuf referenced for future CLI paths without warnings
 #[allow(dead_code)]
 fn _unused(_: PathBuf) {}
+
+// ---------- 10.0 commands: vault / support / image ----------
+
+fn passphrase_from(args: &[String]) -> Option<String> {
+    // Passphrases come from an env var, never argv (shell history).
+    flag(args, "--passphrase-env").and_then(|var| std::env::var(var).ok())
+        .filter(|p| !p.is_empty())
+}
+
+fn cli_vault(args: &[String]) {
+    let sub = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    match sub {
+        "export" => {
+            let Some(file) = args.get(2) else {
+                eprintln!("Usage: foldmark vault export <file.fmvault> [--name N] [--role viewer|editor|admin] [--expires-days N] [--passphrase-env VAR]");
+                std::process::exit(2);
+            };
+            let idx = Index::load();
+            if idx.documents.is_empty() {
+                eprintln!("Nothing indexed yet; index a folder before exporting a vault.");
+                std::process::exit(3);
+            }
+            let role = flag(args, "--role").unwrap_or_else(|| "viewer".into());
+            let Some(role) = vault::Role::parse(&role) else {
+                eprintln!("Unknown role {role} (viewer|editor|admin)");
+                std::process::exit(2);
+            };
+            let name = flag(args, "--name").unwrap_or_else(|| "vault".into());
+            let expires: u64 = flag(args, "--expires-days")
+                .and_then(|v| v.parse().ok()).unwrap_or(0);
+            let pass = passphrase_from(args);
+            let exp = vault::export_vault(&idx, &name, role, expires, pass.as_deref());
+            if let Err(e) = std::fs::write(file, &exp.bundle_json) {
+                eprintln!("Could not write {file}: {e}");
+                std::process::exit(6);
+            }
+            println!("Vault '{}' exported to {} — {} documents, {} chunks, ~{} tokens, role {}, {}.",
+                name, file, exp.manifest.documents, exp.manifest.chunks,
+                exp.manifest.tokens, role.label(),
+                if exp.manifest.encrypted {
+                    "encrypted with passphrase (ChaCha20+HMAC-SHA256)"
+                } else {
+                    "integrity-signed only — NOT private (set --passphrase-env to encrypt)"
+                });
+            if !exp.manifest.injection_flagged_docs.is_empty() {
+                println!("Injection-flagged documents in manifest: {}",
+                    exp.manifest.injection_flagged_docs.join("; "));
+            }
+        }
+        "inspect" => {
+            let Some(file) = args.get(2) else {
+                eprintln!("Usage: foldmark vault inspect <file.fmvault> [--json]");
+                std::process::exit(2);
+            };
+            let bundle = std::fs::read_to_string(file).unwrap_or_else(|e| {
+                eprintln!("Could not read {file}: {e}"); std::process::exit(1);
+            });
+            match vault::inspect_vault(&bundle) {
+                Ok(m) => {
+                    if has_flag(args, "--json") {
+                        println!("{}", Value::obj(vec![
+                            ("name", Value::s(m.name.clone())),
+                            ("role", Value::s(m.role.label())),
+                            ("encrypted", Value::Bool(m.encrypted)),
+                            ("expired", Value::Bool(m.expired())),
+                            ("expires_secs", Value::n(m.expires_secs as f64)),
+                            ("documents", Value::n(m.documents as f64)),
+                            ("chunks", Value::n(m.chunks as f64)),
+                            ("tokens", Value::n(m.tokens as f64)),
+                            ("doc_titles", Value::Arr(m.doc_titles.iter().cloned().map(Value::s).collect())),
+                            ("injection_flagged_docs", Value::Arr(m.injection_flagged_docs.iter().cloned().map(Value::s).collect())),
+                        ]).to_string_compact());
+                    } else {
+                        println!("Vault '{}' — role {}, {}, {} documents, {} chunks, ~{} tokens{}",
+                            m.name, m.role.label(),
+                            if m.encrypted { "encrypted" } else { "signed only, NOT private" },
+                            m.documents, m.chunks, m.tokens,
+                            if m.expired() { ", EXPIRED" } else { "" });
+                        for t in &m.doc_titles { println!("  - {t}"); }
+                        for f in &m.injection_flagged_docs {
+                            println!("  ! injection-flagged: {f}");
+                        }
+                    }
+                }
+                Err(e) => { eprintln!("{e}"); std::process::exit(1); }
+            }
+        }
+        "import" => {
+            let Some(file) = args.get(2) else {
+                eprintln!("Usage: foldmark vault import <file.fmvault> [--passphrase-env VAR]");
+                std::process::exit(2);
+            };
+            let bundle = std::fs::read_to_string(file).unwrap_or_else(|e| {
+                eprintln!("Could not read {file}: {e}"); std::process::exit(1);
+            });
+            let mut idx = Index::load();
+            match vault::import_vault(&mut idx, &bundle, passphrase_from(args).as_deref()) {
+                Ok((docs, chunks, m)) => {
+                    ensure_embeddings(&mut idx);
+                    if let Err(e) = idx.save() {
+                        eprintln!("Warning: could not save index: {e}");
+                    }
+                    println!("Imported vault '{}' (role {}): {} documents, {} chunks merged with vault provenance. Imported content is untrusted; injection labels apply.",
+                        m.name, m.role.label(), docs, chunks);
+                }
+                Err(e) => { eprintln!("{e}"); std::process::exit(1); }
+            }
+        }
+        _ => {
+            eprintln!("Usage: foldmark vault export|inspect|import ...");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn cli_support(args: &[String]) {
+    let sub = args.get(1).map(|s| s.as_str()).unwrap_or("list");
+    let path = support::queue_path();
+    match sub {
+        "add" => {
+            let Some(message) = args.get(2) else {
+                eprintln!("Usage: foldmark support add \"<message>\" [--kind bug|question|feature] [--platform P]");
+                std::process::exit(2);
+            };
+            let entry = support::new_entry(
+                &flag(args, "--kind").unwrap_or_else(|| "bug".into()),
+                &flag(args, "--platform").unwrap_or_else(|| std::env::consts::OS.into()),
+                VERSION, message);
+            match support::add_to_queue(&path, entry) {
+                Ok((e, dup)) => println!(
+                    "{} {} (priority {}, redacted {} span(s)) — queued locally at {}. Nothing has been sent; export and send it however you choose.",
+                    if dup { "Already queued as" } else { "Queued" },
+                    e.id, e.priority, e.redacted_count, path.display()),
+                Err(e) => { eprintln!("Could not queue: {e}"); std::process::exit(6); }
+            }
+        }
+        "list" => {
+            let entries = support::load_queue(&path);
+            if has_flag(args, "--json") {
+                println!("{}", Value::obj(vec![("entries",
+                    Value::Arr(entries.iter().map(support::entry_to_json).collect()))])
+                    .to_string_compact());
+                return;
+            }
+            if entries.is_empty() {
+                println!("Support queue is empty ({}).", path.display());
+            }
+            for e in &entries {
+                println!("{} [{}] {} {} — {}", e.id, e.status, e.priority, e.kind,
+                    e.message.chars().take(90).collect::<String>());
+            }
+        }
+        "export" => {
+            let entries = support::load_queue(&path);
+            let md = support::export_markdown(&entries);
+            write_output(args, &md, format!("{} support entr(ies) exported (redacted locally)", entries.len()));
+        }
+        "done" | "sent" => {
+            let Some(id) = args.get(2) else {
+                eprintln!("Usage: foldmark support {sub} <id>");
+                std::process::exit(2);
+            };
+            match support::set_status(&path, id, sub) {
+                Ok(true) => println!("{id} marked {sub}."),
+                Ok(false) => { eprintln!("No queue entry {id}"); std::process::exit(1); }
+                Err(e) => { eprintln!("{e}"); std::process::exit(6); }
+            }
+        }
+        _ => {
+            eprintln!("Usage: foldmark support add|list|export|done|sent ...");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn image_plan_json(plan: &media::ImagePlan) -> Value {
+    Value::obj(vec![
+        ("name", Value::s(plan.name.clone())),
+        ("format", Value::s(plan.format.clone())),
+        ("width", Value::n(plan.width as f64)),
+        ("height", Value::n(plan.height as f64)),
+        ("bytes", Value::n(plan.bytes as f64)),
+        ("vision_estimates", Value::Arr(plan.estimates.iter().map(|e| Value::obj(vec![
+            ("family", Value::s(e.family)),
+            ("tokens", Value::n(e.tokens as f64)),
+            ("exact", Value::Bool(e.exact)),
+            ("formula", Value::s(e.formula)),
+        ])).collect())),
+        ("resize_options", Value::Arr(plan.resize_options.iter().map(|o| Value::obj(vec![
+            ("width", Value::n(o.width as f64)),
+            ("height", Value::n(o.height as f64)),
+            ("gpt_tokens", Value::n(o.gpt_tokens as f64)),
+        ])).collect())),
+        ("recommended", plan.recommended.as_ref().map(|o| Value::obj(vec![
+            ("width", Value::n(o.width as f64)),
+            ("height", Value::n(o.height as f64)),
+            ("gpt_tokens", Value::n(o.gpt_tokens as f64)),
+        ])).unwrap_or(Value::Null)),
+        ("metadata_text", Value::s(plan.metadata_text.clone())),
+        ("ocr_text", plan.ocr_text.clone().map(Value::s).unwrap_or(Value::Null)),
+        ("text_tokens", plan.text_tokens.map(|n| Value::n(n as f64)).unwrap_or(Value::Null)),
+        ("advice", Value::Arr(plan.advice.iter().cloned().map(Value::s).collect())),
+    ])
+}
+
+fn cli_image(args: &[String]) {
+    let (name, bytes) = read_input_file(args,
+        "Usage: foldmark image <file> [--model-profile P] [--json] [--write-resized FILE]");
+    let plan = media::plan_image(&name, &bytes, profile_flag(args), true);
+    if let Some(out) = flag(args, "--write-resized") {
+        // Explicit only, new file, never overwrite the original.
+        // Without an image codec in core we write a plan sidecar and
+        // say so — pretending to resize would be theatre.
+        let sidecar = format!("{out}.foldmark-plan.md");
+        let body = format!(
+            "# Resize plan for {}\n\nOriginal: {}x{} ({} bytes)\nRecommended: {}\n\nFoldmark core has no image codec, so it did not rewrite pixels. \
+             Resize with your image tool to the recommended size, or send the text representation below.\n\n{}\n",
+            plan.name, plan.width, plan.height, plan.bytes,
+            plan.recommended.as_ref().map(|o| format!("{}x{} (~{} GPT vision tokens)", o.width, o.height, o.gpt_tokens))
+                .unwrap_or_else(|| "keep original size".into()),
+            plan.advice.join("\n"));
+        match std::fs::write(&sidecar, body) {
+            Ok(()) => eprintln!("Wrote resize plan sidecar {sidecar} (no pixels rewritten; core has no image codec)."),
+            Err(e) => { eprintln!("Could not write {sidecar}: {e}"); std::process::exit(6); }
+        }
+    }
+    if has_flag(args, "--json") {
+        println!("{}", image_plan_json(&plan).to_string_compact());
+        return;
+    }
+    println!("{} — {}, {}x{} pixels, {} KB", plan.name, plan.format,
+        plan.width, plan.height, plan.bytes / 1024);
+    for e in &plan.estimates {
+        println!("  vision {:<7} ~{} tokens (estimate; {})", e.family, e.tokens, e.formula);
+    }
+    if let Some(tt) = plan.text_tokens {
+        println!("  text representation ~{tt} tokens (metadata/OCR)");
+    }
+    for o in &plan.resize_options {
+        println!("  resize {}x{} -> ~{} GPT vision tokens", o.width, o.height, o.gpt_tokens);
+    }
+    for a in &plan.advice { println!("  {a}"); }
+    if !plan.metadata_text.trim().is_empty() {
+        println!("\nEmbedded metadata text:\n{}", plan.metadata_text);
+    }
+    if let Some(ocr) = &plan.ocr_text {
+        println!("\nOCR text (local tesseract):\n{ocr}");
+    }
+}

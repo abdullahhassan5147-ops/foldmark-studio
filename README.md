@@ -42,12 +42,46 @@ AI-ready version). **Optimize**: same input, smaller — deduplicated,
 representation-selected, fitted to budget with a before/after receipt.
 **Goal**: only the evidence for your goal, cited, within budget.
 Information preservation and answer quality are measured
-(BENCHMARKS-9.md / EVAL.md), not asserted. Math extraction aims to
+(BENCHMARKS-10.md / EVAL.md), not asserted. Math extraction aims to
 preserve integrals, fractions, matrices, tables and diagram captions
 (calculus material is a regression case); scanned math needs OCR and
 can mangle — report it.
 
-## What is new in 9.1
+## What is new in 10.0 — the bound ledger
+
+10.0 is a platform leap, built around one idea: your files are a ledger, and
+every package comes with its receipt first.
+
+- **Multilingual dense retrieval, honestly sized.** A second optional pack:
+  paraphrase-multilingual-MiniLM-L12-v2 (Apache-2.0) with its 250k-token
+  vocabulary pruned to Latin + Arabic-Urdu scripts (50,416 rows kept),
+  int8-quantized to **42.5 MB**, pinned SHA-256
+  `507a1ddd…d33`. Urdu script, Roman Urdu and English share one meaning
+  space (measured English↔Urdu same-meaning cosine 0.603 on 2026-12-19).
+  New SentencePiece unigram tokenizer beside WordPiece; per-model embedding
+  stores. Scripts outside Latin/Arabic degrade to `<unk>` — stated.
+- **Packs, not tiers.** Core (included, offline) plus two optional packs as
+  a ruled ledger list everywhere. No tier picker, no pricing-card theatre.
+- **Shared vaults.** Export the index as one `.fmvault` bundle for a class
+  or team: passphrase-encrypted (PBKDF2 + ChaCha20 + HMAC-SHA256) or
+  integrity-signed only and labelled not private; viewer/editor/admin roles
+  (policy, not DRM); expiry; injection labels; source paths hashed.
+- **Private support queue.** Complaints can be queued locally — redacted,
+  deduplicated, triaged, exportable as a bundle — with nothing transmitted.
+  The hosted-endpoint decision is documented, not silently deployed.
+- **Images & diagrams.** `foldmark image` gives per-model vision-token
+  estimates with formulas and resize options; SVG/Mermaid/DOT/PlantUML are
+  indexed by labels and edges; PNG/JPEG embedded metadata is extracted.
+- **Eval 302/302** (54 new hand-written questions incl. Urdu/Roman Urdu). Budget proxy: 97/100
+  answered at 500 tokens, 100/100 at 2000, citations 100% verified.
+- **Bound-ledger redesign** of app/website/demo: warm paper/ink/rust/ochre,
+  clothbound green, first screen is work, proof receipt before package,
+  full Urdu RTL chrome. MCP grew to 12 tools; VS Code/Obsidian/browser
+  doors gained vault/pack/support commands.
+- Playtest fixes: diagrams index, weak filler omitted, tiny budgets warn
+  instead of silently growing, footer version correct.
+
+## What was new in 9.1
 
 - **Smart pack is real.** A dependency-free MiniLM BERT runtime is
   bundled; the optional 23.3 MB `foldmark-minilm-l6-v2.fmpack`
@@ -76,12 +110,9 @@ can mangle — report it.
   until the coordinator fills them from dated measurement runs; method
   and coverage matrix in
   [documentation/token-accuracy.md](documentation/token-accuracy.md).
-- **Resource tiers, honestly.** **Core** (default) is included, complete
-  and fully offline. **Smart** (~25–40 MB neural model) and **Pro**
-  (~120–180 MB multilingual/reranker/OCR) are optional separate
-  downloads, **not bundled** in the installer or APK, never silent, and
-  Core never depends on them. If a pack is absent, results are labelled
-  with the engine that actually produced them.
+- **Packs, not tiers (9.0 wording retired in 10.0).** Core is included,
+  complete and fully offline; optional packs are separate downloads,
+  **not bundled**, never silent, and Core never depends on them.
 - **Many doors, one engine.** VS Code extension improved (selection/
   folder/goal commands, walkthrough, status-bar receipt, MCP config),
   browser extension skeleton (clip & package, minimal permissions, no
@@ -89,7 +120,7 @@ can mangle — report it.
   Android share-sheet target + quick-goal widget. Alpha/skeleton doors
   are install-from-source, stated plainly. See
   [integrations/](integrations/README.md).
-- **First package in under a minute:** pick a tier, pick a folder (or
+- **First package in under a minute:** pick a folder (or
   the sample), state one goal, get a cited package with a receipt.
   No account, ever.
 - **Accessibility + Urdu RTL:** skip links, visible focus, labels,
@@ -111,8 +142,8 @@ modified in place.
 
 ### Windows installer
 
-Download **`Foldmark-Studio-9.0.0-Setup.exe`** from the
-[9.0.0 release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+Download **`Foldmark-Studio-10.0.0-Setup.exe`** from the
+[releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
 recognised, not that the file is known to be harmful. From the official

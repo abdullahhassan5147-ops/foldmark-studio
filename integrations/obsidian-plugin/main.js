@@ -8,8 +8,7 @@ const { Plugin, Notice, PluginSettingTab, Setting, Modal } = require("obsidian")
 const { execFile } = require("child_process");
 const path = require("path");
 
-const DEFAULTS = { binaryPath: "foldmark", tokenBudget: 8000, tier: "core",
-                   outputFolder: "Foldmark", indexBeforeBuild: true };
+const DEFAULTS = { binaryPath: "foldmark", tokenBudget: 8000, outputFolder: "Foldmark", indexBeforeBuild: true };
 
 function parseGoalOutput(stdout) {
   const text = String(stdout || "");
@@ -67,6 +66,12 @@ class FoldmarkPlugin extends Plugin {
       callback: () => this.indexVault(true) });
     this.addCommand({ id: "status", name: "Show index status",
       callback: () => this.showStatus() });
+    this.addCommand({ id: "vault-export", name: "Export shared vault (viewer, signed)",
+      callback: () => this.vaultExport() });
+    this.addCommand({ id: "pack-status", name: "Pack status (ledger, not tiers)",
+      callback: () => this.packStatus() });
+    this.addCommand({ id: "support-queue", name: "Queue complaint privately",
+      callback: () => this.supportQueue() });
     this.addSettingTab(new FoldmarkSettingTab(this.app, this));
   }
   onunload() {}
@@ -82,7 +87,7 @@ class FoldmarkPlugin extends Plugin {
         (err, stdout, stderr) => {
           if (err) {
             reject(new Error(err.code === "ENOENT"
-              ? "foldmark binary not found. Install Foldmark Studio 9.0 and set its path in plugin settings."
+              ? "foldmark binary not found. Install Foldmark Studio 10.0 and set its path in plugin settings."
               : (stderr || err.message || "foldmark failed").trim()));
             return;
           }
@@ -96,6 +101,23 @@ class FoldmarkPlugin extends Plugin {
     const out = await this.run(["index", vault]);
     if (showNotice) new Notice(`Foldmark: ${out.trim().split("\n")[0]}`);
   }
+  async vaultExport() {
+    const vault = this.vaultPath();
+    if (!vault) { new Notice("Foldmark plugin needs a local vault path (desktop)."); return; }
+    const dest = path.join(vault, "foldmark-vault.fmvault");
+    const out = await this.run(["vault", "export", dest, "--name", "obsidian", "--role", "viewer"]);
+    new Notice(`Foldmark: ${out.trim().split("\n")[0]}`);
+  }
+  async packStatus() {
+    const out = await this.run(["pack", "status"]);
+    new Notice(out.trim().split("\n").slice(0, 4).join(" · "));
+  }
+  async supportQueue() {
+    new GoalModal(this.app, "", async (message) => {
+      const out = await this.run(["support", "add", message, "--platform", "obsidian"]);
+      new Notice(`Foldmark: ${out.trim()}`);
+    }).open();
+  }
   async showStatus() {
     try { new Notice((await this.run(["status"])).trim().split("\n").slice(0, 3).join(" · ")); }
     catch (e) { new Notice(`Foldmark: ${e.message}`); }
@@ -105,10 +127,6 @@ class FoldmarkPlugin extends Plugin {
     const selection = editor ? editor.getSelection().trim() : "";
     new GoalModal(this.app, selection.slice(0, 300), async (goal) => {
       try {
-        if (this.settings.tier !== "core") {
-          new Notice(`Tier preference "${this.settings.tier}": Smart/Pro packs are ` +
-            "optional separate downloads, not bundled. Using the engine the binary reports.");
-        }
         if (this.settings.indexBeforeBuild) await this.indexVault(false);
         const stdout = await this.run(["goal", goal, "--budget",
           String(Math.max(200, Number(this.settings.tokenBudget) || 8000)), "--json"]);

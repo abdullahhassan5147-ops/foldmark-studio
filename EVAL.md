@@ -75,11 +75,20 @@ quality. The human-written sample-corpus set remains separate.
 | paraphrase / synonym-only | 40/40 |
 | typo | 20/20 |
 | multilingual (Roman Urdu + Urdu script) | 30/30 (9.1; was 29/30 in 9.0) |
-| human-style (hand-written, 9.1) | 48/48 |
+| human-style (hand-written) | 101/101 in 10.0 (48/48 in 9.1) |
 | table/code identifier | 20/20 |
 | multi-term | 20/20 |
-| negative (not in corpus) | 30/30 |
-| **Total** | **248/248 in 9.1** (199/200 in 9.0) |
+| negative (not in corpus) | 31/31 in 10.0 (30/30 in 9.1) |
+| **Total** | **302/302 in 10.0** (248/248 in 9.1; 199/200 in 9.0) |
+
+10.0 added 54 hand-written questions over 10 new documents (Urdu script,
+mixed Roman Urdu, vaults, support, images, diagrams, packs, receipts,
+Android), measured 2026-12-19. The last failure (`"hostel rent urdu notes" -> "بارہ ہزار"`) was fixed
+genuinely, not by deleting the question: "urdu" in a query is now a
+language hint that boosts Urdu-script chunks, because the user asking for
+Urdu notes wants the Urdu material, not English notes about it. Budget proxy (10.0): answered 97/100
+at 500 tokens, 100/100 at 2,000 and 8,000; citations verified 100%;
+median saved 92.9% / 88.7% / 88.7%.
 
 9.0 sole failure, verbatim: multilingual `waqt ki qadar→schedule`.
 Fixed in 9.1 by Roman-Urdu concept expansion (waqt→time/deadline,

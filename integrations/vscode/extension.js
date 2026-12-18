@@ -1,4 +1,4 @@
-// Foldmark Studio VS Code extension — ALPHA (9.0 surfaces).
+// Foldmark Studio VS Code extension — ALPHA (10.0 surfaces).
 // Thin by design: intelligence lives in the local `foldmark` CLI. Shells out
 // with execFile (no shell; goals are single arguments), copies the cited
 // package, and surfaces the Proof Mode receipt (tokens_saved / masked /
@@ -17,7 +17,6 @@ function config() {
     binary: c.get("binaryPath") || "foldmark",
     budget: Math.max(200, Number(c.get("tokenBudget")) || 8000),
     model: c.get("model") || "any",
-    tier: c.get("tier") || "core",
     indexBeforeBuild: c.get("indexBeforeBuild") !== false,
     openPackage: c.get("openPackage") === true,
     showStatusBar: c.get("showStatusBar") !== false,
@@ -71,7 +70,7 @@ function runFoldmark(args, cwd) {
         if (err) {
           reject(new Error(err.code === "ENOENT"
             ? `Could not find the foldmark binary ("${binary}"). Install Foldmark ` +
-              'Studio 9.0, then set "foldmark.binaryPath" if it is not on your PATH.'
+              'Studio 10.0, then set "foldmark.binaryPath" if it is not on your PATH.'
             : (stderr || err.message || "foldmark failed").trim()));
           return;
         }
@@ -103,12 +102,6 @@ async function indexWorkspace(showResult) {
 
 async function buildContext(folderOverride) {
   const cfg = config();
-  if (cfg.tier !== "core") {
-    vscode.window.showWarningMessage(
-      `Foldmark tier preference is "${cfg.tier}", but Smart/Pro model packs are ` +
-      "optional separate downloads and are not bundled. This package uses " +
-      "whatever engine the installed binary reports on its receipt.");
-  }
   const editor = vscode.window.activeTextEditor;
   const selection = editor && !editor.selection.isEmpty
     ? editor.document.getText(editor.selection).trim() : "";
@@ -214,6 +207,39 @@ async function configureMcp() {
     "Foldmark MCP server added. Your agent can now request cited packages directly.");
 }
 
+async function simpleCommand(args, title) {
+  const { stdout } = await runFoldmark(args, workspaceRoot());
+  output.clear(); output.appendLine(stdout); output.show(true);
+  vscode.window.showInformationMessage(`Foldmark: ${title}`);
+}
+async function vaultExport() {
+  const root = workspaceRoot();
+  if (!root) throw new Error("Open a workspace first.");
+  const dest = path.join(root, "foldmark-vault.fmvault");
+  await simpleCommand(["vault", "export", dest, "--name", "workspace", "--role", "viewer"],
+    `vault exported (signed only, not private without a passphrase): ${dest}`);
+}
+async function imagePlan(uri) {
+  let file = uri && uri.fsPath ? uri.fsPath : null;
+  if (!file) {
+    const picked = await vscode.window.showOpenDialog({
+      canSelectFiles: true, canSelectMany: false,
+      filters: { Images: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
+      openLabel: "Plan this image with Foldmark" });
+    if (!picked || !picked.length) return;
+    file = picked[0].fsPath;
+  }
+  await simpleCommand(["image", file], "image plan in output");
+}
+async function supportQueue() {
+  const message = await vscode.window.showInputBox({
+    title: "Foldmark: queue a complaint privately",
+    prompt: "Redacted locally and queued on this computer. Nothing is sent.",
+    ignoreFocusOut: true });
+  if (!message || !message.trim()) return;
+  await simpleCommand(["support", "add", message.trim(), "--platform", "vscode"],
+    "queued privately (nothing sent)");
+}
 async function openSupport() {
   await vscode.env.openExternal(vscode.Uri.parse(
     "https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml"));
@@ -244,6 +270,10 @@ function activate(context) {
     vscode.commands.registerCommand("foldmark.status", wrap(status)),
     vscode.commands.registerCommand("foldmark.configureMcp", wrap(configureMcp)),
     vscode.commands.registerCommand("foldmark.openSupport", wrap(openSupport)),
+    vscode.commands.registerCommand("foldmark.vaultExport", wrap(vaultExport)),
+    vscode.commands.registerCommand("foldmark.imagePlan", wrap(imagePlan)),
+    vscode.commands.registerCommand("foldmark.supportQueue", wrap(supportQueue)),
+    vscode.commands.registerCommand("foldmark.packStatus", wrap(() => simpleCommand(["pack", "status"], "pack status in output"))),
   );
 }
 function deactivate() {}

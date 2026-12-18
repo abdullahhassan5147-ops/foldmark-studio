@@ -65,4 +65,4 @@ thin clients; no retrieval logic is duplicated. Proof receipts and
 model token profiles (with safety margins) are surface contracts:
 engines report `tokens_saved`/`masked`/`engine` when they can, clients
 display or honestly label absence. Smart/Pro model packs are optional
-separate downloads behind the tier picker, never bundled into Core.
+separate downloads listed in the packs ledger, never bundled into Core.

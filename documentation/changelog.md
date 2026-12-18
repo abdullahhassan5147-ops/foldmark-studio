@@ -1,5 +1,22 @@
 # Changelog
 
+## 10.0.0 — 2026-12-19
+
+The bound ledger: multilingual dense retrieval, shared vaults, private
+support, images/diagrams, packs-not-tiers redesign.
+
+- Multilingual Urdu+English pack (42.5 MB, vocab-pruned, pinned hash),
+  SentencePiece unigram tokenizer, per-model embedding stores.
+- Shared vaults: encrypted-or-signed bundles, roles, expiry, injection
+  labels. Private support queue (redacted, local, nothing sent).
+- `foldmark image` vision-token plans; SVG/Mermaid/DOT/PlantUML indexing;
+  PNG/JPEG metadata extraction; representation optimizer widened.
+- Eval 302/302 (+54 hand-written; Urdu language-hint ranking).
+- Bound-ledger UI/website/demo, receipt first, full Urdu RTL, MCP 12 tools,
+  integration commands for vault/pack/support/image.
+- Playtest fixes: diagram indexing, weak-filler omission, tiny-budget
+  warning, footer version.
+
 ## 9.1.0 — 2026-12-19
 
 Smart pack ships for real; eval completed; OCR automatic.

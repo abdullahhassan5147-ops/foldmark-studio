@@ -1,0 +1,174 @@
+//! Image & diagram representation planning (10.0).
+//!
+//! For an image, Foldmark answers three questions with labelled
+//! estimates: what would sending it to a vision model cost (per
+//! model family, formula shown), what does its text cost instead
+//! (OCR / diagram text / embedded metadata), and what resize keeps
+//! it readable at the lowest cost. Advice only — nothing is
+//! rewritten unless the user explicitly asks for a resized copy.
+
+use crate::extract::{image_dimensions_pub, image_metadata_text, ocr_image, vision_token_estimate};
+use crate::tokens::{count_tokens, ModelProfile};
+
+#[derive(Clone, Debug)]
+pub struct VisionEstimate {
+    pub family: &'static str,
+    pub tokens: usize,
+    pub formula: &'static str,
+    pub exact: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ResizeOption {
+    pub width: u32,
+    pub height: u32,
+    pub gpt_tokens: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImagePlan {
+    pub name: String,
+    pub format: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: usize,
+    pub estimates: Vec<VisionEstimate>,
+    pub resize_options: Vec<ResizeOption>,
+    pub recommended: Option<ResizeOption>,
+    pub metadata_text: String,
+    pub ocr_text: Option<String>,
+    /// Token cost of the text representation, when text exists.
+    pub text_tokens: Option<usize>,
+    pub advice: Vec<String>,
+}
+
+/// Per-family vision-token estimates. GPT uses the published tiling
+/// model; Claude/Gemini are labelled approximations (providers do
+/// not publish exact formulas) — never presented as exact.
+pub fn vision_estimates(w: u32, h: u32) -> Vec<VisionEstimate> {
+    if w == 0 || h == 0 { return Vec::new(); }
+    let gpt = vision_token_estimate(w, h);
+    // Claude approx: (w*h)/750 after long-side cap 1568 (public guidance).
+    let scale = (1568.0 / w.max(h) as f64).min(1.0);
+    let (cw, ch) = (w as f64 * scale, h as f64 * scale);
+    let claude = ((cw * ch) / 750.0).ceil() as usize;
+    // Gemini approx: 258 tokens per 768x768 tile (public guidance).
+    let tiles = (w as f64 / 768.0).ceil() * (h as f64 / 768.0).ceil();
+    let gemini = 258 * tiles as usize;
+    vec![
+        VisionEstimate { family: "gpt", tokens: gpt, exact: false,
+            formula: "85 + 170/tile, fit 2048, short side 768, 512px tiles (published tiling model)" },
+        VisionEstimate { family: "claude", tokens: claude, exact: false,
+            formula: "approx (w*h)/750 after 1568 long-side cap — estimate, not published exact" },
+        VisionEstimate { family: "gemini", tokens: gemini, exact: false,
+            formula: "approx 258 per 768x768 tile — estimate, not published exact" },
+    ]
+}
+
+pub fn resize_options(w: u32, h: u32) -> Vec<ResizeOption> {
+    if w == 0 || h == 0 { return Vec::new(); }
+    let long = w.max(h);
+    [2048u32, 1568, 1024, 768].iter()
+        .filter(|&&target| target < long)
+        .map(|&target| {
+            let s = target as f64 / long as f64;
+            let (nw, nh) = ((w as f64 * s).round() as u32, (h as f64 * s).round() as u32);
+            ResizeOption { width: nw, height: nh, gpt_tokens: vision_token_estimate(nw, nh) }
+        })
+        .collect()
+}
+
+pub fn plan_image(name: &str, bytes: &[u8], profile: ModelProfile, run_ocr: bool) -> ImagePlan {
+    let (w, h, fmt) = image_dimensions_pub(bytes).unwrap_or((0, 0, "unknown"));
+    let estimates = vision_estimates(w, h);
+    let options = resize_options(w, h);
+    // Recommend the smallest option whose long side stays >=1024
+    // (diagram text readable); fall back to the largest option.
+    let recommended = options.iter()
+        .filter(|o| o.width.max(o.height) >= 1024)
+        .min_by_key(|o| o.gpt_tokens)
+        .cloned()
+        .or_else(|| options.first().cloned());
+    let metadata_text = image_metadata_text(bytes);
+    let ocr_text = if run_ocr { ocr_image(bytes) } else { None };
+    let text_repr = [metadata_text.as_str(), ocr_text.as_deref().unwrap_or("")].join("\n");
+    let text_tokens = if text_repr.trim().len() >= 20 {
+        Some(count_tokens(text_repr.trim(), profile).tokens)
+    } else { None };
+    let mut advice = Vec::new();
+    if let (Some(tt), Some(gpt)) = (text_tokens, estimates.first()) {
+        if tt * 3 < gpt.tokens {
+            advice.push(format!(
+                "Text representation (~{tt} tokens) is far cheaper than vision (~{} tokens): send the text, keep the image for reference.",
+                gpt.tokens));
+        }
+    }
+    if let Some(r) = &recommended {
+        if let Some(gpt) = estimates.first() {
+            if r.gpt_tokens < gpt.tokens {
+                advice.push(format!(
+                    "Resize to {}x{} before sending: ~{} → ~{} GPT vision tokens, diagram text stays readable.",
+                    r.width, r.height, gpt.tokens, r.gpt_tokens));
+            }
+        }
+    }
+    if ocr_text.is_none() && metadata_text.trim().is_empty() {
+        advice.push("No embedded/OCR text found. Install tesseract for local OCR (eng+urd), or send the resized image.".into());
+    }
+    advice.push("Estimates are labelled per family; only the text token count uses your selected profile.".into());
+    ImagePlan {
+        name: name.to_string(), format: fmt.to_string(), width: w, height: h,
+        bytes: bytes.len(), estimates, resize_options: options, recommended,
+        metadata_text, ocr_text, text_tokens, advice,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn png(w: u32, h: u32, text_chunk: Option<(&str, &str)>) -> Vec<u8> {
+        // Minimal PNG: signature + IHDR + optional tEXt + IEND.
+        // CRCs are zero — our parser reads structure, not CRC (and
+        // says so); real files carry real CRCs.
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let chunk = |out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]| {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0, 0, 0, 0]);
+        };
+        chunk(&mut out, b"IHDR", &ihdr);
+        if let Some((k, v)) = text_chunk {
+            let mut d = k.as_bytes().to_vec();
+            d.push(0);
+            d.extend_from_slice(v.as_bytes());
+            chunk(&mut out, b"tEXt", &d);
+        }
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+    #[test]
+    fn plan_estimates_and_resize() {
+        let bytes = png(2400, 1600, Some(("Description",
+            "Architecture diagram: client to API gateway to database, queue between gateway and workers")));
+        let plan = plan_image("diagram.png", &bytes, ModelProfile::Generic, false);
+        assert_eq!((plan.width, plan.height), (2400, 1600));
+        assert_eq!(plan.estimates.len(), 3);
+        assert!(plan.estimates.iter().all(|e| !e.exact));
+        assert!(plan.text_tokens.unwrap() < 60);
+        let rec = plan.recommended.unwrap();
+        assert!(rec.width.max(rec.height) >= 1024);
+        assert!(rec.gpt_tokens < plan.estimates[0].tokens);
+        assert!(plan.advice.iter().any(|a| a.contains("far cheaper")));
+    }
+    #[test]
+    fn small_image_no_resize() {
+        let plan = plan_image("x.png", &png(400, 300, None), ModelProfile::Generic, false);
+        assert!(plan.resize_options.is_empty());
+        assert!(plan.recommended.is_none());
+    }
+}

@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 
-use crate::WordPiece;
+use crate::{SentencePiece, WordPiece};
 
 pub const MINILM_MODEL_ID: &str = "all-minilm-l6-v2-int8";
 pub const MINILM_SOURCE_SHA256: &str =
@@ -30,11 +30,21 @@ pub const MINILM_PACK_SHA256: &str =
     "deb41cf53184d934520db54577187ea582c1aadb101b32ed95dc359a2e9e8164";
 pub const MINILM_PACK_BYTES: u64 = 23_252_641;
 
+pub const ML_MODEL_ID: &str = "paraphrase-multilingual-minilm-l12-v2-pruned-int8";
+pub const ML_SOURCE_SHA256: &str =
+    "eaa086f0ffee582aeb45b36e34cdd1fe2d6de2bef61f8a559a1bbc9bd955917b";
+pub const ML_TOKENIZER_SHA256: &str =
+    "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8";
+pub const ML_PACK_SHA256: &str =
+    "507a1ddd92ddb567e196365fd5453880c106af2736e9b9acaf92fc354ecb1d33";
+pub const ML_PACK_BYTES: u64 = 42_550_799;
+pub const ML_VOCAB_SIZE: usize = 50_416;
+
 const HIDDEN: usize = 384;
 const HEADS: usize = 12;
 const HEAD_DIM: usize = HIDDEN / HEADS;
 const INTER: usize = 1536;
-const LAYERS: usize = 6;
+
 const MAX_POS: usize = 512;
 
 enum Tensor {
@@ -103,9 +113,15 @@ impl Tensor {
     }
 }
 
+pub enum PackTokenizer {
+    WordPiece(WordPiece),
+    SentencePiece(SentencePiece),
+}
+
 pub struct BertPack {
     pub model_id: String,
-    tokenizer: WordPiece,
+    pub layers: usize,
+    tokenizer: PackTokenizer,
     tensors: HashMap<String, Tensor>,
 }
 
@@ -149,18 +165,43 @@ impl BertPack {
                 if k.trim() == key { Some(v.trim().to_string()) } else { None }
             })
         };
-        if get("model_id").as_deref() != Some(MINILM_MODEL_ID) {
-            return Err("pack model_id mismatch".into());
-        }
-        if get("source_model_sha256").as_deref() != Some(MINILM_SOURCE_SHA256)
-            || get("source_vocab_sha256").as_deref() != Some(MINILM_VOCAB_SHA256)
-        {
-            return Err("pack source hashes do not match pinned upstream; refusing".into());
-        }
+        let model_id = get("model_id").unwrap_or_default();
+        let (layers, expected_vocab) = match model_id.as_str() {
+            MINILM_MODEL_ID => {
+                if get("source_model_sha256").as_deref() != Some(MINILM_SOURCE_SHA256)
+                    || get("source_vocab_sha256").as_deref() != Some(MINILM_VOCAB_SHA256)
+                {
+                    return Err("pack source hashes do not match pinned upstream; refusing".into());
+                }
+                (6usize, 30522usize)
+            }
+            ML_MODEL_ID => {
+                if get("source_model_sha256").as_deref() != Some(ML_SOURCE_SHA256)
+                    || get("source_tokenizer_sha256").as_deref() != Some(ML_TOKENIZER_SHA256)
+                {
+                    return Err("pack source hashes do not match pinned upstream; refusing".into());
+                }
+                if get("layers").as_deref() != Some("12")
+                    || get("tokenizer").as_deref() != Some("sentencepiece-unigram")
+                {
+                    return Err("multilingual pack manifest mismatch".into());
+                }
+                (12usize, ML_VOCAB_SIZE)
+            }
+            _ => return Err(format!("unknown pack model_id {model_id}")),
+        };
         let vocab = String::from_utf8_lossy(r.bytes()?).to_string();
-        let tokenizer = WordPiece::from_vocab_lines(vocab.lines());
-        if tokenizer.vocab_size() != 30522 {
-            return Err(format!("pack vocab size {} != 30522", tokenizer.vocab_size()));
+        let tokenizer = if model_id == ML_MODEL_ID {
+            PackTokenizer::SentencePiece(SentencePiece::from_scored_lines(vocab.lines()))
+        } else {
+            PackTokenizer::WordPiece(WordPiece::from_vocab_lines(vocab.lines()))
+        };
+        let vocab_size = match &tokenizer {
+            PackTokenizer::WordPiece(w) => w.vocab_size(),
+            PackTokenizer::SentencePiece(sp) => sp.vocab_size(),
+        };
+        if vocab_size != expected_vocab {
+            return Err(format!("pack vocab size {vocab_size} != {expected_vocab}"));
         }
         let count = r.u32()? as usize;
         if count > 1000 {
@@ -209,7 +250,7 @@ impl BertPack {
             };
             tensors.insert(name, tensor);
         }
-        let pack = BertPack { model_id: MINILM_MODEL_ID.to_string(), tokenizer, tensors };
+        let pack = BertPack { model_id, layers, tokenizer, tensors };
         pack.check_shapes()?;
         Ok(pack)
     }
@@ -220,13 +261,13 @@ impl BertPack {
 
     fn check_shapes(&self) -> Result<(), String> {
         for name in [
-            "embeddings.word_embeddings.weight",
-            "embeddings.position_embeddings.weight",
-            "embeddings.token_type_embeddings.weight",
-            "embeddings.LayerNorm.weight",
-            "encoder.layer.5.output.dense.weight",
+            "embeddings.word_embeddings.weight".to_string(),
+            "embeddings.position_embeddings.weight".to_string(),
+            "embeddings.token_type_embeddings.weight".to_string(),
+            "embeddings.LayerNorm.weight".to_string(),
+            format!("encoder.layer.{}.output.dense.weight", self.layers - 1),
         ] {
-            self.t(name)?;
+            self.t(&name)?;
         }
         Ok(())
     }
@@ -238,8 +279,19 @@ impl BertPack {
     /// Embed one text: WordPiece (max 256 tokens, the model's trained
     /// context), BERT forward, mean pool, L2 normalize.
     pub fn embed(&self, text: &str) -> Result<Vec<f32>, String> {
-        let ids = self.tokenizer.encode(text, 256);
+        let ids = match &self.tokenizer {
+            PackTokenizer::WordPiece(w) => w.encode(text, 256),
+            PackTokenizer::SentencePiece(sp) => sp.encode(text, 256),
+        };
         self.embed_ids(&ids)
+    }
+
+    /// Token ids for inspection/tests (tokenizer plumbing proof).
+    pub fn tokenize(&self, text: &str) -> Vec<u32> {
+        match &self.tokenizer {
+            PackTokenizer::WordPiece(w) => w.encode(text, 256),
+            PackTokenizer::SentencePiece(sp) => sp.encode(text, 256),
+        }
     }
 
     pub fn embed_ids(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
@@ -268,7 +320,7 @@ impl BertPack {
             self.t("embeddings.LayerNorm.weight")?.as_f32(),
             self.t("embeddings.LayerNorm.bias")?.as_f32(),
         );
-        for layer in 0..LAYERS {
+        for layer in 0..self.layers {
             let p = format!("encoder.layer.{layer}");
             // self-attention
             let mut q = vec![vec![0f32; HIDDEN]; n];

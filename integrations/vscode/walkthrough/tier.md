@@ -1,5 +1,3 @@
-# Pick a tier
+# Packs, not tiers
 
-**Core** (default) is included, offline, and complete: BM25 + concept vectors, citations, secret masking, proof receipts.
-
-**Smart** (~25–40 MB model) and **Pro** (~120–180 MB multilingual/reranker/OCR) are **optional separate downloads — not bundled** with Foldmark or this extension. Selecting a tier in settings only records a preference; nothing downloads silently, and Core keeps working without any pack.
+Core is complete and offline. Two optional packs exist: MiniLM English (23.3 MB) and multilingual Urdu+English (42.5 MB, vocabulary pruned to Latin + Arabic-Urdu scripts). Both are separate downloads, pinned-hash verified on `foldmark pack install`, and never required.

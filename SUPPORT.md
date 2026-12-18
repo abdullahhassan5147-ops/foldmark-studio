@@ -33,7 +33,7 @@ free endpoint is approved; until then, the public warning above stands.
 
 - Which **door** you used: app, CLI, MCP, VS Code, browser extension/
   bookmarklet, Obsidian, or Android share sheet/widget.
-- Your **tier** (Core/Smart/Pro) and, for package problems, the proof
+- Which **pack** is installed (`foldmark pack status`: none / MiniLM / multilingual) and, for package problems, the proof
   receipt figures (tokens used/saved, masked count, engine, model token
   profile + margin) — these contain no document content.
 - Token-count surprises: tell us the profile, requested budget and what
@@ -58,3 +58,11 @@ free endpoint is approved; until then, the public warning above stands.
   attention.
 
 Thank you for telling us. A complaint we can reproduce is a gift.
+
+## Private route (10.0)
+
+If a report contains anything private, do not post it publicly. Queue it
+locally instead: `foldmark support add "…"` (or "Queue privately" in the
+app). It is redacted on your computer, stored only there, and
+`foldmark support export` makes a bundle you can send through a channel you
+trust. Nothing is transmitted by Foldmark itself.

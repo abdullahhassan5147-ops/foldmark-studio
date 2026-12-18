@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Foldmark 9.0 budget gate — resource discipline without size panic.
+# Foldmark 10.0 budget gate — resource discipline without size panic.
 #
 # Abdullah 2026-12-19: usability first, go big if needed, try stay
 # under 10-20 MB total. Budgets: installer/APK/exe <= 20 MiB soft ceiling,
-# Core complete offline; Smart/Pro packs are optional downloads and must
+# Core complete offline; Optional packs are separate downloads and must
 # never be bundled into Core artifacts. This gate checks what exists in
 # dist/ (and the repo surfaces) and fails loudly on regressions.
 # Missing artifacts are reported as SKIP, not silently passed, so a
@@ -19,7 +19,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
-VERSION="9.1.0"
+VERSION="10.0.0"
 MAX_INSTALLER="${FM_MAX_INSTALLER_BYTES:-20971520}"  # 20 MiB
 MAX_APK="${FM_MAX_APK_BYTES:-20971520}"              # 20 MiB
 MAX_EXE="${FM_MAX_EXE_BYTES:-20971520}"              # 20 MiB
@@ -141,6 +141,24 @@ if [ -f "$PACK" ]; then
 else
   note "SKIP  smart-pack — pack asset not present"
 fi
+
+# Multilingual pack: separate optional asset, pinned hash/size (10.0).
+MPACK="$DIST/foldmark-multilingual-l12.fmpack"
+if [ -f "$MPACK" ]; then
+  MSIZE=$(stat -c%s "$MPACK" 2>/dev/null || stat -f%z "$MPACK")
+  MSHA=$(sha256sum "$MPACK" | cut -d' ' -f1)
+  if [ "$MSIZE" = "42550799" ] && [ "$MSHA" = "507a1ddd92ddb567e196365fd5453880c106af2736e9b9acaf92fc354ecb1d33" ]; then
+    note "PASS  multilingual-pack — pinned pack ($MSIZE bytes)"
+  else
+    note "FAIL  multilingual-pack — size/hash mismatch ($MSIZE bytes, $MSHA)"
+    FAIL=1
+  fi
+else
+  note "SKIP  multilingual-pack — pack asset not present"
+fi
+
+# No tier picker in shipped surfaces (packs are a ledger list, 10.0).
+check_absent tier-picker 'name="fm-tier"' "$ROOT/ui" "$ROOT/docs" "$ROOT/mobile"
 
 if [ "$FAIL" -ne 0 ]; then
   note "Budget gate FAILED. Fix it, or waive explicitly with FM_BUDGET_WAIVE=name:reason."
