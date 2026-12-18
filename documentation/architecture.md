@@ -41,11 +41,11 @@ android/               one-file Java shell + build-apk.sh (no Gradle)
   exact-duplicate removal, a per-source diversity cap, pin/exclude, and
   omitted-material reasons. The rendered package carries a SHA-256
   manifest, so the same index and goal reproduce the same package.
-- **Sessions** persist in `~/.foldmark7/sessions.json`; delta mode
+- **Sessions** persist in `~/.foldmark8/sessions.json`; delta mode
   excludes chunk content hashes already sent.
 - **Audit** appends one JSON line per package to
-  `~/.foldmark7/audit.jsonl`. Content is never logged.
-- **Persistence** is a compact binary index (`index.fm7`), written to a
+  `~/.foldmark8/audit.jsonl`. Content is never logged.
+- **Persistence** is a compact binary index (`index.fm8`), written to a
   temp file and renamed, so a crash cannot corrupt it. A 6.0 JSON index
   is migrated read-only as a fallback.
 

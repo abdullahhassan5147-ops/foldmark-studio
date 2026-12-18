@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Foldmark Studio 7.0 for Android.
+<!-- Foldmark Studio 8.0 for Android.
      Deliberately NO android.permission.INTERNET: the engine runs entirely
      on the phone, so the app cannot upload anything even if it wanted to.
      Complaint links open in the user's browser, outside the app. -->

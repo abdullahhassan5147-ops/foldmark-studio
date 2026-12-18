@@ -22,8 +22,8 @@ the app physically cannot upload your files — and works fully offline.
 
 ## Install
 
-Android 8.0 (API 26) or newer. Copy `foldmark-studio-7.0.0.apk` to the
-phone and open it, or `adb install -r foldmark-studio-7.0.0.apk`.
+Android 8.0 (API 26) or newer. Copy `foldmark-studio-8.0.0.apk` to the
+phone and open it, or `adb install -r foldmark-studio-8.0.0.apk`.
 The APK is debug-signed for sideloading; it is **not** a Play Store
 release, and we do not pretend otherwise.
 

@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foldmark Studio 8.0 — sample demo (runs in your browser)</title>
+<meta name="description" content="A real, working sample demo of Foldmark: pick a goal and a token budget, and watch a cited context package being assembled from an embedded sample folder, entirely in your browser. Nothing is uploaded.">
+<style>
+/* Foldmark 8.0 colour theory (evolved from 7.0, same material, clearer jobs).
+   Harmony: warm analogous base — paper #f7f2e7 (41°), sheet #fffdf7 (~45°),
+   ink #201c16 (36°), pencil rust #a64b1f (20°) — one material, like notebook
+   stock, ink and a margin pencil. Clothbound green #1f5c40 (152°) sits near
+   the complement of the rust (20°+180°=200°; green is the quieter side of
+   that axis), so the two accents carry meaning, not decoration:
+   green = go / included / verified / action; rust = margin note / left out /
+   careful, rationed under 2% so it keeps meaning "pay attention".
+   Temperature: ~85% warm surface, ~15% cool signal — the green appears only
+   where a decision or a fact is. Distribution 60 paper / 30 sheet+ink /
+   10 green. Contrast (WCAG, computed in 7.0 and unchanged): ink on paper
+   15.2:1, ink on sheet 16.7:1, green on paper 7.1:1, sheet on green 7.8:1,
+   rust on paper 5.2:1, muted #6f6455 on paper 5.2:1 — all text AA or better.
+   Dark mode keeps the temperatures: warm browns, never blue-black.
+   Type: Georgia serif display + system sans + mono for exact strings.
+   No gradients, no glass, no emoji icons, no card soup — rules and
+   whitespace separate, like a document. */
+:root{
+  --paper:#f7f2e7; --sheet:#fffdf7; --sheet-2:#fbf7ec;
+  --ink:#201c16; --ink-2:#4d463c; --muted:#6f6455;
+  --rule:#ded3bd; --rule-soft:#e9e0cd;
+  --green:#1f5c40; --green-deep:#17452f; --green-wash:#e6efe7;
+  --rust:#a64b1f; --rust-wash:#f7e9dd;
+  --serif:Georgia,"Iowan Old Style","Palatino Linotype","Book Antiqua",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Consolas,"Liberation Mono",monospace;
+  --shadow:0 1px 2px rgba(60,48,28,.06),0 12px 32px -18px rgba(60,48,28,.28);
+}
+@media (prefers-color-scheme:dark){
+  :root{--paper:#1b1712;--sheet:#241e17;--sheet-2:#2a231b;--ink:#ede4d3;--ink-2:#cfc3ac;
+    --muted:#a2947d;--rule:#453a2c;--rule-soft:#372e23;--green:#8fc3a5;--green-deep:#a9d4ba;
+    --green-wash:#26362b;--rust:#e0a071;--rust-wash:#3d2c1e;
+    --shadow:0 1px 2px rgba(0,0,0,.35),0 14px 34px -18px rgba(0,0,0,.7)}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans);
+  -webkit-font-smoothing:antialiased;overflow-x:clip}
+::selection{background:var(--green-wash)}
+a{color:var(--green);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:3px}
+.wrap{max-width:900px;margin:0 auto;padding:0 28px}
+.label{font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+header{border-bottom:3px double var(--rule)}
+.masthead{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:20px 0 14px}
+.wordmark{font:600 24px/1 var(--serif);margin:0}
+.wordmark .fold{color:var(--green)}
+.wordmark a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
+.version{font:12px var(--mono);color:var(--muted);border:1px solid var(--rule);border-radius:99px;padding:2px 9px}
+.masthead nav{margin-left:auto;display:flex;gap:4px 18px;flex-wrap:wrap;font-size:14.5px}
+.masthead nav a{color:var(--ink-2);text-decoration:none;white-space:nowrap;
+  display:inline-flex;align-items:center;min-height:44px}
+.masthead nav a:hover{color:var(--green);text-decoration:underline}
+.masthead nav a[aria-current]{color:var(--green);font-weight:650}
+
+.opening{padding:48px 0 6px}
+.kicker{font:italic 16px var(--serif);color:var(--rust);margin:0 0 12px}
+h1{font:600 clamp(30px,7.6vw,42px)/1.16 var(--serif);letter-spacing:-.018em;margin:0 0 18px;max-width:22ch}
+h1 em{color:var(--green)}
+.lede{font-size:18px;line-height:1.6;color:var(--ink-2);margin:0 0 16px;max-width:62ch}
+.lede strong{color:var(--ink)}
+.honest{border-left:2px solid var(--rust);padding:2px 0 2px 18px;margin:24px 0 4px;max-width:62ch;color:var(--ink-2)}
+.honest strong{color:var(--rust)}
+
+/* the three steps, same language as the app and the website */
+.steps{list-style:none;counter-reset:s;display:grid;grid-template-columns:repeat(3,1fr);
+  gap:0;margin:34px 0 0;padding:0;border-top:2px solid var(--ink)}
+.steps li{counter-increment:s;position:relative;padding:18px 18px 6px 44px}
+.steps li+li{border-left:1px solid var(--rule-soft)}
+.steps li::before{content:counter(s);position:absolute;left:6px;top:14px;
+  font:italic 600 24px var(--serif);color:var(--green)}
+.steps b{display:block;font:600 16.5px var(--serif);margin-bottom:3px}
+.steps span{font-size:13.5px;color:var(--ink-2);line-height:1.5;display:block}
+
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;box-shadow:var(--shadow);
+  padding:34px 40px 38px;margin:34px 0 0;position:relative}
+.sheet::before{content:"";position:absolute;inset:0 auto 0 26px;width:1px;background:var(--rust-wash);pointer-events:none}
+section.block{position:relative;padding-left:30px;margin-bottom:38px}
+section.block:last-child{margin-bottom:0}
+.sec-no{position:absolute;left:-8px;top:3px;font:italic 600 15px var(--serif);color:var(--rust)}
+h2.sec{font:600 22px var(--serif);margin:0 0 4px}
+.sec-sub{color:var(--muted);font-size:14px;margin:0 0 16px;max-width:64ch}
+hr.rule{border:0;border-top:1px solid var(--rule-soft);margin:0 0 38px 30px}
+
+/* sample folder ledger */
+.folder{border-top:1px solid var(--rule-soft)}
+.doc{display:flex;gap:12px;align-items:baseline;padding:10px 2px;border-bottom:1px solid var(--rule-soft);flex-wrap:wrap}
+.doc .t{font-weight:600;font-size:15px}
+.doc .p{font:12px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.doc .meta{margin-left:auto;font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.doc .kind{letter-spacing:.08em;text-transform:uppercase;font-size:10.5px;border:1px solid var(--rule);
+  border-radius:3px;padding:1px 6px;color:var(--ink-2)}
+.doc details{flex-basis:100%}
+.doc summary{cursor:pointer;font-size:13px;color:var(--muted);display:flex;align-items:center;min-height:44px}
+.doc summary:hover{color:var(--ink)}
+.doc .body{white-space:pre-wrap;font-size:13.5px;color:var(--ink-2);border-left:2px solid var(--rule);
+  padding:4px 0 4px 14px;margin:2px 0 8px;overflow-wrap:anywhere;max-height:340px;overflow:auto}
+.folder-total{font-size:13.5px;color:var(--muted);margin:12px 0 0}
+.folder-total b{color:var(--ink-2)}
+
+/* goal + budget */
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.preset{appearance:none;background:var(--sheet-2);border:1px solid var(--rule);border-radius:99px;
+  padding:9px 16px;font:14px var(--sans);color:var(--ink-2);cursor:pointer;min-height:44px;text-align:left}
+.preset:hover{border-color:var(--green);color:var(--green)}
+.preset[aria-pressed="true"]{background:var(--green-wash);border-color:var(--green);color:var(--green);font-weight:650}
+.field label{display:block;margin-bottom:6px}
+textarea#goal{width:100%;font:17px/1.6 var(--serif);min-height:92px;resize:vertical;
+  background:var(--sheet-2);border:1px solid var(--rule-soft);border-radius:6px;padding:14px 16px;color:var(--ink)}
+textarea#goal:hover{border-color:var(--rule)}
+textarea#goal:focus{border-color:var(--green);outline:2px solid var(--green-wash);outline-offset:0}
+textarea#goal::placeholder{color:var(--muted)}
+.controls{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;margin-top:20px}
+.budget-row{display:flex;align-items:center;gap:12px;margin-top:8px}
+input[type="range"]{flex:1;accent-color:var(--green);min-width:0;min-height:44px}
+.budget-num{width:104px;flex:none}
+.budget-num input{width:100%;text-align:right;font-variant-numeric:tabular-nums;background:var(--sheet);
+  border:1px solid var(--rule);border-radius:6px;padding:9px 11px;font-size:15px;min-height:44px;color:var(--ink)}
+.note{font-size:13px;color:var(--muted);margin:8px 0 0}
+.note.err{color:var(--rust)} .note.ok{color:var(--green)}
+.budget-presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.actions{display:flex;align-items:center;gap:14px;margin-top:24px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;
+  background:var(--green);color:#fffdf7;text-decoration:none;font:600 15px var(--sans);
+  border:1px solid var(--green);border-radius:6px;padding:11px 22px;cursor:pointer}
+@media (prefers-color-scheme:dark){.btn{color:#16211a}.btn.quiet{color:var(--green)}}
+.btn:active{transform:translateY(1px)}
+.btn:hover{text-decoration:underline;text-underline-offset:3px}
+.btn.quiet{background:none;color:var(--green);border-color:var(--rule)}
+kbd{font:11px var(--mono);border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--sheet-2)}
+
+/* result */
+.result{display:none}.result.on{display:block}
+.meter-top{display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap}
+.meter-top .used{font:600 21px var(--serif);font-variant-numeric:tabular-nums}
+.meter-top .of{font-size:13.5px;color:var(--muted)}
+.meter{height:6px;background:var(--rule-soft);border-radius:99px;overflow:hidden;margin-top:7px;position:relative}
+.meter::after{content:"";position:absolute;inset:0;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--sheet) calc(10% - 1px) 10%)}
+.meter i{display:block;height:100%;background:var(--green);border-radius:99px;transition:width .5s ease}
+.manifest{display:flex;gap:10px 22px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+.manifest b{color:var(--ink-2);font-weight:600}
+.package{white-space:pre-wrap;overflow-wrap:anywhere;font:13.5px/1.65 var(--mono);
+  background:var(--sheet-2);border:1px solid var(--rule-soft);border-radius:4px;
+  padding:18px 20px;max-height:460px;overflow:auto;margin:18px 0 0}
+.evidence{list-style:none;counter-reset:ev;margin:0;padding:0}
+.evidence li{counter-increment:ev;padding:13px 0 13px 38px;position:relative;border-bottom:1px solid var(--rule-soft)}
+.evidence li::before{content:counter(ev);position:absolute;left:2px;top:14px;
+  font:italic 600 14px var(--serif);color:var(--muted)}
+.evidence .cite{font:12.5px var(--mono);color:var(--green);overflow-wrap:anywhere}
+.evidence .facts{font-size:12.5px;color:var(--muted);margin-left:8px;white-space:nowrap}
+.scorebar{display:inline-block;width:44px;height:4px;background:var(--rule-soft);border-radius:99px;
+  vertical-align:middle;overflow:hidden}
+.scorebar i{display:block;height:100%;background:var(--green)}
+.evidence .why{font-size:13.5px;color:var(--ink-2);margin:3px 0 0}
+.evidence .why::before{content:"Why it is in: ";font-style:italic;color:var(--muted)}
+.evidence details{margin-top:4px}
+.evidence summary{cursor:pointer;font-size:13px;color:var(--muted);display:flex;align-items:center;min-height:44px}
+.evidence summary:hover{color:var(--ink)}
+.evidence .text{white-space:pre-wrap;font-size:13.5px;color:var(--ink-2);
+  border-left:2px solid var(--rule);padding:4px 0 4px 14px;margin:6px 0 2px;overflow-wrap:anywhere}
+.omitted{list-style:none;margin:0;padding:0}
+.omitted li{padding:9px 0;border-bottom:1px dotted var(--rule);font-size:14px}
+.omitted .cite{font:12.5px var(--mono);color:var(--rust);overflow-wrap:anywhere}
+.omitted .reason{color:var(--ink-2)}
+.empty{font:italic 15.5px var(--serif);color:var(--muted);padding:8px 0}
+.next{margin:40px 0 0;max-width:64ch;color:var(--ink-2)}
+.ornament{text-align:center;color:var(--rust);font:italic 15px var(--serif);margin:60px auto 0;letter-spacing:.4em}
+footer{border-top:3px double var(--rule);margin-top:64px;padding:26px 0 56px;font-size:13.5px;color:var(--muted)}
+footer .wrap{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:baseline}
+footer a{display:inline-flex;align-items:center;min-height:44px}
+footer .spacer{flex:1}
+.colophon{font:italic 14px var(--serif)}
+
+@media (max-width:640px){
+  .wrap{padding:0 20px}
+  .masthead{gap:2px 12px;padding:16px 0 6px}
+  .wordmark{font-size:23px}
+  .masthead nav{margin-left:0;flex-basis:100%;gap:0 14px;justify-content:space-between;
+    border-top:1px solid var(--rule-soft);margin-top:10px}
+  .opening{padding:34px 0 4px}
+  .lede{font-size:17px}
+  .steps{grid-template-columns:1fr}
+  .steps li{padding:16px 4px 14px 42px;border-bottom:1px solid var(--rule-soft)}
+  .steps li+li{border-left:0}
+  .sheet{padding:24px 18px 28px;margin-top:26px}
+  .sheet::before{display:none}
+  section.block{padding-left:0;margin-bottom:32px}
+  .sec-no{position:static;display:block;margin-bottom:2px}
+  hr.rule{margin:0 0 32px}
+  h2.sec{font-size:20px}
+  .doc .meta{margin-left:0;flex-basis:100%}
+  textarea#goal{font-size:17px}
+  .controls{grid-template-columns:1fr;gap:18px}
+  .preset{flex:1 1 100%;min-height:52px;font-size:15px}
+  .actions{gap:10px}
+  .actions .btn{flex:1 1 100%;min-height:54px;font-size:16px}
+  .package{padding:14px 15px;font-size:12.5px;max-height:400px}
+  .evidence li{padding-left:30px}
+  .evidence .facts{display:block;margin:3px 0 0;white-space:normal}
+  footer{margin-top:48px;padding:22px 0 44px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn:active{transform:none}.meter i{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap masthead">
+    <p class="wordmark"><a href="index.html"><span class="fold">Fold</span>mark Studio</a></p>
+    <span class="version">8.0</span>
+    <nav aria-label="Site">
+      <a href="index.html#how">How it works</a>
+      <a href="demo.html" aria-current="page">Sample demo</a>
+      <a href="index.html#get">Get it</a>
+      <a href="index.html#support">Support</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="opening">
+    <p class="kicker">Not a screenshot. Not a video. The real loop, on sample files.</p>
+    <h1>Try the idea here: <em>a goal, a budget, a cited package.</em></h1>
+    <p class="lede">Below is a small sample folder — seven documents, embedded in this page.
+      Pick a goal (or write your own), set a token budget, and this page will rank the
+      passages, assemble a package that fits, cite every passage, explain why each one
+      is in, and list what was left out and why. <strong>That is the whole product idea,
+      running in front of you.</strong></p>
+    <p class="honest"><strong>Honest naming:</strong> this is a <em>sample demo</em>. It runs
+      entirely in your browser — nothing is uploaded, and it works offline once loaded —
+      but it is a simplified stand-in for the real engine: BM25 ranking in JavaScript over
+      seven embedded documents, not Foldmark indexing your own folders. The installed app
+      does the same job on your files, with more formats, secret masking, sessions and an
+      audit trail. If this page ever fails to demonstrate anything, that is a bug —
+      <a href="index.html#complaints">tell us</a>.</p>
+
+    <ol class="steps" aria-label="How Foldmark works, in three steps">
+      <li><b>Pick a folder</b><span>Here, the sample folder below. In the app, any folder on your disk.</span></li>
+      <li><b>Set a goal &amp; budget</b><span>Say what you need evidence for, and the most tokens it may use.</span></li>
+      <li><b>Copy the package</b><span>One cited package, ready to paste into any AI chat.</span></li>
+    </ol>
+  </div>
+
+  <div class="sheet">
+    <section class="block" aria-labelledby="folder-h">
+      <span class="sec-no" aria-hidden="true">1.</span>
+      <h2 class="sec" id="folder-h">The sample folder</h2>
+      <p class="sec-sub">Seven documents a small studio might actually have — decisions, code,
+        a budget, meeting notes. Open any of them to read the source the citations point into.</p>
+      <div class="folder" id="folder"></div>
+      <p class="folder-total" id="folder-total"></p>
+    </section>
+
+    <hr class="rule">
+    <section class="block" aria-labelledby="goal-h">
+      <span class="sec-no" aria-hidden="true">2.</span>
+      <h2 class="sec" id="goal-h">State a goal, set a budget</h2>
+      <p class="sec-sub">Start from a ready-made goal, or write your own — try words the
+        documents actually use, then try shrinking the budget and watch the choices get harder.</p>
+      <div class="presets" id="presets" role="group" aria-label="Ready-made goals"></div>
+      <form id="demo-form">
+        <div class="field">
+          <label class="label" for="goal">Your goal</label>
+          <textarea id="goal" placeholder="e.g. What did we decide about pricing, and what would change our minds?"></textarea>
+        </div>
+        <div class="controls">
+          <div>
+            <label class="label" for="budget">Token budget — a ceiling, not a target</label>
+            <div class="budget-row">
+              <input type="range" id="budget-range" min="200" max="4000" step="100" value="900" aria-label="Token budget slider">
+              <span class="budget-num"><input type="number" id="budget" min="100" max="100000" step="50" value="900"></span>
+            </div>
+            <p class="note" id="budget-note"></p>
+          </div>
+          <div>
+            <span class="label" id="budget-presets-label">Try a size</span>
+            <div class="budget-presets" role="group" aria-labelledby="budget-presets-label">
+              <button type="button" class="preset" data-budget="350">Tight · 350</button>
+              <button type="button" class="preset" data-budget="900">Usual · 900</button>
+              <button type="button" class="preset" data-budget="2500">Roomy · 2,500</button>
+            </div>
+            <p class="note">The sample folder is small, so the demo budgets are too.
+              Real packages are often 4,000–32,000 tokens.</p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit" id="run-btn">Assemble the package</button>
+          <span class="note" style="margin:0"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> in the goal box works too.</span>
+          <span class="note" id="run-note" aria-live="polite" style="margin:0"></span>
+        </div>
+      </form>
+    </section>
+
+    <hr class="rule" id="result-rule" hidden>
+    <section class="block result" id="result" aria-labelledby="result-h">
+      <span class="sec-no" aria-hidden="true">3.</span>
+      <h2 class="sec" id="result-h">The package</h2>
+      <p class="sec-sub">Assembled just now, in this tab, from the sample folder above.
+        Read it before you would paste it anywhere — that habit is the point.</p>
+      <div class="meter-top">
+        <span class="used" id="meter-used">–</span>
+        <span class="of" id="meter-of"></span>
+      </div>
+      <div class="meter" id="meter" role="progressbar" aria-label="Tokens used against budget"
+        aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="meter-fill" style="width:0%"></i></div>
+      <div class="manifest" id="manifest"></div>
+      <pre class="package" id="package" tabindex="0" aria-label="Assembled sample context package"></pre>
+      <div class="actions" style="margin-top:16px">
+        <button class="btn" type="button" id="copy-btn">Copy package</button>
+        <button class="btn quiet" type="button" id="download-btn">Download as file</button>
+        <span class="note" id="copy-note" aria-live="polite" style="margin:0"></span>
+      </div>
+
+      <h2 class="sec" style="margin-top:38px;font-size:19px">What went in, and why</h2>
+      <ol class="evidence" id="evidence"></ol>
+      <p class="empty" id="evidence-empty" hidden>Nothing in the sample folder bears on that goal
+        strongly enough. In the real app you would widen the goal, raise the budget, or pin a
+        document — try one of the ready-made goals to see a full package.</p>
+
+      <h2 class="sec" style="margin-top:34px;font-size:19px">What was left out</h2>
+      <p class="sec-sub">Considered, then set aside — each with its reason. A package you can
+        audit is worth more than a bigger one you cannot.</p>
+      <ul class="omitted" id="omitted"></ul>
+      <p class="empty" id="omitted-empty" hidden>Nothing was left out — everything relevant fit.</p>
+    </section>
+  </div>
+
+  <p class="next">That loop — folder, goal, budget, cited package, leftovers explained — is
+    Foldmark. The <a href="index.html#get">installed 8.0 app</a> runs it on your own files,
+    offline, with the full engine: more formats, a living index that notices edits, secret
+    masking, sessions that send only what changed, and an audit trail.
+    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0">Download Foldmark Studio 8.0.0</a>
+    when the sample folder stops being enough — it will, quickly, and that is rather the point.</p>
+
+  <p class="ornament" aria-hidden="true">§ &nbsp;§ &nbsp;§</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Foldmark Studio 8.0 — sample demo</span>
+    <span class="colophon">Paper, ink, clothbound green, pencil rust.</span>
+    <span class="spacer"></span>
+    <span><a href="index.html">Website</a> · <a href="index.html#support">Support</a> ·
+      <a href="index.html#complaints">Write to us</a></span>
+  </div>
+</footer>
+
+<script>
+"use strict";
+/* =====================================================================
+   Foldmark sample demo — a real, if simplified, run of the core loop.
+   Everything below executes in this tab: no fetch, no upload, works
+   from file:// and offline once the page has loaded.
+
+   Method (deliberately the same shape as the real engine, smaller):
+   documents are split into chunks along headings/paragraphs with line
+   numbers; chunks are ranked against the goal with BM25 (k1=1.2,
+   b=0.75) over lightly stemmed terms, plus a heading-match and exact
+   phrase bonus; passages are then admitted in score order under a
+   hard token ceiling, with a per-document cap and near-duplicate
+   suppression. Everything considered and set aside is reported with
+   its reason. Token counts are estimates (words x 1.33), labelled so.
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString("en-US");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---------- the embedded sample folder ---------- */
+const DOCS = [
+{ path:"sample/pricing-decision.md", kind:"md", title:"Pricing decision, November",
+  body:`# Pricing decision, November
+
+## What we decided
+Foldmark Studio is free while it is young. When charging starts, it will be a single one-time price for the desktop app, not a subscription. The reasoning is simple: a local tool that never phones home should not need a monthly relationship with its maker. A subscription would also pressure us to add cloud features just to justify the recurring charge, and cloud features are exactly what our users came here to avoid.
+
+## The numbers we argued about
+We considered three prices: 12, 19 and 29 dollars. At 12 the margin after payment fees and taxes is thin but honest for a student budget. At 29 the price starts to signal "professional tool" and invites comparison with suites we are not trying to be. Nineteen was the compromise nobody loved and everybody could defend. The final call waits until the Windows installer is signed, because charging for an unsigned installer that triggers SmartScreen warnings would be unfair to buyers.
+
+## What would change our minds
+Two things would reopen this. First, if support volume grows to the point where one person cannot answer within a day, a subscription that funds support becomes the honest option. Second, if a team edition with shared indexes ever exists, teams expect per-seat pricing and the one-time model breaks. Until either happens, the decision stands: free now, one-time later, no accounts either way.
+
+## Student pricing
+Students get the desktop app free with any proof of enrolment we can check without storing it. The check must not become a database of student identities; if we cannot verify without retaining personal data, we will simply trust people who say they are students. A small amount of dishonesty is cheaper than a privacy liability.`},
+
+{ path:"sample/support-policy.md", kind:"md", title:"Support policy — first priority",
+  body:`# Support policy
+
+## The promise
+Support is the first priority, ahead of new features and new releases. Every complaint and question is checked every few hours, read by a person, verified — understood, and reproduced where it can be — and answered. Genuine faults are fixed as soon as possible, not parked in a backlog. If something cannot be fixed yet, the person who reported it is told that plainly, and why.
+
+## What a good report contains
+The version, the platform, what happened in plain words, what was expected instead, and the steps that lead to it. Error messages copied exactly help more than summaries. "It happens every time I index a folder with a PDF in it" is gold; "it broke" starts a long conversation neither side wanted.
+
+## Public by default, careful by design
+Reports arrive as public GitHub issues, because a static website has no private inbox and pretending otherwise would be dishonest. That means the form warns, in plain words, never to include passwords, private documents or personal details. The warning sits directly above the send button, not in a footer nobody reads. If a report needs private detail to make sense, we ask the reporter to describe the shape of the problem without the detail itself.
+
+## What we do not promise
+No response-time guarantee beyond "checked every few hours". A fake SLA would be marketing, and the first missed deadline would cost more trust than the promise ever bought. We would rather be honest about a small team than impressive about a fictional one.`},
+
+{ path:"sample/library-api.py", kind:"py", title:"library_api.py — lending rules",
+  body:`# library_api.py — the lending rules for the neighbourhood library.
+# Kept deliberately small: one file, no framework, sqlite underneath.
+
+MAX_LOANS = 5            # a member may hold at most five books at once
+LOAN_DAYS = 21           # standard loan period, in days
+RENEWALS_ALLOWED = 2     # a loan may be renewed twice if nobody is waiting
+FINE_PER_DAY = 0.10      # late fine per book per day, capped at replacement cost
+
+def can_borrow(member, book):
+    """A member can borrow when they are under the loan limit,
+    have no unpaid fines, and the book is not reserved for someone else."""
+    if member.active_loans >= MAX_LOANS:
+        return False, "loan limit reached"
+    if member.unpaid_fines > 0:
+        return False, "unpaid fines must be settled first"
+    if book.reserved_for and book.reserved_for != member.id:
+        return False, "reserved for another member"
+    return True, "ok"
+
+def renew(loan, today):
+    """Renewal extends the due date by LOAN_DAYS from today, not from the
+    old due date, so renewing early never punishes the reader. Renewal is
+    refused when another member has reserved the book, or when the loan
+    has already been renewed RENEWALS_ALLOWED times."""
+    if loan.book.reserved_for:
+        return False, "another member is waiting for this book"
+    if loan.renewals >= RENEWALS_ALLOWED:
+        return False, "renewal limit reached"
+    loan.due_date = today + LOAN_DAYS
+    loan.renewals += 1
+    return True, "renewed"
+
+def fine_for(loan, today):
+    """Late fines accrue per day past the due date and are capped at the
+    book's replacement cost, so a lost paperback never becomes a debt."""
+    days_late = max(0, (today - loan.due_date).days)
+    return min(days_late * FINE_PER_DAY, loan.book.replacement_cost)`},
+
+{ path:"sample/studio-budget.csv", kind:"csv", title:"Studio budget, winter term",
+  body:`item,monthly_cost,notes
+Dorm room rent,180,includes utilities and shared kitchen
+Groceries,140,cooking most nights; eating out twice a month
+Transport,25,bus pass; campus is walkable in good weather
+Phone plan,8,prepaid; the Galaxy A12 runs the Android build for testing
+Domain and hosting,2,GitHub Pages is free; domain renews in March
+Code signing,0,SignPath Foundation route is free for open source; paid certificates were quoted far beyond a student budget
+Coffee,18,non-negotiable during release weeks
+Savings,60,emergency fund before any new hardware
+Total planned,433,leaves a small buffer against the unexpected
+
+Notes: the budget only works because the software itself costs almost nothing to run. There is no server bill, no analytics service, and no subscription tooling. If income from a future one-time price arrives, the first use is a signed installer and a proper test phone, not advertising.`},
+
+{ path:"sample/meeting-notes.md", kind:"md", title:"Meeting notes — release planning",
+  body:`# Meeting notes, release planning
+
+## Installer signing
+The Windows installer is unsigned, so SmartScreen warns every new user that the publisher is unrecognised. Three routes were priced: a paid OV certificate, which costs more than the studio budget allows and still does not remove the warning immediately; Microsoft Trusted Signing, which we are not eligible for; and SignPath Foundation, which signs open-source projects for free and accepts applicants from Pakistan. Decision: apply to SignPath once the public release exists, and until then say plainly on the download page that the installer is unsigned and building from source avoids the question entirely.
+
+## The demo complaint
+A reader on a public forum pointed out, correctly, that our "live demo" link did not demo anything: it landed on a page describing the product, with no sample to try. That is exactly the kind of complaint the support policy exists for. Decision: build a real in-browser sample demo with an embedded sample folder, honest naming, and no upload, and reply to the reader with the link once it works. A demo that does not demonstrate is worse than no demo, because it spends trust.
+
+## Android testing
+The Android build is debug-signed for sideloading and asks for zero permissions, not even internet. It has not yet been verified on the physical Galaxy A12 it was built for. Until that test happens, the website must keep saying so. Sideloading instructions stay next to the download, because "install the APK" is not obvious to everyone.
+
+## Docs
+Documentation is to be thorough everywhere it can live: README, website, tutorial, command reference. Questions and issues get answered promptly and on-topic. Promotion goes to student and free-software communities where a local-first tool is genuinely relevant, never sprayed.`},
+
+{ path:"sample/garden-notes.md", kind:"md", title:"Garden notes, rooftop pots",
+  body:`# Garden notes
+
+## Tomatoes
+The rooftop tomatoes did better in the deep pots than the shallow ones; roots want depth more than width. Watering in the evening wasted less to evaporation than morning watering, and the plants that got a handful of crushed eggshell at planting showed no blossom-end rot while their neighbours did. Next season: start seedlings two weeks earlier and stake before the first flowers, not after the stems flop.
+
+## Herbs that earn their space
+Mint must stay in its own pot or it will take the whole bed; this is not a warning, it is a schedule. Coriander bolts the moment the weather turns warm, so sow little and often. The curry leaf plant survived the cold snap against the south wall and is now the most valuable thing on the roof.
+
+## Soil
+Compost from kitchen scraps, turned weekly, was ready in about two months. The mix that worked was two parts compost to one part river sand for drainage. Heavy clay soil from the vacant lot, used alone, set like concrete after the first watering and had to be dug out again.`},
+
+{ path:"sample/privacy-stance.md", kind:"md", title:"Privacy stance (draft)",
+  body:`# Privacy stance
+
+## Nothing is uploaded
+Indexing, ranking and packaging happen on the user's own machine. The daemon listens on the local computer only, not the network. There is no account, no telemetry and no analytics, because there is no server to phone home to. The Android build asks for zero permissions — not even internet — so it could not upload anything if it wanted to.
+
+## Secrets are masked before storage
+Text that looks like a key, token or password is redacted at index time, before it is stored, so it cannot slip into a package later by accident. Masking happens locally, like everything else. The audit trail records that a package was made, its goal and its checksum, but never the content of the package itself.
+
+## You see what leaves
+A package is plain text the user can read before pasting it anywhere. The omitted list shows what was considered and withheld. Once a package is pasted into a cloud AI chat, that chat's privacy terms apply to what was pasted — Foldmark's job is to make the pasted slice the smallest, most relevant one, and to make sure the user knows exactly what was in it.`}
+];
+
+const PRESETS = [
+  "What did we decide about pricing, and what would change our minds?",
+  "How does support work, and what should a good complaint contain?",
+  "What are the library lending rules for renewals and fines?",
+  "Why is the Windows installer unsigned, and what is the signing plan?",
+  "What does the studio spend each month, and where could it save?"
+];
+
+/* ---------- chunking: headings + paragraphs, with line numbers ---------- */
+function chunkDoc(doc){
+  const lines = doc.body.split("\n");
+  const chunks = []; let heading = doc.title, buf = [], start = 1;
+  const flush = endLine => {
+    const text = buf.join("\n").trim();
+    if(text.length >= 40)
+      chunks.push({doc, heading, text, lineStart:start, lineEnd:endLine});
+    buf = [];
+  };
+  lines.forEach((line, i) => {
+    const h = line.match(/^#{1,3}\s+(.*)/);
+    if(h){ flush(i); heading = h[1].trim(); start = i + 2; return; }
+    if(line.trim() === ""){ flush(i); start = i + 2; return; }
+    if(buf.length === 0) start = i + 1;
+    buf.push(line);
+  });
+  flush(lines.length);
+  /* Merge very short neighbours under the same heading so citations
+     point at passages, not fragments. */
+  const merged = [];
+  for(const c of chunks){
+    const prev = merged[merged.length - 1];
+    if(prev && prev.heading === c.heading && prev.text.length < 320){
+      prev.text += "\n" + c.text; prev.lineEnd = c.lineEnd;
+    } else merged.push({...c});
+  }
+  return merged;
+}
+const CHUNKS = DOCS.flatMap(chunkDoc);
+const estTokens = text => Math.max(1, Math.round(text.split(/\s+/).filter(Boolean).length * 1.33));
+CHUNKS.forEach(c => { c.tokens = estTokens(c.text);
+  c.citation = c.doc.path.split("/").pop() + " § " + c.heading +
+    (c.lineStart === c.lineEnd ? ", line " + c.lineStart
+                              : ", lines " + c.lineStart + "–" + c.lineEnd); });
+
+/* ---------- BM25 over lightly stemmed terms ---------- */
+const STOP = new Set(("the a an and or of to in is are was were be been for on with as at by it its this that " +
+  "what why how when where which who whom do does did can could should would we our you your i me my " +
+  "if then than so such into from about over under more most other some any no not only own same too very").split(" "));
+function stem(w){
+  return w.replace(/(ing|edly|ed|es|s)$/, m => w.length - m.length >= 3 ? "" : m)
+          .replace(/ies$/, "y");
+}
+function terms(text){
+  return (text.toLowerCase().match(/[a-z0-9]+/g) || [])
+    .filter(w => w.length > 2 && !STOP.has(w)).map(stem);
+}
+const DF = new Map();
+CHUNKS.forEach(c => {
+  c.tf = new Map();
+  for(const t of terms(c.text)) c.tf.set(t, (c.tf.get(t) || 0) + 1);
+  c.len = [...c.tf.values()].reduce((a, b) => a + b, 0) || 1;
+  c.headingTerms = new Set(terms(c.heading));
+  for(const t of c.tf.keys()) DF.set(t, (DF.get(t) || 0) + 1);
+});
+const AVG_LEN = CHUNKS.reduce((a, c) => a + c.len, 0) / CHUNKS.length;
+const idf = t => Math.log(1 + (CHUNKS.length - (DF.get(t) || 0) + 0.5) / ((DF.get(t) || 0) + 0.5));
+
+function rank(goal){
+  const qTerms = [...new Set(terms(goal))];
+  const phrase = goal.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/)
+    .filter(w => w.length > 3 && !STOP.has(w)).join(" ");
+  return CHUNKS.map(c => {
+    let score = 0; const matched = [];
+    for(const t of qTerms){
+      const tf = c.tf.get(t) || 0;
+      if(tf){
+        score += idf(t) * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * c.len / AVG_LEN));
+        matched.push({term:t, count:tf});
+      }
+      if(c.headingTerms.has(t)) score += 0.9 * idf(t);
+    }
+    const phraseHit = phrase.length > 8 && c.text.toLowerCase().includes(phrase);
+    if(phraseHit) score *= 1.25;
+    const headingHits = qTerms.filter(t => c.headingTerms.has(t));
+    return {chunk:c, score, matched, headingHits, phraseHit};
+  }).filter(r => r.score > 0).sort((a, b) => b.score - a.score);
+}
+
+let lastGoalWords = [];
+function whyIn(r){
+  const bits = [];
+  const surface = t => lastGoalWords.find(w => stem(w) === t) || t;
+  const top = [...r.matched].sort((a, b) => b.count - a.count).slice(0, 3);
+  if(top.length) bits.push("matches " + top.map(m =>
+    "“" + surface(m.term) + "”" + (m.count > 1 ? " ×" + m.count : "")).join(", "));
+  if(r.headingHits.length) bits.push("its heading matches the goal");
+  if(r.phraseHit) bits.push("contains a phrase from the goal");
+  return bits.length ? bits : ["ranked relevant by BM25"];
+}
+const overlap = (a, b) => {
+  const A = new Set(terms(a)), B = new Set(terms(b));
+  let both = 0; for(const t of A) if(B.has(t)) both++;
+  return both / Math.max(1, Math.min(A.size, B.size));
+};
+
+function assemble(goal, budget){
+  const ranked = rank(goal);
+  const header = "# Context package (sample demo)\nGoal: " + goal +
+    "\nBudget: " + fmt(budget) + " tokens (estimated)\n" +
+    "Answer only from the evidence below, cite passages inline as [n], " +
+    "and say plainly where the evidence runs out.\n";
+  const footer = "\n— Assembled locally in your browser by the Foldmark sample demo " +
+    "from its embedded sample folder. Nothing was uploaded.";
+  const overhead = estTokens(header + footer) + 12;
+  const best = ranked.length ? ranked[0].score : 0;
+  const bar = best * 0.18;               /* relevance bar, relative to the best hit */
+  const included = [], omitted = [], perDoc = new Map();
+  let used = overhead;
+  for(const r of ranked){
+    const cost = r.chunk.tokens + 14;    /* citation line + spacing */
+    if(r.score < bar){
+      omitted.push({r, reason:"below the relevance bar for this goal"}); continue;
+    }
+    if((perDoc.get(r.chunk.doc.path) || 0) >= 3){
+      omitted.push({r, reason:"per-document cap reached, so one file cannot crowd out the rest"}); continue;
+    }
+    if(included.some(i => overlap(i.r.chunk.text, r.chunk.text) > 0.72)){
+      omitted.push({r, reason:"near-duplicate of a passage already included"}); continue;
+    }
+    if(used + cost > budget){
+      omitted.push({r, reason:"would have crossed the " + fmt(budget) + "-token budget"}); continue;
+    }
+    included.push({r, cost}); used += cost;
+    perDoc.set(r.chunk.doc.path, (perDoc.get(r.chunk.doc.path) || 0) + 1);
+  }
+  /* Also account for chunks that never matched at all, so the omitted
+     list is an honest ledger of the whole folder, capped for readability. */
+  const considered = new Set(ranked.map(r => r.chunk));
+  const untouched = CHUNKS.filter(c => !considered.has(c));
+  const pkg = header + "\n" + included.map((i, n) =>
+      "## [" + (n + 1) + "] " + i.r.chunk.citation + "\n" + i.r.chunk.text)
+      .join("\n\n") + "\n" + footer;
+  return {included, omitted, untouched, used, budget, pkg, best,
+          consideredCount: ranked.length};
+}
+
+/* ---------- render: folder ledger ---------- */
+$("folder").innerHTML = DOCS.map(d => {
+  const chunks = CHUNKS.filter(c => c.doc === d);
+  const toks = chunks.reduce((a, c) => a + c.tokens, 0);
+  return `<div class="doc">
+    <span class="t">${esc(d.title)}</span><span class="kind">${esc(d.kind)}</span>
+    <span class="p">${esc(d.path)}</span>
+    <span class="meta">${chunks.length} chunks · ~${fmt(toks)} tok</span>
+    <details><summary>Read the sample document</summary>
+      <div class="body">${esc(d.body)}</div></details>
+  </div>`;
+}).join("");
+$("folder-total").innerHTML = "The whole folder: <b>" + DOCS.length + " documents, " +
+  CHUNKS.length + " chunks, ~" + fmt(CHUNKS.reduce((a, c) => a + c.tokens, 0)) +
+  " estimated tokens</b>. A package sends only the slice that bears on your goal.";
+
+/* ---------- controls ---------- */
+const goalEl = $("goal"), range = $("budget-range"), budgetEl = $("budget");
+$("presets").innerHTML = PRESETS.map((p, i) =>
+  `<button type="button" class="preset" data-preset="${i}" aria-pressed="false">${esc(p)}</button>`).join("");
+$("presets").addEventListener("click", e => {
+  const b = e.target.closest("[data-preset]"); if(!b) return;
+  goalEl.value = PRESETS[Number(b.dataset.preset)];
+  document.querySelectorAll("[data-preset]").forEach(x =>
+    x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+  run();
+});
+goalEl.addEventListener("input", () =>
+  document.querySelectorAll("[data-preset]").forEach(x => x.setAttribute("aria-pressed", "false")));
+function budgetHint(){
+  const v = Number(budgetEl.value) || 0;
+  $("budget-note").textContent =
+    v <= 400 ? "Very tight. Only the strongest one or two passages survive — watch the omitted list grow." :
+    v <= 1200 ? "A firm ceiling, not a target. If the honest evidence is smaller, the package is too." :
+                "Roomy for this small folder. Relevance still decides; the budget only caps.";
+}
+range.addEventListener("input", () => { budgetEl.value = range.value; budgetHint(); });
+budgetEl.addEventListener("input", () => {
+  range.value = Math.min(4000, Math.max(200, Number(budgetEl.value) || 900)); budgetHint();
+});
+document.querySelectorAll("[data-budget]").forEach(b => b.addEventListener("click", () => {
+  budgetEl.value = b.dataset.budget; range.value = b.dataset.budget; budgetHint(); run();
+}));
+budgetHint();
+
+/* ---------- run + render result ---------- */
+let lastPackage = "";
+function run(){
+  const goal = goalEl.value.trim(), note = $("run-note");
+  if(!goal){
+    note.textContent = "State a goal first — or tap a ready-made one above.";
+    note.className = "note err"; goalEl.focus(); return;
+  }
+  const budget = Math.max(100, Number(budgetEl.value) || 900);
+  lastGoalWords = goal.toLowerCase().match(/[a-z0-9]+/g) || [];
+  const t0 = performance.now();
+  const r = assemble(goal, budget);
+  const ms = Math.max(1, Math.round(performance.now() - t0));
+  lastPackage = r.pkg;
+  note.textContent = ""; note.className = "note";
+
+  const pct = Math.min(100, Math.round(r.used / r.budget * 100));
+  $("meter-used").textContent = fmt(r.used) + " tokens";
+  $("meter-of").textContent = "of " + fmt(r.budget) + " budget · " + pct +
+    "% · estimated, as in the real app";
+  $("meter").setAttribute("aria-valuenow", pct);
+  $("meter-fill").style.width = pct + "%";
+  $("manifest").innerHTML =
+    `<span>Assembled in <b>${ms} ms</b>, in this tab</span>` +
+    `<span><b>${r.included.length}</b> passages in · <b>${r.omitted.length}</b> set aside · ` +
+    `<b>${r.untouched.length}</b> never matched</span>` +
+    `<span>Ranking: <b>BM25</b> over ${CHUNKS.length} sample chunks</span>`;
+  $("package").textContent = r.pkg;
+
+  $("evidence-empty").hidden = r.included.length > 0;
+  $("evidence").innerHTML = r.included.map(i => {
+    const rel = r.best ? Math.round(i.r.score / r.best * 100) : 0;
+    return `<li>
+      <span class="cite">${esc(i.r.chunk.citation)}</span>
+      <span class="facts">relevance ${rel}% <span class="scorebar" aria-hidden="true"><i style="width:${rel}%"></i></span> · ~${fmt(i.r.chunk.tokens)} tok</span>
+      <p class="why">${esc(whyIn(i.r).join("; "))}.</p>
+      <details><summary>Read the passage</summary>
+        <div class="text">${esc(i.r.chunk.text)}</div></details>
+    </li>`;
+  }).join("");
+
+  const shown = r.omitted.slice(0, 8);
+  $("omitted-empty").hidden = r.omitted.length > 0 || r.untouched.length > 0;
+  $("omitted").innerHTML = shown.map(o =>
+    `<li><span class="cite">${esc(o.r.chunk.citation)}</span>
+     <span class="reason"> — ${esc(o.reason)}</span></li>`).join("") +
+    (r.omitted.length > shown.length
+      ? `<li><span class="reason">…and ${r.omitted.length - shown.length} more set aside, ` +
+        `plus ${r.untouched.length} chunks that never matched the goal at all.</span></li>`
+      : (r.untouched.length
+        ? `<li><span class="reason">A further ${r.untouched.length} chunks never matched ` +
+          `the goal at all and were not considered.</span></li>` : ""));
+
+  $("result-rule").hidden = false;
+  $("result").classList.add("on");
+  $("result").scrollIntoView({behavior:"smooth", block:"start"});
+}
+$("demo-form").addEventListener("submit", e => { e.preventDefault(); run(); });
+goalEl.addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); run(); }
+});
+$("copy-btn").addEventListener("click", async () => {
+  const note = $("copy-note");
+  try{ await navigator.clipboard.writeText(lastPackage); }
+  catch(err){
+    const ta = document.createElement("textarea");
+    ta.value = lastPackage; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  note.className = "note ok";
+  note.textContent = "Copied. Paste it into any AI chat and ask your question under it.";
+});
+$("download-btn").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lastPackage], {type:"text/markdown"}));
+  a.download = "foldmark-sample-package.md"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  const note = $("copy-note");
+  note.className = "note ok"; note.textContent = "Saved as foldmark-sample-package.md.";
+});
+
+/* First visit should demonstrate, not wait: prefill the first preset
+   goal and assemble immediately, without scrolling away from the top. */
+goalEl.value = PRESETS[0];
+document.querySelector('[data-preset="0"]').setAttribute("aria-pressed", "true");
+(function firstRun(){
+  const scrollY = window.scrollY;
+  run();
+  window.scrollTo(0, scrollY);
+})();
+</script>
+</body>
+</html>

@@ -1,4 +1,27 @@
+# Golden questions: query<TAB>expected substring in a top-5 hit's text.
+# Sample corpus: garden-notes.md, budget.csv, library-api.py.
 how often should tomatoes be watered	watering
 find overdue library loans	overdue
 monthly rent amount	Rent
 mint pot herb bed	Mint
+irrigation	watering
+lease	Rent
+late borrowed books	overdue
+waterng	watering
+overdu	overdue
+clay soil drainage coarse sand	coarse sand
+compost before planting	compost
+basil wilts in dry soil	Basil
+raised rows in the north bed	raised rows
+groceries spending in january	Groceries
+transport cost in february	Transport
+catalogue add book by isbn	ISBN
+loans not returned yet	returned_at
+herb that spreads aggressively	Mint
+deep watering in summer	twice a week
+due date has passed	due_date
+housing payment each month	Rent
+moisture	watering
+borrow	overdue
+payment	Rent
+deadline for returning books	overdue

@@ -1,15 +1,16 @@
-# Foldmark Studio 7.0
+# Foldmark Studio 8.0
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v7.0.0)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v7.0.0)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v7.0.0)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0)** ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
-**[Tutorial](documentation/tutorial.md)**
+**[Tutorial](documentation/tutorial.md)** ·
+**[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
 
 ```sh
 foldmark index ~/notes
@@ -31,49 +32,45 @@ and no telemetry.
 first index, first package, every command, MCP setup, privacy, and support,
 step by step.
 
-## What is new in 7.0
+## What is new in 8.0
 
-- **Faster.** Cold indexing is several times faster than 6.0 on the same
-  corpus, re-indexing unchanged folders reuses the existing index, and goal
-  packages are prepared in about a millisecond. See
-  [documentation/benchmarks.md](documentation/benchmarks.md) for honest
-  numbers and method, including where 7.0 is slower.
-- **Living index.** The daemon watches your folders with an adaptive
-  metadata scan (500 ms) and re-indexes only what changed, usually within a
-  second of saving a file. Git branch and recent commits are read from
-  `.git` directly, without invoking Git.
-- **Richer extraction.** Text, Markdown, code (with function/class symbol
-  headings), HTML, email, PDF text, DOCX/ODT, XLSX/ODS spreadsheets,
-  PPTX/ODP slides, EPUB, CSV/TSV and structured data, plus image metadata.
-  Optional local OCR through Tesseract when `FOLDMARK_OCR=1` is set — never
-  an upload.
-- **Intelligent retrieval.** BM25 over an inverted index, light stemming,
-  identifier splitting (`snake_case`, `camelCase`), synonym/concept
-  expansion, a 128-dimension hashed concept vector, phrase bonus, freshness
-  and source-quality nudges, pinned sources, MMR diversification,
-  near-duplicate removal, and a hard token budget that is never exceeded.
-  Every hit explains itself: *why included*, and what was omitted.
-- **Stateful sessions.** Agents can open a session and receive *delta*
-  packages — only material not already sent — through MCP, the CLI or the
-  local API.
-- **Trust.** Local-first, secret and PII masking before anything is
-  packaged, per-folder `.foldmarkignore` privacy rules, an audit log of
-  what context was given to which tool, and a SHA-256 manifest on every
-  package so it is reproducible and checkable.
-- **Android app.** The same Rust core compiled to WebAssembly inside a
-  roughly 180 KB APK with *no internet permission*. Built for low-end
-  phones; see [documentation/android.md](documentation/android.md).
-- **Complaints and support.** A complaints section in the app, the Android
-  app and the website, routed to GitHub Issues and mirrored to the
-  maintainer's laptop. Support is the first priority — see
-  [SUPPORT.md](SUPPORT.md).
+- **Faster again.** On the same corpus and machine, interleaved runs:
+  cold index 106 ms → 40 ms (~2.6x), unchanged re-index 15 ms → under
+  1 ms, hybrid search 0.209 → 0.137 ms/query, goal package 1.22 →
+  0.95 ms, index file 1,390 → 1,094 KB. Honest trade-off: the binary is
+  about 2.5% larger. Method and ranges in
+  [BENCHMARKS-8.md](BENCHMARKS-8.md).
+- **Better retrieval.** 256-dimension IDF-weighted concept vectors with
+  subword features, a much larger synonym/concept map, typo-tolerant
+  fuzzy expansion for words missing from your files, and coverage +
+  heading reranking. On an expanded 25-question golden set, 7.0 scored
+  18/25 and 8.0 scores 25/25 (small corpus — see benchmarks for caveats).
+  Still fully offline, still zero external crates; the semantic signal
+  is hashed concept vectors, not a neural model, and we say so.
+- **A real sample demo.** A visitor asked for an actual demo instead of
+  a page about one, so the website now has one: seven sample documents,
+  your goal and budget, a cited package computed in your browser tab,
+  nothing uploaded. [Try it](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html).
+- **More intuitive.** A clear three-step flow everywhere — pick a
+  folder, set a goal and budget, copy the package — in the app, the
+  website and the tutorial.
+- **Integrations.** An alpha VS Code extension (install from source),
+  a browser bookmarklet for capturing selections, and an Obsidian-vault
+  workflow: see [integrations/](integrations/README.md).
+- **Data moves safely.** 8.0 uses `~/.foldmark8` and migrates your 7.0
+  (and 6.0) index read-only on first run.
+
+Everything from 7.0 remains: living incremental index, rich extraction
+(PDF/DOCX/XLSX/PPTX/EPUB/CSV/images, optional local OCR), stateful delta
+sessions over CLI/MCP/API, secret/PII masking, `.foldmarkignore`, audit
+log, Android app with zero permissions, complaints/support built in.
 
 ## Install
 
 ### Windows installer
 
-Download **`Foldmark-Studio-7.0.0-Setup.exe`** from the
-[7.0.0 release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+Download **`Foldmark-Studio-8.0.0-Setup.exe`** from the
+[8.0.0 release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
 recognised, not that the file is known to be harmful. From the official
@@ -90,7 +87,7 @@ cd foldmark-studio
 cargo build --release
 ./target/release/foldmark index ~/notes
 ./target/release/foldmark goal "explain the token budget design" --budget 8000
-./target/release/foldmark serve          # UI at http://127.0.0.1:8765
+./target/release/foldmark serve          # UI at http://128.0.0.1:8765
 ```
 
 On Windows, after extracting the source zip:
@@ -101,12 +98,12 @@ target\release\foldmark.exe index D:\Notes
 target\release\foldmark.exe serve
 ```
 
-Then open <http://127.0.0.1:8765>. The binary is a single file under 1 MB
+Then open <http://128.0.0.1:8765>. The binary is a single file under 1 MB
 with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 
 ### Android
 
-Download **`foldmark-studio-7.0.0.apk`** from the
+Download **`foldmark-studio-8.0.0.apk`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
@@ -127,7 +124,7 @@ Details and honest limits: [documentation/android.md](documentation/android.md).
 foldmark index ~/notes                                   # once; incremental after that
 foldmark goal "what did we decide about pricing?" --budget 8000
 foldmark search "pricing decision"                       # ranked hits, with reasons
-foldmark serve                                           # app at http://127.0.0.1:8765
+foldmark serve                                           # app at http://128.0.0.1:8765
 ```
 
 Paste the goal package — header, evidence, citations and all — into any AI
@@ -155,20 +152,20 @@ path if `foldmark` is not on its `PATH`):
 | `foldmark goal "<goal>" [options]` | Cited evidence package within a token budget. Options: `--budget N` (default 8000), `--model NAME`, `--session ID`, `--new-session`, `--pin CHUNK_ID`, `--exclude CHUNK_ID`, `--out FILE`, `--json`. |
 | `foldmark search "<query>"` | Ranked search with citations and match reasons. |
 | `foldmark status` | Documents, chunks, tokens, roots, sessions, audit count. |
-| `foldmark serve [--port 8765] [--root FOLDER]` | Local daemon + app UI at <http://127.0.0.1:8765>. Binds 127.0.0.1 only. |
+| `foldmark serve [--port 8765] [--root FOLDER]` | Local daemon + app UI at <http://128.0.0.1:8765>. Binds 128.0.0.1 only. |
 | `foldmark mcp` | MCP server over stdio for AI agents (5 tools, protocol 2024-11-05). |
 | `foldmark bench <folder>` | Honest speed numbers on your own corpus. |
 | `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
 | `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
 | `foldmark sessions` | Agent sessions and delta state. |
-| `foldmark version` | Prints `foldmark 7.0.0` (`--version`, `-V` also work). |
+| `foldmark version` | Prints `foldmark 8.0.0` (`--version`, `-V` also work). |
 | `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
 Reference: [documentation/cli.md](documentation/cli.md) ·
 [documentation/mcp.md](documentation/mcp.md) ·
 [documentation/api.md](documentation/api.md)
 
-Data lives in `~/.foldmark7` (`%USERPROFILE%\.foldmark7` on Windows;
+Data lives in `~/.foldmark8` (`%USERPROFILE%\.foldmark8` on Windows;
 override with `FOLDMARK_HOME`). A 6.0 index in `~/.foldmark6` is migrated
 read-only on first run; 6.0 itself is never modified. Put patterns in
 `.foldmarkignore` inside a folder and matching files are never indexed.

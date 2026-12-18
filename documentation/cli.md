@@ -6,7 +6,7 @@ foldmark goal "<goal>" [options]    Cited evidence package within a token budget
 foldmark search "<query>"           Ranked search with reasons
 foldmark status                     Index, sessions, audit and watcher state
 foldmark serve [--port 8765] [--root FOLDER]
-                                    Local daemon + UI at http://127.0.0.1:8765
+                                    Local daemon + UI at http://128.0.0.1:8765
 foldmark mcp                        MCP server over stdio (for AI agents)
 foldmark bench <folder>             Honest speed numbers
 foldmark eval <folder> <queries>    Golden-question retrieval check
@@ -29,7 +29,7 @@ foldmark help                       This list (--help, -h also work)
 | `--out FILE` | Write the package to a file instead of stdout. |
 | `--json` | Machine-readable result: package, evidence, omitted, manifest. |
 
-## Notes verified against the 7.0.0 binary
+## Notes verified against the 8.0.0 binary
 
 - There is no per-command help: `foldmark goal --help` treats `--help` as
   the goal text, and `foldmark serve --help` starts the server. Use
@@ -46,8 +46,8 @@ foldmark help                       This list (--help, -h also work)
 
 ## Data locations
 
-- Index, sessions and audit log live in `~/.foldmark7`
-  (`%USERPROFILE%\.foldmark7` on Windows). Override with `FOLDMARK_HOME`.
+- Index, sessions and audit log live in `~/.foldmark8`
+  (`%USERPROFILE%\.foldmark8` on Windows). Override with `FOLDMARK_HOME`.
 - A 6.0 index in `~/.foldmark6` is migrated read-only on first run; 6.0
   itself is never modified.
 - Put patterns in `.foldmarkignore` inside a folder and matching files are

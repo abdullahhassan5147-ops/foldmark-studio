@@ -137,9 +137,8 @@ pub unsafe extern "C" fn fm_search(ptr: *const u8, len: usize, limit: usize) -> 
     let query = read_str(ptr, len);
     let json = with_index(|index| {
         let hits: Vec<Value> = index
-            .search_hits(&query)
+            .search_hits_top(&query, limit.max(1))
             .iter()
-            .take(limit.max(1))
             .map(|hit| {
                 let chunk = &index.chunks[hit.chunk_index];
                 let (cite, title) = match index.doc_of(chunk) {

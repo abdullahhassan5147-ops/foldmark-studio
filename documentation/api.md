@@ -1,6 +1,6 @@
 # Local HTTP API
 
-`foldmark serve` binds **127.0.0.1 only** (default port 8765) and serves
+`foldmark serve` binds **128.0.0.1 only** (default port 8765) and serves
 the app UI plus this JSON API. Nothing is exposed to the network.
 
 | Endpoint | Description |

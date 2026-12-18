@@ -21,7 +21,7 @@ Protocol version `2024-11-05`. Tools:
 | `foldmark_audit` | `limit` | Recent audit entries: what context was given to which tool, with hashes. |
 
 Every `foldmark_goal` call is written to the local audit log
-(`~/.foldmark7/audit.jsonl`) with time, tool, goal, budget, tokens used,
+(`~/.foldmark8/audit.jsonl`) with time, tool, goal, budget, tokens used,
 chunk count, package hash and session id. Document content is never
 logged.
 

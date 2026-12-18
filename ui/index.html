@@ -3,12 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 7.0</title>
+<title>Foldmark Studio 8.0</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your computer.">
 <style>
-/* Foldmark 7.0 — a paper notebook that happens to be software.
-   Paper #f7f2e7, ink #201c16, clothbound green #1f5c40, pencil rust #a64b1f.
-   Rules and whitespace do the separating; boxes are kept for the sheet itself. */
+/* Foldmark 8.0 — a paper notebook that happens to be software.
+   Colour theory: warm analogous base — paper #f7f2e7 (41deg), sheet #fffdf7
+   (~45deg), ink #201c16 (36deg), pencil rust #a64b1f (20deg). Clothbound
+   green #1f5c40 (152deg) sits near the complement of the rust (20+180=200deg),
+   so accents carry meaning: green = go/included/verified/action; rust =
+   margin note/left out/careful, rationed under 2% (margin line, omitted
+   citations, preview banner). Temperature ~85% warm surface / 15% cool
+   signal; distribution 60 paper / 30 sheet+ink / 10 green.
+   Contrast (WCAG): ink/paper 15.2:1, ink/sheet 16.7:1, green/paper 7.1:1,
+   sheet/green 7.8:1, rust/paper 5.2:1, muted #6f6455/paper 5.2:1 — AA+.
+   Dark mode keeps the temperatures: warm browns, never blue-black.
+   Rules and whitespace do the separating; boxes are kept for the sheet itself.
+   First run reads as three steps: pick a folder, set goal + budget, copy. */
 :root{
   --paper:#f7f2e7; --sheet:#fffdf7; --sheet-2:#fbf7ec;
   --ink:#201c16; --ink-2:#4d463c; --muted:#6f6455;
@@ -133,6 +143,27 @@ html[data-theme="dark"] .btn.quiet{color:var(--green)}
 .hit .cite{font:11.5px var(--mono);color:var(--green);overflow-wrap:anywhere}
 .hit .snip{font-size:13px;color:var(--ink-2);margin:2px 0}
 .hit .why{font-size:11.5px;color:var(--muted);font-style:italic}
+
+/* ---------- first-run steps: pick, set, copy ---------- */
+.steps{list-style:none;counter-reset:st;display:grid;grid-template-columns:repeat(3,1fr);
+  margin:0 0 34px;padding:0;border-top:2px solid var(--ink)}
+.steps li{counter-increment:st;position:relative}
+.steps li+li{border-left:1px solid var(--rule-soft)}
+.steps a{display:block;padding:16px 14px 10px 42px;text-decoration:none;color:inherit;min-height:44px}
+.steps a::before{content:counter(st);position:absolute;left:8px;top:12px;
+  font:italic 600 23px var(--serif);color:var(--muted)}
+.steps b{display:block;font:600 15.5px var(--serif)}
+.steps span{font-size:12.5px;color:var(--muted);line-height:1.45;display:block;margin-top:2px}
+.steps li.now a::before{color:var(--green)}
+.steps li.now b{color:var(--green)}
+.steps li.done a::before{color:var(--green)}
+.steps a:hover b{color:var(--green);text-decoration:underline;text-underline-offset:3px}
+@media (max-width:640px){
+  .steps{grid-template-columns:1fr;margin-bottom:26px}
+  .steps li+li{border-left:0;border-top:1px solid var(--rule-soft)}
+  .steps a{padding:12px 4px 10px 40px}
+  .steps a::before{top:9px;font-size:21px}
+}
 
 /* ---------- main sheet ---------- */
 .sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;box-shadow:var(--shadow);
@@ -305,7 +336,7 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
 <header>
   <div class="masthead">
     <h1 class="wordmark"><span class="fold">Fold</span>mark Studio</h1>
-    <span class="version" id="version">7.0</span>
+    <span class="version" id="version">8.0</span>
     <span class="tagline">Your files, ready for any AI — without leaving this computer.</span>
     <span class="spacer"></span>
     <span class="daemon"><span class="dot" id="daemon-dot" aria-hidden="true"></span><span id="daemon-label">Looking for the local daemon…</span></span>
@@ -341,7 +372,7 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
       <ul class="roots" id="roots"><li>None yet</li></ul>
     </div>
 
-    <div class="rail">
+    <div class="rail" id="add-folder">
       <h2>Add a folder</h2>
       <p class="note" style="margin-top:2px">Indexing happens here, on disk. Files are read, never uploaded.</p>
       <form id="index-form">
@@ -385,6 +416,14 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
 
   <main>
     <div class="sheet">
+      <ol class="steps" id="steps" aria-label="How Foldmark works, in three steps">
+        <li id="step-folder"><a href="#add-folder"><b>Pick a folder</b>
+          <span id="step-folder-note">Index it once, on this machine. Files are read, never uploaded.</span></a></li>
+        <li id="step-goal"><a href="#goal-form"><b>Set a goal &amp; budget</b>
+          <span>Say what you need evidence for, and the most tokens it may use.</span></a></li>
+        <li id="step-copy"><a href="#result"><b>Copy the package</b>
+          <span>One cited package, ready to paste into any AI chat.</span></a></li>
+      </ol>
       <section class="block" aria-labelledby="goal-h">
         <span class="sec-no" aria-hidden="true">1.</span>
         <h1 class="page" id="goal-h">State the goal. Get back only what matters, <em style="color:var(--green)">with receipts.</em></h1>
@@ -505,7 +544,7 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
 
           <div class="field">
             <label class="flabel" for="c-version">Foldmark version</label>
-            <input type="text" id="c-version" value="7.0.0" autocomplete="off" spellcheck="false">
+            <input type="text" id="c-version" value="8.0.0" autocomplete="off" spellcheck="false">
             <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
           </div>
 
@@ -552,7 +591,7 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
 </div>
 
 <footer>
-  <span>Foldmark Studio 7.0 — local first, by design. <a href="#complaints">Write to us</a></span>
+  <span>Foldmark Studio 8.0 — local first, by design. <a href="#complaints">Write to us</a></span>
   <span class="spacer"></span>
   <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f7f2e7"></i><i style="background:#201c16"></i><i style="background:#1f5c40"></i><i style="background:#a64b1f"></i> paper · ink · clothbound green · pencil rust</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
 </footer>
@@ -597,7 +636,7 @@ themeBtn.addEventListener("click", () =>
 
 /* ---------- demo data (preview only, clearly labelled) ---------- */
 const DEMO = {
-  status:{version:"7.0",documents:14,chunks:412,tokens:96480,
+  status:{version:"8.0",documents:14,chunks:412,tokens:96480,
     roots:["D:\\Notes\\thesis","D:\\FoldMark\\docs"],uptime_secs:0,sessions:2,audit_entries:3,
     watcher:{mode:"polling",last_scan_ms:41,changed_files:0}},
   documents:[
@@ -657,7 +696,7 @@ function setDaemon(live){
 
 let complaintVersionTouched = false;
 function renderStatus(s){
-  $("version").textContent = s.version || "7.0";
+  $("version").textContent = s.version || "8.0";
   /* Prefill the complaints form from the daemon's own version (never in
      preview, and never over something the person typed themselves). */
   if(!demo && s.version && !complaintVersionTouched){
@@ -679,11 +718,23 @@ function renderStatus(s){
     : "<li>None yet — add a folder below.</li>";
 }
 
+function renderSteps(){
+  const hasDocs = documents.length > 0;
+  const hasPackage = $("result").classList.contains("on");
+  $("step-folder").className = hasDocs ? "done" : "now";
+  $("step-goal").className = hasPackage ? "done" : (hasDocs ? "now" : "");
+  $("step-copy").className = hasPackage ? "now" : "";
+  $("step-folder-note").textContent = hasDocs
+    ? fmt(documents.length) + " document" + (documents.length === 1 ? "" : "s") +
+      " indexed on this machine. Add another folder any time."
+    : "Index it once, on this machine. Files are read, never uploaded.";
+}
 function renderDocs(){
   const q = $("doc-filter").value.trim().toLowerCase();
   const list = documents.filter(d => !q || (d.title+" "+d.path).toLowerCase().includes(q));
   $("doc-count").textContent = documents.length ? fmt(documents.length) + " indexed" : "";
   $("docs-empty").hidden = documents.length > 0;
+  renderSteps();
   $("docs").innerHTML = list.map(d => `
     <li class="doc ${excluded.has(d.id)?"is-excluded":""}">
       <div class="t">${esc(d.title||d.path)}</div>
@@ -844,6 +895,7 @@ function renderResult(r){
   </li>`).join("");
 
   $("result").classList.add("on");
+  renderSteps();
   $("audit-no").textContent = "3.";
   $("complaints-no").textContent = "4.";
   $("result").scrollIntoView({behavior:"smooth", block:"start"});

@@ -1,7 +1,7 @@
 # Privacy and trust model
 
 - **Local-first.** Indexing, search and packaging happen on your device.
-  The desktop daemon binds 127.0.0.1 only. The Android app declares no
+  The desktop daemon binds 128.0.0.1 only. The Android app declares no
   internet permission at all, so it cannot upload anything.
 - **No account, no cloud, no telemetry.** Nothing phones home.
 - **Masking before packaging.** Secrets and conservative PII patterns
@@ -12,7 +12,7 @@
 - **Per-folder rules.** `.foldmarkignore` patterns exclude files from
   indexing entirely.
 - **Audit log.** Every package records time, tool, goal, budget, tokens,
-  chunk count, SHA-256 and session id in `~/.foldmark7/audit.jsonl`.
+  chunk count, SHA-256 and session id in `~/.foldmark8/audit.jsonl`.
   Document content is never logged. `foldmark audit` reads it back.
 - **Reproducible packages.** Each package carries a SHA-256 manifest; the
   same index and goal produce the same package and the same hash.

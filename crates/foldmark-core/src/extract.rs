@@ -1,22 +1,31 @@
 //! Extraction, chunking, token estimation, stemming and masking.
 //!
-//! 7.0 additions over 6.0: spreadsheets (xlsx/ods), slides (pptx/odp),
-//! ebooks (epub), OpenDocument text, image metadata with optional local
-//! OCR, code-symbol headings, light stemming for retrieval, and PII masking
-//! alongside secret masking.
+//! 8.0: allocation-light tokenisation (terms counted in place, binary-search
+//! stopwords, ASCII fast paths) and a masking fast path that leaves ordinary
+//! lines untouched without lowercasing or copying them. Extraction formats
+//! are unchanged from 7.0 (Office/OpenDocument, EPUB, PDF, HTML, email,
+//! image metadata + optional local OCR, code-symbol headings).
 
 use crate::inflate::{inflate, unzlib};
 
 pub fn kind_of(path: &str) -> Option<&'static str> {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
     if !name.contains('.') {
-        return match name.to_ascii_lowercase().as_str() {
-            "readme" | "license" | "makefile" | "dockerfile" => Some("text"),
-            _ => None,
+        return if ["readme", "license", "makefile", "dockerfile"]
+            .iter().any(|n| name.eq_ignore_ascii_case(n)) {
+            Some("text")
+        } else {
+            None
         };
     }
-    let ext = name.rsplit('.').next()?.to_ascii_lowercase();
-    Some(match ext.as_str() {
+    let ext = name.rsplit('.').next()?;
+    // lowercase the extension into a stack buffer; no allocation per file
+    if ext.len() > 8 || !ext.is_ascii() { return None; }
+    let mut buf = [0u8; 8];
+    buf[..ext.len()].copy_from_slice(ext.as_bytes());
+    buf[..ext.len()].make_ascii_lowercase();
+    let ext = std::str::from_utf8(&buf[..ext.len()]).ok()?;
+    Some(match ext {
         "txt" | "text" | "log" | "org" | "tex" | "bib" => "text",
         "md" | "markdown" | "rst" | "adoc" => "markdown",
         "pdf" => "pdf",
@@ -59,7 +68,12 @@ fn lossy(bytes: &[u8]) -> String {
             .map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         return String::from_utf16_lossy(&units).replace("\r\n", "\n");
     }
-    String::from_utf8_lossy(b).replace("\r\n", "\n")
+    let text = String::from_utf8_lossy(b);
+    if text.contains('\r') {
+        text.replace("\r\n", "\n")
+    } else {
+        text.into_owned()
+    }
 }
 
 // ---------- HTML / email ----------
@@ -741,110 +755,207 @@ fn title_case(s: &str) -> String {
 
 pub fn estimate_tokens(text: &str) -> usize {
     if text.is_empty() { return 0; }
-    let mut chars = 0usize;
-    let mut words = 0usize;
-    let mut symbols = 0usize;
+    let (mut chars, mut words, mut symbols) = (0usize, 0usize, 0usize);
     let mut in_word = false;
-    for c in text.chars() {
-        chars += 1;
-        if c.is_whitespace() { in_word = false; }
-        else {
-            if !in_word { words += 1; in_word = true; }
-            if !c.is_alphanumeric() { symbols += 1; }
+    if text.is_ascii() {
+        for &b in text.as_bytes() {
+            chars += 1;
+            if b.is_ascii_whitespace() {
+                in_word = false;
+            } else {
+                if !in_word { words += 1; in_word = true; }
+                if !b.is_ascii_alphanumeric() { symbols += 1; }
+            }
+        }
+    } else {
+        for c in text.chars() {
+            chars += 1;
+            if c.is_whitespace() { in_word = false; }
+            else {
+                if !in_word { words += 1; in_word = true; }
+                if !c.is_alphanumeric() { symbols += 1; }
+            }
         }
     }
     let est = (chars as f64 / 4.0).max(words as f64 * 1.25) + symbols as f64 * 0.35;
     est.ceil() as usize
 }
 
+/// Sorted for binary search (checked by a unit test).
 const STOPWORDS: &[&str] = &[
-    "the", "a", "an", "and", "or", "of", "to", "in", "is", "are", "was", "were", "be", "been",
-    "for", "on", "with", "as", "at", "by", "it", "this", "that", "these", "those", "from",
-    "but", "not", "have", "has", "had", "will", "would", "can", "could", "should", "may",
-    "might", "do", "does", "did", "i", "you", "he", "she", "we", "they", "my", "your", "his",
-    "her", "our", "their", "me", "him", "us", "them", "what", "which", "who", "whom", "when",
-    "where", "why", "how", "all", "any", "each", "into", "than", "then", "so", "such", "if",
-    "about", "over", "under", "more", "most", "other", "some", "no", "only", "own", "same",
-    "too", "very", "just", "also", "there", "here", "out", "up", "down", "off", "using",
-    "use", "used", "via", "per", "within", "between", "through",
+    "a", "about", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been",
+    "between", "but", "by", "can", "could", "did", "do", "does", "down", "each", "for",
+    "from", "had", "has", "have", "he", "her", "here", "him", "his", "how", "i", "if",
+    "in", "into", "is", "it", "just", "may", "me", "might", "more", "most", "my", "no",
+    "not", "of", "off", "on", "only", "or", "other", "our", "out", "over", "own", "per",
+    "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "them",
+    "then", "there", "these", "they", "this", "those", "through", "to", "too", "under",
+    "up", "us", "use", "used", "using", "very", "via", "was", "we", "were", "what", "when",
+    "where", "which", "who", "whom", "why", "will", "with", "within", "would", "you", "your",
 ];
+
+fn is_stopword(w: &str) -> bool {
+    // every stopword is 1-7 chars; skip the search for longer terms
+    w.len() <= 7 && STOPWORDS.binary_search(&w).is_ok()
+}
 
 /// Light suffix stemming so "indexing / indexed / indexes" meet in the
 /// middle. Deliberately conservative: wrong stems hurt exact search.
-pub fn stem(word: &str) -> String {
-    let w = word;
-    if w.len() <= 4 { return w.to_string(); }
+/// In-place: no allocation.
+pub fn stem_in_place(w: &mut String) {
+    if w.len() <= 4 { return; }
     for (suffix, replacement) in [
         ("ational", "ate"), ("iveness", "ive"), ("fulness", "ful"), ("ousness", "ous"),
         ("ies", "y"), ("ing", ""), ("edly", ""), ("ed", ""), ("ly", ""), ("es", ""), ("s", ""),
     ] {
         if let Some(base) = w.strip_suffix(suffix) {
             if base.len() >= 3 && !base.ends_with('s') {
-                let mut out = format!("{base}{replacement}");
+                let base_len = base.len();
+                w.truncate(base_len);
+                w.push_str(replacement);
                 // undouble final consonant: "stopping" -> "stop"
-                let bytes: Vec<char> = out.chars().collect();
                 if suffix == "ing" || suffix == "ed" {
-                    let n = bytes.len();
-                    if n >= 2 && bytes[n - 1] == bytes[n - 2]
-                        && !"aeiou".contains(bytes[n - 1]) {
-                        out.pop();
+                    let b = w.as_bytes();
+                    let n = b.len();
+                    if n >= 2 && b[n - 1] == b[n - 2]
+                        && !matches!(b[n - 1], b'a' | b'e' | b'i' | b'o' | b'u') {
+                        w.pop();
                     }
                 }
-                return out;
+                return;
             }
         }
     }
-    w.to_string()
+}
+
+pub fn stem(word: &str) -> String {
+    let mut w = word.to_string();
+    stem_in_place(&mut w);
+    w
+}
+
+/// Visit every indexable term in `text` (lowercased, stemmed, stopwords
+/// removed, snake_case/camelCase identifiers also split into parts).
+/// The callback receives a borrowed term backed by a reused buffer, so
+/// counting terms into a map allocates only for terms not already present.
+pub fn for_each_term(text: &str, f: &mut impl FnMut(&str)) {
+    fn emit(cur: &mut String, f: &mut impl FnMut(&str)) {
+        if cur.len() >= 2 && !is_stopword(cur) {
+            if cur.contains('_') {
+                // whole identifier first (as in 7.0), then its parts
+                let whole = cur.clone();
+                stem_in_place(cur);
+                f(cur);
+                for part in whole.split('_') {
+                    if part.len() >= 3 && !is_stopword(part) {
+                        let mut p = part.to_string();
+                        stem_in_place(&mut p);
+                        f(&p);
+                    }
+                }
+            } else {
+                stem_in_place(cur);
+                f(cur);
+            }
+        }
+        cur.clear();
+    }
+    let mut cur = String::with_capacity(24);
+    let mut prev_lower = false;
+    if text.is_ascii() {
+        for &b in text.as_bytes() {
+            if b.is_ascii_alphanumeric() || b == b'_' {
+                if b.is_ascii_uppercase() && prev_lower && cur.len() >= 3 {
+                    // camelCase boundary: emit the head, keep building the
+                    // whole identifier as head_rest so parts still index
+                    let head = cur.clone();
+                    emit(&mut cur.clone(), f);
+                    cur = head;
+                    cur.push('_');
+                }
+                prev_lower = b.is_ascii_lowercase();
+                cur.push(b.to_ascii_lowercase() as char);
+            } else {
+                prev_lower = false;
+                emit(&mut cur, f);
+            }
+        }
+    } else {
+        for c in text.chars() {
+            if c.is_alphanumeric() || c == '_' {
+                if c.is_uppercase() && prev_lower && cur.len() >= 3 {
+                    let head = cur.clone();
+                    emit(&mut cur.clone(), f);
+                    cur = head;
+                    cur.push('_');
+                }
+                prev_lower = c.is_lowercase();
+                cur.extend(c.to_lowercase());
+            } else {
+                prev_lower = false;
+                emit(&mut cur, f);
+            }
+        }
+    }
+    emit(&mut cur, f);
 }
 
 pub fn terms(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut cur = String::new();
-    let push = |cur: &mut String, out: &mut Vec<String>| {
-        if cur.len() >= 2 && !STOPWORDS.contains(&cur.as_str()) {
-            out.push(stem(cur));
-            // identifiers: also index the parts of snake_case / camelCase
-            if cur.contains('_') {
-                for part in cur.split('_') {
-                    if part.len() >= 3 && !STOPWORDS.contains(&part) {
-                        out.push(stem(part));
-                    }
-                }
-            }
-        }
-        cur.clear();
-    };
-    let mut prev_lower = false;
-    for c in text.chars() {
-        if c.is_alphanumeric() || c == '_' {
-            if c.is_uppercase() && prev_lower && cur.len() >= 3 {
-                // camelCase boundary: keep whole word too via a copy push
-                let whole = cur.clone();
-                push(&mut cur.clone(), &mut out);
-                cur = whole;
-                cur.push('_');
-            }
-            prev_lower = c.is_lowercase();
-            cur.extend(c.to_lowercase());
-        } else {
-            prev_lower = false;
-            push(&mut cur, &mut out);
-        }
-    }
-    push(&mut cur, &mut out);
+    for_each_term(text, &mut |t| out.push(t.to_string()));
     out
 }
 
 // ---------- masking: secrets + PII ----------
 
 pub fn mask_secrets(text: &str) -> String {
+    // Fast path: most lines contain nothing maskable. A line needs the
+    // full treatment only if it has an '@' (email), a digit (card/CNIC),
+    // or one of the secret keywords / token prefixes. Ordinary lines are
+    // copied straight into the output: no lowercasing, no per-line alloc.
     let mut out = String::with_capacity(text.len());
     for (i, line) in text.lines().enumerate() {
         if i > 0 { out.push('\n'); }
-        out.push_str(&mask_line(line));
+        if line_needs_masking(line) {
+            out.push_str(&mask_line(line));
+        } else {
+            out.push_str(line);
+        }
     }
     if text.ends_with('\n') { out.push('\n'); }
     out
+}
+
+const MASK_KEYWORDS: &[&str] = &[
+    "api_key", "apikey", "api-key", "secret", "password", "passwd",
+    "access_token", "auth_token", "private_key", "access_key",
+    "client_secret", "authorization", "bearer ",
+];
+const MASK_PREFIXES: &[&str] = &[
+    "sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghu_", "github_pat_",
+    "AKIA", "xoxb-", "xoxp-", "AIza", "-----BEGIN", "glpat-",
+];
+
+fn line_needs_masking(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'@' || b.is_ascii_digit() { return true; }
+        // only positions that can start a keyword/prefix pay for matching
+        let lower = b.to_ascii_lowercase();
+        if matches!(lower, b'a' | b'b' | b'c' | b'g' | b'p' | b's' | b'x' | b'-') {
+            let rest = &line[i..];
+            for kw in MASK_KEYWORDS {
+                if rest.len() >= kw.len()
+                    && rest.as_bytes()[..kw.len()].eq_ignore_ascii_case(kw.as_bytes()) {
+                    return true;
+                }
+            }
+            for pre in MASK_PREFIXES {
+                if rest.starts_with(pre) { return true; }
+            }
+        }
+    }
+    false
 }
 
 fn mask_line(line: &str) -> String {
@@ -1001,6 +1112,26 @@ mod tests {
     fn html_and_entities() {
         let h = strip_html("<html><head><title>x</title></head><body><h1>Hi</h1><p>Body &amp; more &#8212; yes</p><script>evil()</script></body></html>");
         assert!(h.contains("Hi") && h.contains("Body & more — yes") && !h.contains("evil"));
+    }
+
+    #[test]
+    fn stopwords_sorted_and_terms_callback_matches() {
+        assert!(STOPWORDS.windows(2).all(|w| w[0] < w[1]));
+        let mut via_cb = Vec::new();
+        for_each_term("The foldmark_goal retrievalIndex indexes documents",
+            &mut |t| via_cb.push(t.to_string()));
+        assert_eq!(via_cb, terms("The foldmark_goal retrievalIndex indexes documents"));
+        assert!(!via_cb.iter().any(|t| t == "the"));
+    }
+
+    #[test]
+    fn masking_fast_path_keeps_ordinary_lines() {
+        let text = "plain prose about gardens and libraries\nlet x = compute_value();\n";
+        assert_eq!(mask_secrets(text), text);
+        // token prefixes without '=' or digits must still be masked
+        assert!(!mask_secrets("token ghp_abcdefghijklmnop here").contains("ghp_"));
+        assert!(!mask_secrets("Authorization: Bearer abcdefghijklmnop").contains("abcdefghijklmnop"));
+        assert!(!mask_secrets("PASSWORD=hunter2value").contains("hunter2value"));
     }
 
     #[test]

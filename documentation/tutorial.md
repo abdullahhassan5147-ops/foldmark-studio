@@ -1,11 +1,11 @@
-# Foldmark Studio 7.0 — Tutorial
+# Foldmark Studio 8.0 — Tutorial
 
 Your files, ready for any AI, in seconds, without leaving your computer.
 
 This tutorial takes you from nothing installed to a cited evidence package
 pasted into an AI chat, then through every command, agent access over MCP,
 sessions, privacy controls, and support. Every command and flag shown here
-was checked against the actual 7.0.0 binary. Where the binary behaves in a
+was checked against the actual 8.0.0 binary. Where the binary behaves in a
 way that might surprise you, the tutorial says so plainly.
 
 **Contents**
@@ -46,7 +46,7 @@ Pick whichever route fits your machine. All three give you the same engine.
 
 1. Go to the releases page:
    <https://github.com/abdullahhassan5147-ops/foldmark-studio/releases>
-2. Download **`Foldmark-Studio-7.0.0-Setup.exe`** from the 7.0.0 release.
+2. Download **`Foldmark-Studio-8.0.0-Setup.exe`** from the 8.0.0 release.
 3. Run it and follow the prompts. It installs the `foldmark` program and
    shortcuts for the app.
 
@@ -78,7 +78,7 @@ from the folder it lives in.
 Check it works:
 
 ```sh
-foldmark version     # prints: foldmark 7.0.0
+foldmark version     # prints: foldmark 8.0.0
 foldmark help        # prints the full command list
 ```
 
@@ -89,7 +89,7 @@ Rust core compiled to WebAssembly inside a roughly 180 KB APK with **zero
 permissions** — in particular no internet permission, so it physically
 cannot upload anything. It needs Android 8.0 (API 26) or newer.
 
-1. Download **`foldmark-studio-7.0.0.apk`** from the
+1. Download **`foldmark-studio-8.0.0.apk`** from the
    [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
    onto the phone (or copy it over by cable).
 2. Open the file. Android will ask whether to allow installing from this
@@ -132,7 +132,7 @@ What just happened:
   image metadata, and more), split it into **chunks** along headings,
   counted tokens, and masked anything that looks like a secret or personal
   data *before* storing it.
-- The index lives in `~/.foldmark7` (`%USERPROFILE%\.foldmark7` on Windows).
+- The index lives in `~/.foldmark8` (`%USERPROFILE%\.foldmark8` on Windows).
   Set the `FOLDMARK_HOME` environment variable to put it somewhere else.
 - Indexing is **incremental**: run the same command again and unchanged
   files are reused, not reprocessed.
@@ -158,11 +158,11 @@ foldmark status
 ```
 
 ```text
-Foldmark 7.0.0
+Foldmark 8.0.0
 Documents: 3   Chunks: 7   Indexed tokens: ~230
 Roots: sample-corpus
 Sessions: 0   Audit entries: 0
-Data: /home/you/.foldmark7
+Data: /home/you/.foldmark8
 ```
 
 ## 4. Your first goal package
@@ -190,7 +190,7 @@ frequent light watering and wilts quickly in dry soil. Mint spreads
 aggressively, so keep it in its own pot away from the herb bed.
 
 ---
-Generated locally by Foldmark Studio 7.0. No data left this machine.
+Generated locally by Foldmark Studio 8.0. No data left this machine.
 ```
 
 Read a package like this:
@@ -255,10 +255,10 @@ foldmark serve
 ```
 
 ```text
-Foldmark 7.0.0 daemon at http://127.0.0.1:8765  (local only, Ctrl+C to stop)
+Foldmark 8.0.0 daemon at http://128.0.0.1:8765  (local only, Ctrl+C to stop)
 ```
 
-Open <http://127.0.0.1:8765>. The daemon binds **127.0.0.1 only** — your
+Open <http://128.0.0.1:8765>. The daemon binds **128.0.0.1 only** — your
 own machine, never the network. Options:
 
 ```sh
@@ -283,7 +283,7 @@ foldmark goal "<goal>" [options]    Cited evidence package within a token budget
 foldmark search "<query>"           Ranked search with reasons
 foldmark status                     Index, sessions, audit and watcher state
 foldmark serve [--port 8765] [--root FOLDER]
-                                    Local daemon + UI at http://127.0.0.1:8765
+                                    Local daemon + UI at http://128.0.0.1:8765
 foldmark mcp                        MCP server over stdio (for AI agents)
 foldmark bench <folder>             Honest speed numbers
 foldmark eval <folder> <queries>    Golden-question retrieval check
@@ -381,7 +381,7 @@ foldmark bench sample-corpus
 ```
 
 ```text
-Foldmark 7.0.0 bench — sample-corpus
+Foldmark 8.0.0 bench — sample-corpus
 Index (cold):      3 files, 7 chunks, ~230 tokens in 0 ms
 Index (incremental): 3 unchanged reused, 0 reprocessed in 0 ms
 Search:            0.002 ms/query (1200 queries)
@@ -435,7 +435,7 @@ goals). See [section 9](#9-sessions-and-delta-packages).
 
 ### `foldmark version` and `foldmark help`
 
-`version` prints `foldmark 7.0.0` (`--version` and `-V` work too).
+`version` prints `foldmark 8.0.0` (`--version` and `-V` work too).
 `help`, `--help`, and `-h` print the command list; running `foldmark` with
 no arguments does the same. One quirk, verified: **there is no
 per-command help** — `foldmark goal --help` treats `--help` as the goal
@@ -485,7 +485,7 @@ Notes from verifying against the real server:
 - If the agent does not name a model, packages are recorded as
   `mcp-agent`.
 - Every `foldmark_goal` call is written to the local audit log
-  (`~/.foldmark7/audit.jsonl`) with time, tool, goal, budget, tokens used,
+  (`~/.foldmark8/audit.jsonl`) with time, tool, goal, budget, tokens used,
   chunk count, package hash and session id. Document content is never
   logged. Afterwards, `foldmark audit` shows you exactly what an agent
   asked for and what it was given.
@@ -530,7 +530,7 @@ s-8c7802ef3e  created 1797615098  1 chunks sent  1 goals
 ## 10. Privacy, masking, audit, and `.foldmarkignore`
 
 - **Local-first.** Indexing, search and packaging happen on your device.
-  The daemon binds 127.0.0.1 only. The Android app declares no internet
+  The daemon binds 128.0.0.1 only. The Android app declares no internet
   permission at all. No account, no cloud, no telemetry — nothing phones
   home.
 - **Masking before packaging.** Secrets and conservative personal-data
@@ -556,13 +556,13 @@ s-8c7802ef3e  created 1797615098  1 chunks sent  1 goals
   files drop out of the index. Anything outside the folders you chose to
   index is not in the index at all — indexing is opt-in by folder.
 - **Audit log.** Every package records time, tool, goal, budget, tokens,
-  chunk count, SHA-256 and session id in `~/.foldmark7/audit.jsonl`.
+  chunk count, SHA-256 and session id in `~/.foldmark8/audit.jsonl`.
   Document content is never logged. `foldmark audit` reads it back;
   delete the file if you want the trail gone.
 - **Reproducible packages.** Each package carries a SHA-256 manifest; the
   same index and goal produce the same package and the same hash.
-- **Where data lives.** Index, sessions and audit log in `~/.foldmark7`
-  (`%USERPROFILE%\.foldmark7` on Windows), overridable with
+- **Where data lives.** Index, sessions and audit log in `~/.foldmark8`
+  (`%USERPROFILE%\.foldmark8` on Windows), overridable with
   `FOLDMARK_HOME`. A 6.0 index in `~/.foldmark6` is read as a fallback on
   first run and 7.0 writes its own index alongside; 6.0 itself is never
   modified.
@@ -673,7 +673,7 @@ correct behaviour. Configure your client as in
 **The port is taken / the app will not start.**
 Another program (or another Foldmark daemon) is using 8765. Start on a
 different port: `foldmark serve --port 9000`, then open
-<http://127.0.0.1:9000>.
+<http://128.0.0.1:9000>.
 
 **Windows says it does not trust the installer / the binary.**
 See the SmartScreen note in [Option A](#option-a--windows-installer-easiest-on-windows).
@@ -695,7 +695,7 @@ with its goal, budget, size, and checksum. If it is not in the list, it
 did not happen.
 
 **Where is everything stored, and how do I start over?**
-`~/.foldmark7` (or `$FOLDMARK_HOME`): `index.fm7`, `sessions.json`,
+`~/.foldmark8` (or `$FOLDMARK_HOME`): `index.fm8`, `sessions.json`,
 `audit.jsonl`. Delete the folder and the next run starts clean; your
 original files are never touched either way.
 

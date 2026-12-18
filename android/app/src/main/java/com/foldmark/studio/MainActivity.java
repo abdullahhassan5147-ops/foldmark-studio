@@ -12,7 +12,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * Foldmark Studio 7.0 — Android shell.
+ * Foldmark Studio 8.0 — Android shell.
  *
  * The whole engine is the Rust core compiled to WebAssembly, running in
  * this WebView on the phone. The shell does three things only: show the

@@ -6,7 +6,16 @@
 <title>Foldmark Studio — your files, ready for any AI, without leaving your computer</title>
 <meta name="description" content="Foldmark indexes your folders locally, then assembles a cited, token-budgeted context package for any AI chat, CLI, or MCP client. Nothing is uploaded.">
 <style>
-/* Same paper as the app: warm off-white, ink, clothbound green, pencil rust.
+/* Foldmark 8.0 colour theory — same material as the previous edition, clearer jobs.
+   Harmony: warm analogous base — paper #f7f2e7 (41deg), sheet #fffdf7 (~45deg),
+   ink #201c16 (36deg), pencil rust #a64b1f (20deg): notebook stock, ink, margin pencil.
+   Clothbound green #1f5c40 (152deg) sits near the complement of the rust
+   (20+180=200deg), so accents carry meaning: green = go/included/verified/action;
+   rust = margin note/left out/careful, rationed under 2%.
+   Temperature ~85% warm surface / 15% cool signal; distribution 60 paper /
+   30 sheet+ink / 10 green. Contrast (WCAG): ink/paper 15.2:1, ink/sheet 16.7:1,
+   green/paper 7.1:1, sheet/green 7.8:1, rust/paper 5.2:1, muted/paper 5.2:1 (AA+).
+   Dark mode keeps the temperatures: warm browns, never blue-black.
    One column, left-aligned, numbered sections. A document, not a landing page. */
 :root{
   --paper:#f7f2e7; --sheet:#fffdf7; --ink:#201c16; --ink-2:#4d463c; --muted:#6f6455;
@@ -205,10 +214,10 @@ footer .spacer{flex:1}
 <header>
   <div class="wrap masthead">
     <p class="wordmark"><span class="fold">Fold</span>mark Studio</p>
-    <span class="version">7.0</span>
+    <span class="version">8.0</span>
     <nav aria-label="Site">
       <a href="#how">How it works</a>
-      <a href="#tutorial">Tutorial</a>
+      <a href="demo.html">Sample demo</a>
       <a href="#commands">Commands</a>
       <a href="#get">Get it</a>
       <a href="#support">Support</a>
@@ -230,9 +239,9 @@ footer .spacer{flex:1}
       The model gets evidence instead of your whole hard drive, and you get receipts instead of a shrug.
       Your files themselves never move.</p>
     <div class="get">
-      <a class="btn" href="#tutorial">Start the tutorial</a>
-      <a class="btn quiet" href="#get">Get it</a>
-      <span class="small">One Rust binary. No account, no cloud, no telemetry.</span>
+      <a class="btn" href="demo.html">Try the sample demo</a>
+      <a class="btn quiet" href="#get">Get Foldmark 8.0</a>
+      <span class="small">The demo runs in your browser on sample files — nothing uploaded. Or <a href="#tutorial">start the tutorial</a>. One Rust binary; no account, no cloud, no telemetry.</span>
     </div>
 
     <nav class="contents" aria-label="Contents">
@@ -276,19 +285,19 @@ footer .spacer{flex:1}
     <h2>How it works</h2>
     <ol class="steps">
       <li>
-        <h3>Index a folder, once</h3>
+        <h3>Pick a folder — index it once</h3>
         <p><code>foldmark index</code> reads the folder, extracts text, splits it along headings into
           chunks, counts tokens, and masks anything that looks like a secret before it is stored.
           A watcher notices edits afterwards, so the index stays current without re-indexing by hand.</p>
       </li>
       <li>
-        <h3>State a goal and a budget</h3>
+        <h3>Set a goal and a token budget</h3>
         <p>From the app, the command line, or an MCP client. Pin documents that must be included,
           exclude ones that must never be. Reuse a session and Foldmark sends only the chunks that
           changed since that session's last package — a delta, not a repeat.</p>
       </li>
       <li>
-        <h3>Get a cited package</h3>
+        <h3>Copy the cited package</h3>
         <p>Passages admitted in relevance order until the next one would cross your ceiling.
           Every passage carries its citation and the reason it earned its place.
           Everything considered and set aside is listed with its reason — below the relevance bar,
@@ -296,6 +305,7 @@ footer .spacer{flex:1}
       </li>
     </ol>
     <p class="dim">That is the whole loop. There is no step four where your files visit a server.</p>
+    <p class="margin-note">Want to see the loop before installing anything? The <a href="demo.html">sample demo</a> runs it in your browser on an embedded sample folder — pick a goal, set a budget, and inspect the cited package and the left-out list. It is honestly labelled a sample: simplified ranking, seven documents, nothing uploaded. The installed app does the same on your own files.</p>
   </section>
 
   <section id="tutorial">
@@ -308,12 +318,12 @@ footer .spacer{flex:1}
     <ol class="steps">
       <li>
         <h3>Install it</h3>
-        <p>On Windows, download <code>Foldmark-Studio-7.0.0-Setup.exe</code> from the
-          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases">releases page</a>
+        <p>On Windows, download <code>Foldmark-Studio-8.0.0-Setup.exe</code> from the
+          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0">8.0.0 release page</a>
           and run it. If Windows SmartScreen objects that the publisher is not recognised,
           that is what an unsigned installer looks like — <em>More info</em>, then
           <em>Run anyway</em>, or build from source instead and skip the question entirely.
-          On Android, install <code>foldmark-studio-7.0.0.apk</code> from the same page
+          On Android, install <code>foldmark-studio-8.0.0.apk</code> from the same page
           (Android 8.0 or newer; sideloaded, not the Play Store, and it asks for no
           permissions at all — not even internet).</p>
       </li>
@@ -343,7 +353,7 @@ foldmark goal "monthly rent" --out package.md   <span class="cm"># or save it to
       </li>
       <li>
         <h3>Or use the app, and keep going</h3>
-        <p><code>foldmark serve</code> opens the app at <code>http://127.0.0.1:8765</code>
+        <p><code>foldmark serve</code> opens the app at <code>http://128.0.0.1:8765</code>
           on your own machine and watches your folders, re-indexing changes about a
           second after you save. From there the
           <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full tutorial</a>
@@ -355,7 +365,7 @@ foldmark goal "monthly rent" --out package.md   <span class="cm"># or save it to
     <p class="margin-note">One quirk, verified and worth knowing: there is no per-command
       help. <code>foldmark help</code> prints the whole command list;
       <code>foldmark goal --help</code> treats “--help” as the goal.</p>
-  </section>
+</section>
 
   <section id="commands">
     <span class="sec-no">4.</span>
@@ -374,7 +384,7 @@ foldmark search "token budget"
 foldmark status
 
 <span class="cm"># Start the local app (daemon + web UI on your own machine)</span>
-foldmark serve        <span class="cm"># then open http://127.0.0.1:8765</span>
+foldmark serve        <span class="cm"># then open http://128.0.0.1:8765</span>
 
 <span class="cm"># Serve the same tools to an AI agent over MCP</span>
 foldmark mcp</code></pre>
@@ -449,7 +459,7 @@ foldmark mcp</code></pre>
         hashed concept vector — fast, explainable, and private, which is why every inclusion can state
         its reason. It is not a neural embedding model, and it will not infer a connection that shares
         no vocabulary with your goal; pinning exists for exactly that case.</li>
-      <li><strong>It is young.</strong> Version 7.0 is a living local layer, not a finished platform.
+      <li><strong>It is young.</strong> Version 8.0 is a living local layer, not a finished platform.
         Expect rough edges, and expect them to be documented rather than hidden.</li>
     </ul>
   </section>
@@ -457,9 +467,9 @@ foldmark mcp</code></pre>
   <section id="get">
     <span class="sec-no">8.</span>
     <h2>Get it and build it</h2>
-    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases">7.0.0 release</a>:
-      <code>Foldmark-Studio-7.0.0-Setup.exe</code> for Windows, or
-      <code>foldmark-studio-7.0.0.apk</code> for Android (8.0 or newer, sideloaded,
+    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v8.0.0">8.0.0 release</a>:
+      <code>Foldmark-Studio-8.0.0-Setup.exe</code> for Windows, or
+      <code>foldmark-studio-8.0.0.apk</code> for Android (8.0 or newer, sideloaded,
       zero permissions). Then follow the <a href="#tutorial">tutorial</a> above, or the
       <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full version on GitHub</a>.</p>
     <p>Prefer to build it yourself? Foldmark is a single Rust binary with no external crates to fetch, so building it is short work:</p>
@@ -469,7 +479,7 @@ cargo build --release
 
 <span class="cm"># The binary lands in target/release/ — put it somewhere on your PATH, then:</span>
 foldmark index ~/notes
-foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code></pre>
+foldmark serve        <span class="cm"># open http://128.0.0.1:8765</span></code></pre>
     <p>On Windows, the binary is <code>foldmark.exe</code> and the same commands apply —
       <code>foldmark.exe index D:\Notes</code>, then <code>foldmark.exe serve</code>.
       If the installer or binary is unsigned, Windows SmartScreen may ask whether you trust it;
@@ -563,7 +573,7 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
 
       <div class="field">
         <label class="flabel" for="c-version">Foldmark version</label>
-        <input type="text" id="c-version" value="7.0.0" autocomplete="off" spellcheck="false">
+        <input type="text" id="c-version" value="8.0.0" autocomplete="off" spellcheck="false">
         <p class="hint">Shown in the app’s masthead, or by <code>foldmark status</code>.</p>
       </div>
 
@@ -611,10 +621,10 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
 
 <footer>
   <div class="wrap">
-    <span>Foldmark Studio 7.0</span>
+    <span>Foldmark Studio 8.0</span>
     <span class="colophon">Set in Georgia and your system sans, on paper that never needed a printer.</span>
     <span class="spacer"></span>
-    <span>Built to run locally. <a href="#support">Support</a> · <a href="#complaints">Write to us</a></span>
+    <span>Built to run locally. <a href="demo.html">Sample demo</a> · <a href="#support">Support</a> · <a href="#complaints">Write to us</a></span>
   </div>
 </footer>
 

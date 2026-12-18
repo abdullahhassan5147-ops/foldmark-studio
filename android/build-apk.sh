@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Foldmark Studio 7.0 Android APK without Gradle.
+# Build the Foldmark Studio 8.0 Android APK without Gradle.
 #
 # Why no Gradle: the app is one Java file, one HTML file and the Rust core
 # compiled to WebAssembly. The Android build-tools alone (aapt2, d8,
@@ -15,7 +15,7 @@
 #       sdkmanager "platforms;android-34" "build-tools;34.0.0"
 #   - ANDROID_HOME set (or ANDROID_SDK_ROOT), JAVA_HOME optional
 #
-# Output: android/foldmark-studio-7.0.0.apk (debug-signed; installable by
+# Output: android/foldmark-studio-8.0.0.apk (debug-signed; installable by
 # sideloading, NOT a Play Store release build).
 set -euo pipefail
 
@@ -25,7 +25,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BUILD_TOOLS="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 WORK="$ANDROID_DIR/build"
-APK="$ANDROID_DIR/foldmark-studio-7.0.0.apk"
+APK="$ANDROID_DIR/foldmark-studio-8.0.0.apk"
 
 for tool in "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/d8" "$BUILD_TOOLS/zipalign" "$BUILD_TOOLS/apksigner"; do
   [ -x "$tool" ] || { echo "Missing $tool — install build-tools 34.0.0" >&2; exit 1; }
@@ -63,7 +63,7 @@ echo "== Package APK =="
 "$BUILD_TOOLS/aapt2" link -I "$PLATFORM" "$WORK/res.zip" \
   --manifest "$ANDROID_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 700 --version-name 7.0.0 \
+  --version-code 800 --version-name 8.0.0 \
   -o "$WORK/unsigned.apk"
 (cd "$WORK" && zip -q unsigned.apk classes.dex && zip -q -r unsigned.apk assets)
 "$BUILD_TOOLS/zipalign" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"

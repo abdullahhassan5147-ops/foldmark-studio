@@ -1,4 +1,4 @@
-//! Foldmark Studio 7.0 — one binary: CLI, local daemon + UI, MCP server.
+//! Foldmark Studio 8.0 — one binary: CLI, local daemon + UI, MCP server.
 //!
 //! The living context layer under any AI. Everything runs on this machine;
 //! the daemon binds 127.0.0.1 only and there is no account, cloud or
@@ -69,8 +69,9 @@ GOAL OPTIONS
   --out FILE        Write the package to FILE instead of stdout
   --json            Machine-readable result
 
-Data lives in ~/.foldmark7 (override with FOLDMARK_HOME). A 6.0 index in
-~/.foldmark6 is migrated read-only on first run; 6.0 itself is untouched.
+Data lives in ~/.foldmark8 (override with FOLDMARK_HOME). A 7.0 index in
+~/.foldmark7 (or 6.0 in ~/.foldmark6) is migrated read-only on first run;
+older installs are untouched.
 Per-folder privacy: put patterns in .foldmarkignore inside a folder and
 matching files are never indexed.");
 }
@@ -181,7 +182,7 @@ fn cli_search(args: &[String]) {
     let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(10);
     let idx = Index::load();
     let started = Instant::now();
-    let hits = idx.search_hits(query);
+    let hits = idx.search_hits_top(query, limit);
     let elapsed = started.elapsed();
     if hits.is_empty() {
         println!("No matches. Index a folder first: foldmark index <folder>");
@@ -199,7 +200,7 @@ fn cli_search(args: &[String]) {
             println!("        why: {}", hit.why.join("; "));
         }
     }
-    println!("\n{} hits in {:.3} ms", hits.len(), elapsed.as_secs_f64() * 1000.0);
+    println!("\n{} hits shown in {:.3} ms", hits.len(), elapsed.as_secs_f64() * 1000.0);
 }
 
 fn cli_status() {
@@ -284,7 +285,7 @@ fn cli_bench(args: &[String]) {
         goal_total.as_secs_f64() * 1000.0 / goal_rounds as f64, goal_rounds);
 
     // persistence round-trip in a temp home
-    let tmp = std::env::temp_dir().join(format!("foldmark7-bench-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("foldmark8-bench-{}", std::process::id()));
     std::env::set_var("FOLDMARK_HOME", &tmp);
     let t = Instant::now();
     let _ = idx.save();
@@ -293,7 +294,7 @@ fn cli_bench(args: &[String]) {
     let loaded = Index::load();
     let load_ms = t.elapsed().as_secs_f64() * 1000.0;
     std::env::remove_var("FOLDMARK_HOME");
-    let index_bytes = std::fs::metadata(tmp.join("index.fm7")).map(|m| m.len()).unwrap_or(0);
+    let index_bytes = std::fs::metadata(tmp.join("index.fm8")).map(|m| m.len()).unwrap_or(0);
     println!("Persist:           save {:.1} ms, load {:.1} ms ({} docs, index file {} KB)",
         save_ms, load_ms, loaded.documents.len(), index_bytes / 1024);
     if let Ok(exe) = std::env::current_exe() {
@@ -368,7 +369,7 @@ fn documents_json(idx: &Index) -> Value {
 }
 
 fn search_json(idx: &Index, query: &str, limit: usize) -> Value {
-    let hits: Vec<Value> = idx.search_hits(query).iter().take(limit).map(|hit| {
+    let hits: Vec<Value> = idx.search_hits_top(query, limit).iter().map(|hit| {
         let chunk = &idx.chunks[hit.chunk_index];
         let doc = idx.doc_of(chunk);
         Value::obj(vec![

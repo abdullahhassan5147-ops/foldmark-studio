@@ -3,7 +3,7 @@
 ; Per-user install, no administrator rights needed:
 ;   %LOCALAPPDATA%\Programs\Foldmark Studio
 ; Start Menu shortcuts, registered uninstaller, optional user-PATH entry
-; and desktop shortcut. User data (%USERPROFILE%\.foldmark7) is never
+; and desktop shortcut. User data (%USERPROFILE%\.foldmark8) is never
 ; touched by install or uninstall.
 ;
 ; CI-friendly: every path is relative to this script or overridable with
@@ -17,9 +17,9 @@
 ;   makensis packaging/windows/foldmark.nsi
 ;
 ; Overrides (example):
-;   makensis -DVERSION=7.0.0 \
+;   makensis -DVERSION=8.0.0 \
 ;            -DEXE_PATH=../../target/x86_64-pc-windows-gnu/release/foldmark.exe \
-;            -DOUTFILE=../../dist/Foldmark-Studio-7.0.0-Setup.exe \
+;            -DOUTFILE=../../dist/Foldmark-Studio-8.0.0-Setup.exe \
 ;            packaging/windows/foldmark.nsi
 ;
 ; Note: EXE_PATH / OUTFILE overrides are relative to packaging/windows/
@@ -40,7 +40,7 @@ ShowInstDetails show
 ShowUninstDetails show
 
 !ifndef VERSION
-  !define VERSION "7.0.0"
+  !define VERSION "8.0.0"
 !endif
 !define PRODUCT_NAME "Foldmark Studio"
 !define PUBLISHER "Foldmark Studio"
@@ -63,7 +63,7 @@ InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 BrandingText "${PRODUCT_NAME} ${VERSION} - local-first, no account, no telemetry"
 
-VIProductVersion "7.0.0.0"
+VIProductVersion "8.0.0.0"
 VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -80,7 +80,7 @@ VIAddVersionKey "OriginalFilename" "Foldmark-Studio-${VERSION}-Setup.exe"
 !define MUI_ABORTWARNING
 ; Finish page: launch the app (daemon + browser) via the installed launcher.
 !define MUI_FINISHPAGE_RUN "$INSTDIR\launch-foldmark.cmd"
-!define MUI_FINISHPAGE_RUN_TEXT "Start ${PRODUCT_NAME} (opens http://127.0.0.1:8765)"
+!define MUI_FINISHPAGE_RUN_TEXT "Start ${PRODUCT_NAME} (opens http://128.0.0.1:8765)"
 !define MUI_FINISHPAGE_LINK "Foldmark Studio on GitHub"
 !define MUI_FINISHPAGE_LINK_LOCATION "https://github.com/abdullahhassan5147-ops/foldmark-studio"
 
@@ -139,11 +139,11 @@ Section "${PRODUCT_NAME} (required)" SecMain
   ; Main entry: start daemon + open the app in the browser.
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" \
     "$INSTDIR\launch-foldmark.cmd" "" "$INSTDIR\foldmark.exe" 0 \
-    SW_SHOWNORMAL "" "Start ${PRODUCT_NAME} and open http://127.0.0.1:8765"
+    SW_SHOWNORMAL "" "Start ${PRODUCT_NAME} and open http://128.0.0.1:8765"
   ; Daemon in a console window (Ctrl+C to stop), for people who prefer it.
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME} daemon (console).lnk" \
     "$INSTDIR\foldmark.exe" "serve" "$INSTDIR\foldmark.exe" 0 \
-    SW_SHOWNORMAL "" "Run the local daemon; UI at http://127.0.0.1:8765"
+    SW_SHOWNORMAL "" "Run the local daemon; UI at http://128.0.0.1:8765"
   ; CLI help in a console that stays open.
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME} command line.lnk" \
     "$SYSDIR\cmd.exe" '/k ""$INSTDIR\foldmark.exe" help"' "$INSTDIR\foldmark.exe" 0 \
@@ -176,7 +176,7 @@ SectionEnd
 Section /o "Desktop shortcut" SecDesktop
   CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" \
     "$INSTDIR\launch-foldmark.cmd" "" "$INSTDIR\foldmark.exe" 0 \
-    SW_SHOWNORMAL "" "Start ${PRODUCT_NAME} and open http://127.0.0.1:8765"
+    SW_SHOWNORMAL "" "Start ${PRODUCT_NAME} and open http://128.0.0.1:8765"
 SectionEnd
 
 LangString DESC_SecMain ${LANG_ENGLISH} \
@@ -236,7 +236,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\FoldmarkStudio"
   DeleteRegKey HKCU "Software\${PRODUCT_NAME}"
 
-  DetailPrint "Your Foldmark data in %USERPROFILE%\.foldmark7 was left untouched."
+  DetailPrint "Your Foldmark data in %USERPROFILE%\.foldmark8 was left untouched."
 SectionEnd
 
 ; ---------------------------------------------------------------------------

@@ -1,4 +1,6 @@
 /target
 /android/build
 *.apk
-.foldmark7/
+.foldmark8/
+/dist/
+*.exe
