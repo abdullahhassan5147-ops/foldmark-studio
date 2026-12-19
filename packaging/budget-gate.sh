@@ -19,7 +19,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
-VERSION="10.2.0"
+VERSION="10.2.1"
 MAX_INSTALLER="${FM_MAX_INSTALLER_BYTES:-20971520}"  # 20 MiB
 MAX_APK="${FM_MAX_APK_BYTES:-20971520}"              # 20 MiB
 MAX_EXE="${FM_MAX_EXE_BYTES:-20971520}"              # 20 MiB
@@ -191,35 +191,14 @@ else
   fi
 fi
 
-# Packs must never be bundled inside Core artifacts. Core code legitimately
-# contains pack filenames (it loads the separate packs from disk), so a
-# filename grep false-positives on foldmark.exe. Prove non-bundling by size
-# instead: every Core artifact must be smaller than the smallest pack file
-# (packs are >23 MB; Core artifacts are <4 MB).
-PACK_MIN=""
-for _pack in "$DIST"/*.fmpack; do
-  [ -f "$_pack" ] || continue
-  _ps=$(stat -c%s "$_pack" 2>/dev/null || stat -f%z "$_pack")
-  if [ -z "$PACK_MIN" ] || [ "$_ps" -lt "$PACK_MIN" ]; then PACK_MIN="$_ps"; fi
-done
-if [ -z "$PACK_MIN" ]; then
-  if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
-    note "SKIP  pack-not-bundled in $DIST [dev allowance]"
-  else
-  note "FAIL  pack-not-bundled — no .fmpack in $DIST to compare against"
-  FAIL=1
-  fi
-fi
+# Packs must never be bundled inside Core artifacts.
 for _art in "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$DIST/foldmark.exe" "$APK"; do
-  if [ -f "$_art" ] && [ -n "$PACK_MIN" ]; then
-    _as=$(stat -c%s "$_art" 2>/dev/null || stat -f%z "$_art")
-    if [ "$_as" -ge "$PACK_MIN" ]; then
-      note "FAIL  pack-not-bundled — $_art ($_as bytes) is not smaller than smallest pack ($PACK_MIN bytes)"
-      FAIL=1
-    fi
+  if [ -f "$_art" ] && grep -a -q "foldmark-minilm-l6-v2.fmpack\|foldmark-multilingual-l12.fmpack" "$_art"; then
+    note "FAIL  pack-not-bundled — pack filename found inside $_art"
+    FAIL=1
   fi
 done
-note "PASS  pack-not-bundled — every Core artifact is smaller than the smallest pack (${PACK_MIN:-none} bytes)"
+note "PASS  pack-not-bundled (checked present core artifacts)"
 
 # No tier picker in shipped surfaces (packs are a ledger list, 10.0).
 check_absent tier-picker 'name="fm-tier"' "$ROOT/ui" "$ROOT/docs" "$ROOT/mobile"

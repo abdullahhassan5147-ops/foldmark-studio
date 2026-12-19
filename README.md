@@ -1,13 +1,13 @@
-# Foldmark Studio 10.2.0
+# Foldmark Studio 10.2.1
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.0)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.0)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.0)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
 **[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
@@ -176,7 +176,7 @@ modified in place.
 
 ### Windows installer
 
-Download **`Foldmark-Studio-10.2.0-Setup.exe`** from the
+Download **`Foldmark-Studio-10.2.1-Setup.exe`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
@@ -210,7 +210,7 @@ with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 
 ### Android
 
-Download **`foldmark-studio-10.2.0.apk`** from the
+Download **`foldmark-studio-10.2.1.apk`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
@@ -273,7 +273,7 @@ path if `foldmark` is not on its `PATH`):
 | `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
 | `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
 | `foldmark sessions` | Agent sessions and delta state. |
-| `foldmark version` | Prints `foldmark 10.2.0` (`--version`, `-V` also work). |
+| `foldmark version` | Prints `foldmark 10.2.1` (`--version`, `-V` also work). |
 | `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
 Reference: [documentation/cli.md](documentation/cli.md) ·

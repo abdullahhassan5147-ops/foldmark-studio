@@ -192,8 +192,23 @@ fn cli_index(args: &[String]) {
         eprintln!("Usage: foldmark index <folder-or-file>");
         std::process::exit(2);
     };
+    if !Path::new(path).exists() {
+        if has_flag(args, "--json") {
+            println!("{}", Value::obj(vec![
+                ("error", Value::s(format!("path does not exist: {path}"))),
+                ("indexed", Value::n(0.0)), ("documents", Value::n(0.0)),
+                ("chunks", Value::n(0.0)),
+            ]).to_string_compact());
+        }
+        eprintln!("Index failed: path does not exist: {path}");
+        std::process::exit(1);
+    }
     let mut idx = Index::load();
     let stats = idx.index_path(Path::new(path));
+    if let Some(e) = &stats.error {
+        eprintln!("Index failed: {e}");
+        std::process::exit(1);
+    }
     ensure_embeddings(&mut idx);
     if let Err(e) = idx.save() { eprintln!("Warning: could not save index: {e}"); }
     if has_flag(args, "--json") {
@@ -429,8 +444,9 @@ fn cli_goal(args: &[String]) {
     }
     let (result, sid) = run_goal_profile(&idx, goal, budget, &model,
         flag_all(args, "--pin"), flag_all(args, "--exclude"), session_id, "cli", profile);
-    if result.receipt.tokens_upper_bound > result.budget_tokens {
-        eprintln!("Warning: budget {} could not be met (upper bound {}); pinned material may exceed it.",
+    let over_budget = result.receipt.tokens_upper_bound > result.budget_tokens;
+    if over_budget {
+        eprintln!("Warning: budget {} could not be met (upper bound {}); package overhead alone exceeds it.",
             result.budget_tokens, result.receipt.tokens_upper_bound);
     }
     for w in &result.warnings { eprintln!("Note: {w}"); }
@@ -439,11 +455,17 @@ fn cli_goal(args: &[String]) {
         result.receipt.tokens_used, result.receipt.model_profile,
         if result.receipt.token_exact { ", exact" } else { ", estimate" },
         result.receipt.naive_dump_tokens, result.receipt.saved_pct);
+    if let Some(out) = flag(args, "--out") {
+        // --out must write the file even with --json (json goes to
+        // stdout); silently writing nothing was a Latitude repro.
+        if let Err(e) = std::fs::write(&out, &result.package_markdown) {
+            eprintln!("Could not write {out}: {e}"); std::process::exit(1);
+        }
+        eprintln!("Wrote {out}");
+    }
     if has_flag(args, "--json") {
         println!("{}", goal_json_value(&result).to_string_compact());
-        return;
-    }
-    if let Some(out) = flag(args, "--out") {
+    } else if let Some(out) = flag(args, "--out") {
         match std::fs::write(&out, &result.package_markdown) {
             Ok(()) => println!("Wrote {out} (~{} of {} tokens, {} chunks, sha256 {})",
                 result.used_tokens, result.budget_tokens,
@@ -456,6 +478,11 @@ fn cli_goal(args: &[String]) {
     if let Some(id) = sid {
         eprintln!("Session: {id} ({} new chunks; reuse with --session {id} for deltas)",
             result.delta_chunks);
+    }
+    // Documented exit 4 (budget impossible): output is still printed
+    // above, but a package over its hard bound is never exit 0.
+    if over_budget {
+        std::process::exit(4);
     }
 }
 
@@ -898,10 +925,18 @@ fn cli_convert(args: &[String]) {
     let profile = profile_flag(args);
     match modes::convert_bytes(&name, &bytes, profile, !has_flag(args, "--no-mask")) {
         Ok(r) => {
+            if let Some(out) = flag(args, "--out") {
+                if let Err(e) = std::fs::write(&out, &r.markdown) {
+                    eprintln!("Could not write {out}: {e}");
+                    std::process::exit(1);
+                }
+                eprintln!("Wrote {out}");
+            }
             if has_flag(args, "--json") {
                 println!("{}", Value::obj(vec![
                     ("source", Value::s(r.source_name.clone())),
                     ("kind", Value::s(r.kind.clone())),
+                    ("out", flag(args, "--out").map(Value::s).unwrap_or(Value::Null)),
                     ("markdown", Value::s(r.markdown.clone())),
                     ("chars", Value::n(r.chars as f64)),
                     ("masked_count", Value::n(r.masked_count as f64)),
@@ -972,10 +1007,18 @@ fn cli_optimize(args: &[String]) {
     };
     match modes::optimize_bytes(&name, &bytes, &opts) {
         Ok(r) => {
+            if let Some(out) = flag(args, "--out") {
+                if let Err(e) = std::fs::write(&out, &r.output) {
+                    eprintln!("Could not write {out}: {e}");
+                    std::process::exit(1);
+                }
+                eprintln!("Wrote {out}");
+            }
             if has_flag(args, "--json") {
                 println!("{}", Value::obj(vec![
                     ("source", Value::s(r.source_name.clone())),
                     ("kind", Value::s(r.kind.clone())),
+                    ("out", flag(args, "--out").map(Value::s).unwrap_or(Value::Null)),
                     ("output", Value::s(r.output.clone())),
                     ("before_tokens", Value::n(r.before.tokens as f64)),
                     ("after_tokens", Value::n(r.after.tokens as f64)),
@@ -990,6 +1033,12 @@ fn cli_optimize(args: &[String]) {
                     ("masked_count", Value::n(r.masked_count as f64)),
                     ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
                 ]).to_string_compact());
+                if let Some(budget) = opts.budget {
+                    if r.after.upper_bound > budget {
+                        eprintln!("Warning: upper bound {} exceeds budget {budget}", r.after.upper_bound);
+                        std::process::exit(4);
+                    }
+                }
                 return;
             }
             for w in &r.warnings { eprintln!("Note: {w}"); }
@@ -2113,6 +2162,9 @@ fn mcp() {
                         let (result, sid) = run_goal(&idx, goal, budget, model,
                             args.str_list("pin"), args.str_list("exclude"), session_id, "mcp");
                         let mut text = result.package_markdown.clone();
+                        for w in &result.warnings {
+                            text.push_str(&format!("\n<!-- foldmark warning: {w} -->"));
+                        }
                         text.push_str(&format!("\n<!-- foldmark receipt: {} confidence {} ({:.0}% terms), sha256 {}",
                             receipt_json(&result).to_string_compact(),
                             result.confidence_label, result.confidence * 100.0,
@@ -2129,11 +2181,15 @@ fn mcp() {
                     "foldmark_index" => {
                         let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
                         let stats = idx.index_path(Path::new(path));
+                        if let Some(e) = &stats.error {
+                            mcp_text(&format!("Index failed: {e}"), true)
+                        } else {
                         let _ = idx.save();
                         mcp_text(&format!(
                             "Indexed {} new/changed, {} unchanged, {} skipped, {} removed. Now {} documents, {} chunks, ~{} tokens ({} ms).",
                             stats.indexed, stats.unchanged, stats.skipped, stats.removed,
                             stats.documents, stats.chunks, stats.tokens, stats.ms), false)
+                        }
                     }
                     "foldmark_status" => {
                         let watcher = WatcherState {

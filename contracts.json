@@ -1,7 +1,7 @@
 {
   "_comment": "Single source for cross-surface contracts. tools/check-consistency.py verifies code and surfaces against this file; change values here AND in code, or the gate fails.",
-  "version": "10.2.0",
-  "version_code": 1020,
+  "version": "10.2.1",
+  "version_code": 1021,
   "profiles": {
     "generic": {
       "margin_pct": 15,

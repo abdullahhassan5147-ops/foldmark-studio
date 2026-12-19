@@ -15,7 +15,7 @@
 #       sdkmanager "platforms;android-34" "build-tools;34.0.0"
 #   - ANDROID_HOME set (or ANDROID_SDK_ROOT), JAVA_HOME optional
 #
-# Output: android/foldmark-studio-10.2.0.apk (versionName 10.2.0, versionCode 1020) (debug-signed; installable by
+# Output: android/foldmark-studio-10.2.1.apk (versionName 10.2.1, versionCode 1021) (debug-signed; installable by
 # sideloading, NOT a Play Store release build).
 set -euo pipefail
 
@@ -25,7 +25,7 @@ SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 BUILD_TOOLS="$SDK/build-tools/34.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 WORK="$ANDROID_DIR/build"
-APK="$ANDROID_DIR/foldmark-studio-10.2.0.apk"
+APK="$ANDROID_DIR/foldmark-studio-10.2.1.apk"
 
 for tool in "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/d8" "$BUILD_TOOLS/zipalign" "$BUILD_TOOLS/apksigner"; do
   [ -x "$tool" ] || { echo "Missing $tool — install build-tools 34.0.0" >&2; exit 1; }
@@ -42,8 +42,8 @@ echo "== Assemble assets =="
 rm -rf "$WORK"
 mkdir -p "$WORK/assets" "$WORK/classes"
 cp "$ROOT/mobile/index.html" "$WORK/assets/index.html"
-# Stamp 10.2.0 into the APK copy only (never edits mobile/ itself).
-sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.1/Foldmark Studio 10.2/g; s/>8\.0</>10.2</g; s/>9\.0</>10.2</g; s/>10\.0</>10.2</g; s/8\.0\.0/10.2.0/g; s/9\.0\.0/10.2.0/g; s/10\.0\.0/10.2.0/g; s/Foldmark Studio 10\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 10\.1/Foldmark Studio 10.2/g; s/>10\.1</>10.2</g; s/10\.1\.0/10.2.0/g' \
+# Stamp 10.2.1 into the APK copy only (never edits mobile/ itself).
+sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.1/Foldmark Studio 10.2/g; s/>8\.0</>10.2</g; s/>9\.0</>10.2</g; s/>10\.0</>10.2</g; s/8\.0\.0/10.2.1/g; s/9\.0\.0/10.2.1/g; s/10\.0\.0/10.2.1/g; s/Foldmark Studio 10\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 10\.1/Foldmark Studio 10.2/g; s/>10\.1</>10.2</g; s/10\.1\.0/10.2.1/g; s/10\.2\.0/10.2.1/g' \
   "$WORK/assets/index.html"
 python3 - "$WASM" "$WORK/assets/foldmark-wasm.js" <<'PY'
 import base64, sys
@@ -61,7 +61,7 @@ mkdir -p "$WORK/gen"
 "$BUILD_TOOLS/aapt2" link -I "$PLATFORM" "$WORK/res.zip" \
   --manifest "$ANDROID_DIR/app/src/main/AndroidManifest.xml" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 1020 --version-name 10.2.0 \
+  --version-code 1021 --version-name 10.2.1 \
   --java "$WORK/gen" \
   -o "$WORK/unsigned.apk"
 

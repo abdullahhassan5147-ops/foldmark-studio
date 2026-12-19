@@ -62,7 +62,7 @@ check("mobile/index.html",[f"Foldmark Studio {VERSION}",'id="profile"',
   [">10.0<","Studio 10.0</title>",'tabindex="0">Choose files'])
 check("android/build-apk.sh",[f"foldmark-studio-{VERSION}.apk",
   f"--version-name {VERSION}",f"--version-code {VCODE}",
-  "FOLDMARK_DEBUG_KEYSTORE_DIR",r"10\.1\.0/10.2.0"],
+  "FOLDMARK_DEBUG_KEYSTORE_DIR",rf"10\.1\.0/{VERSION}"],
   ['KEYSTORE="$WORK/debug.keystore"','dump permissions "$APK" || true'])
 check("android/README.md",[f"**{VERSION}**",f"versionCode {VCODE}",
   ".foldmark/foldmark-debug.keystore"])

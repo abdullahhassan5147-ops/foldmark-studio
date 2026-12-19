@@ -231,6 +231,7 @@ pub unsafe extern "C" fn fm_goal_profile(
             ),
             ("confidence", Value::n(result.confidence)),
             ("confidence_label", Value::s(result.confidence_label.clone())),
+            ("warnings", Value::Arr(result.warnings.iter().cloned().map(Value::s).collect())),
             (
                 "receipt",
                 Value::obj(vec![

@@ -4,25 +4,25 @@ version = 4
 
 [[package]]
 name = "foldmark"
-version = "10.2.0"
+version = "10.2.1"
 dependencies = [
  "foldmark-core",
 ]
 
 [[package]]
 name = "foldmark-core"
-version = "10.2.0"
+version = "10.2.1"
 dependencies = [
  "foldmark-embed",
 ]
 
 [[package]]
 name = "foldmark-embed"
-version = "10.2.0"
+version = "10.2.1"
 
 [[package]]
 name = "foldmark-wasm"
-version = "10.2.0"
+version = "10.2.1"
 dependencies = [
  "foldmark-core",
 ]
