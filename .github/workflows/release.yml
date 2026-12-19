@@ -17,7 +17,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "documentation/release-10.2.1.md"
+      - "documentation/release-10.2.2.md"
       - ".github/workflows/release.yml"
     tags: ["v*"]
   workflow_dispatch:
@@ -26,8 +26,8 @@ permissions:
   contents: write
 
 env:
-  VERSION: "10.2.1"
-  TAG: "v10.2.1"
+  VERSION: "10.2.2"
+  TAG: "v10.2.2"
 
 jobs:
   # Linux + macOS CLI tarballs. The crate graph has zero external/native
@@ -197,19 +197,7 @@ jobs:
           makensis -DESTIMATED_SIZE_KB=$ESTIMATED_SIZE_KB -DOCR_DIR=../../dist/ocr-pack packaging/windows/foldmark.nsi
           cp target/x86_64-pc-windows-gnu/release/foldmark.exe dist/
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Build Android APK
-        run: |
-          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
-          bash android/build-apk.sh
-          cp android/foldmark-studio-10.2.1.apk dist/
+      # Android excluded from 10.2.2 per Council: Android remains 10.2.1 on v10.2.1.
 
       - name: Build MiniLM smart pack (pinned upstream, Apache-2.0)
         run: |
@@ -241,19 +229,19 @@ jobs:
 
       - name: Source zip + checksums
         run: |
-          git archive --format=zip --prefix="foldmark-studio-10.2.1/" -o dist/foldmark-studio-10.2.1-source.zip HEAD
+          git archive --format=zip --prefix="foldmark-studio-10.2.2/" -o dist/foldmark-studio-10.2.2-source.zip HEAD
           # All three Unix tarballs must be present before checksumming;
           # a missing one fails here instead of shipping without it.
           for asset in \
-            foldmark-studio-10.2.1-linux-x86_64.tar.gz \
-            foldmark-studio-10.2.1-macos-arm64.tar.gz \
-            foldmark-studio-10.2.1-macos-x86_64.tar.gz; do
+            foldmark-studio-10.2.2-linux-x86_64.tar.gz \
+            foldmark-studio-10.2.2-macos-arm64.tar.gz \
+            foldmark-studio-10.2.2-macos-x86_64.tar.gz; do
             test -s "dist/$asset" || { echo "FAIL: missing dist/$asset"; exit 1; }
           done
-          cd dist && sha256sum Foldmark-Studio-10.2.1-Setup.exe foldmark.exe foldmark-studio-10.2.1.apk foldmark-studio-10.2.1-source.zip foldmark-minilm-l6-v2.fmpack foldmark-multilingual-l12.fmpack foldmark-studio-10.2.1-linux-x86_64.tar.gz foldmark-studio-10.2.1-macos-arm64.tar.gz foldmark-studio-10.2.1-macos-x86_64.tar.gz foldmark-ocr-eng-urd-windows-x64.zip > SHA256SUMS.txt
+          cd dist && sha256sum Foldmark-Studio-10.2.2-Setup.exe foldmark.exe foldmark-studio-10.2.2-source.zip foldmark-minilm-l6-v2.fmpack foldmark-multilingual-l12.fmpack foldmark-studio-10.2.2-linux-x86_64.tar.gz foldmark-studio-10.2.2-macos-arm64.tar.gz foldmark-studio-10.2.2-macos-x86_64.tar.gz foldmark-ocr-eng-urd-windows-x64.zip > SHA256SUMS.txt
           ls -la
 
-      - name: Budget gate (sizes, zero-permission APK, packs not bundled)
+      - name: Budget gate (sizes, packs not bundled; APK excluded from 10.2.2)
         run: bash packaging/budget-gate.sh dist
 
       - name: Create or update GitHub release
@@ -261,15 +249,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.exe dist/*.apk dist/*.zip dist/*.tar.gz dist/*.fmpack dist/SHA256SUMS.txt --clobber
-            gh release edit "$TAG" --title "Foldmark Studio 10.2.1" --notes-file documentation/release-10.2.1.md
+            echo "FAIL: $TAG already exists; refusing clobber after smoke"; exit 1
+            gh release edit "$TAG" --title "Foldmark Studio 10.2.2" --notes-file documentation/release-10.2.2.md
           else
-            gh release create "$TAG" dist/*.exe dist/*.apk dist/*.zip dist/*.tar.gz dist/*.fmpack dist/SHA256SUMS.txt --title "Foldmark Studio 10.2.1" --notes-file documentation/release-10.2.1.md
+            gh release create "$TAG" --draft dist/Foldmark-Studio-10.2.2-Setup.exe dist/foldmark.exe dist/foldmark-studio-10.2.2-source.zip dist/foldmark-minilm-l6-v2.fmpack dist/foldmark-multilingual-l12.fmpack dist/foldmark-studio-10.2.2-linux-x86_64.tar.gz dist/foldmark-studio-10.2.2-macos-arm64.tar.gz dist/foldmark-studio-10.2.2-macos-x86_64.tar.gz dist/foldmark-ocr-eng-urd-windows-x64.zip dist/SHA256SUMS.txt --title "Foldmark Studio 10.2.2" --notes-file documentation/release-10.2.2.md
           fi
           gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[].name]}'
 
-      # Publish-order guard: only after the release exists may docs/Pages
-      # call this version current. Fails (curl --fail) if the tag page or
-      # installer asset is not actually live yet.
-      - name: Publish-order guard (release tag + asset live)
-        run: bash tools/check-publish-order.sh --version "$VERSION"
+      # Publish-order guard runs AFTER undrafting (draft assets are not public):
+      # bash tools/check-publish-order.sh --version 10.2.2  # curl --fail tag+asset
