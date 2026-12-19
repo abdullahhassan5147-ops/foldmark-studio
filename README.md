@@ -2,19 +2,18 @@
 
 <p align="center"><img src="packaging/logo/foldmark-logo.svg" alt="Foldmark Studio — folded pages, marked proof" width="720"></p>
 
-> **Release status (2026-12-19): [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) is the Latest
-> release**, published 2026-12-19 (tag `v10.2.1`, commit `8684cb8`,
-> 13 assets on the release page (11 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives). The Latitude retest of the
-> 10.2.1 binary itself is still pending — see
-> documentation/release-10.2.1.md.
+> **Release status (2026-12-20): [v10.2.2](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.2) is the Latest
+> release**, published 2026-12-20 (10 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives;
+> exact-asset smoke passed on Linux and Latitude Windows). Android and npm remain 10.2.1 — see
+> documentation/release-10.2.2.md.
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.2)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.2)** ·
 **[⬇ Android APK 10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** (Android remains 10.2.1; excluded from 10.2.2) ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
@@ -68,7 +67,7 @@ apply only across multiple sources under budget pressure. Regression:
 the calculus export that collapsed 36,565 → 3,007 tokens now preserves
 complete when budget permits. Honest correction: 10.2.0 still broke
 this on a real Latitude test (112/132 chunks omitted under a
-"preserved complete" warning); 10.2.1 (Latest, published 2026-12-19) fixes the overhead accounting
+"preserved complete" warning); 10.2.1 (published 2026-12-19) fixes the overhead accounting
 and adds an invariant test, with the on-machine retest still pending
 — see documentation/release-10.2.1.md. That same Latitude test
 passed indexing (no abort, 4.3–142.8 MB peak) and idle targets
@@ -191,7 +190,7 @@ modified in place.
 ### Windows installer
 
 Download **`Foldmark-Studio-10.2.2-Setup.exe`** from the
-[v10.2.2 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.2) (prerelease until exact-asset smoke; 10.2.1 remains Latest until promotion)
+[v10.2.2 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.2) (Latest)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
 recognised, not that the file is known to be harmful. From the official
@@ -225,7 +224,7 @@ with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 ### Android
 
 Download **`foldmark-studio-10.2.1.apk`** from the
-[v10.2.1 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (Latest)
+[v10.2.1 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (Android remains 10.2.1)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
 the package into any AI app. Everything runs on the phone. The APK is
@@ -315,8 +314,7 @@ machine, release build, three runs. Full method and trade-offs:
 | Binary | ~740 KB | 997 KB | larger (more extraction/UI) |
 | Android APK | — | ~180 KB, zero permissions | new |
 
-Historical table above is the 7.0 record. Current tree (10.2.2 narrowed hardening, prerelease until exact-asset
-smoke; 10.2.1 remains Latest until promotion): 164 `#[test]` functions (149 core + 8 embed + 7 binary;
+Historical table above is the 7.0 record. Current tree (10.2.2 narrowed hardening, Latest): 164 `#[test]` functions (149 core + 8 embed + 7 binary;
 WASM not unit-tested) — count is static, pass status is CI's word,
 not this line's; built-in eval
 302/302 (`foldmark eval`) on our self-authored question set (not
