@@ -58,3 +58,5 @@ by Abdullah 2026-12-19.
 - BUD02 signed margin-wins: exact-fit T=656 upper=624 preserved
   80.3% loud incomplete, warning says raise budget to at least 759.
   Hint proven exact in oracle case, not a universal guarantee.
+- New classic seal logo (approved design) wired into app, browser,
+  VS Code, Obsidian, Android launcher, store and Windows icons.
