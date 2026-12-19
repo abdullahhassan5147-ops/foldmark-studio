@@ -1,8 +1,8 @@
-# Browser integration plan (originally 10.2; carried to 10.3)
+# Browser integration plan (originally 10.2; carried to 10.3 as parallel distribution work)
 
 Status: prepared 2026-12-19 after the 10.1 consistency audit. 10.2 shipped
 as Processing Intelligence instead; this plan's unchecked acceptance
-criteria are the 10.3 gate. No half-built
+criteria are this plan's gate (10.3 itself is reliability/stabilisation per SPEC-11/ROADMAP). No half-built
 features: every item ships only when its acceptance criteria pass, or it is
 labelled experimental with the gap stated.
 

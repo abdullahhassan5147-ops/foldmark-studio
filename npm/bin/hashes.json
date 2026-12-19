@@ -1,0 +1,26 @@
+{
+  "version": "10.2.1",
+  "_comment": "SHA-256 pins are filled by scripts/pin-hashes.mjs from the GitHub Release SHA256SUMS.txt BEFORE npm publish. A null sha256 makes the wrapper fail loud instead of executing unverified bytes. linux/darwin tarballs come from the release workflow (packaging/release-workflow.yml); do not publish until a release actually contains them and pins are filled.",
+  "platforms": {
+    "win32-x64": {
+      "asset": "foldmark.exe",
+      "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v10.2.1/foldmark.exe",
+      "sha256": null
+    },
+    "linux-x64": {
+      "asset": "foldmark-studio-10.2.1-linux-x86_64.tar.gz",
+      "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v10.2.1/foldmark-studio-10.2.1-linux-x86_64.tar.gz",
+      "sha256": null
+    },
+    "darwin-arm64": {
+      "asset": "foldmark-studio-10.2.1-macos-arm64.tar.gz",
+      "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v10.2.1/foldmark-studio-10.2.1-macos-arm64.tar.gz",
+      "sha256": null
+    },
+    "darwin-x64": {
+      "asset": "foldmark-studio-10.2.1-macos-x86_64.tar.gz",
+      "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v10.2.1/foldmark-studio-10.2.1-macos-x86_64.tar.gz",
+      "sha256": null
+    }
+  }
+}

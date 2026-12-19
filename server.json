@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.abdullahhassan5147-ops/foldmark-studio",
+  "title": "Foldmark Studio",
+  "description": "Local cited token-budgeted context packages from your files. Nothing leaves your machine.",
+  "version": "10.2.1",
+  "websiteUrl": "https://abdullahhassan5147-ops.github.io/foldmark-studio/",
+  "repository": {
+    "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "foldmark-studio-mcp",
+      "version": "10.2.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "FOLDMARK_BINARY",
+          "description": "Optional path to an existing foldmark binary; skips the verified download.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

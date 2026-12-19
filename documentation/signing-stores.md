@@ -30,11 +30,21 @@ including the maintainer-only MFA steps:
 
 ## Extension stores
 
-- VS Code Marketplace: publisher account + PAT; extension is 0.3.0 alpha.
+- VS Code Marketplace + Open VSX: extension is 0.4.0 alpha, publisher/
+  namespace `foldmark-studio` fixed in `package.json`, linux-x64 VSIX
+  built and inspected; no publisher/namespace created yet. Manual VSIX
+  upload needs no token; do not build the plan around an Azure DevOps
+  PAT (global PATs are being retired — see
+  `integrations/vscode/PUBLISHING.md`). Windows VSIX still needs a
+  Latitude build + smoke test before it may ship.
 - Obsidian community plugins: submission PR to obsidian-releases; manifest
   0.2.0.
-- Chrome Web Store / Firefox AMO: developer account (Chrome has a one-time
-  fee); the extension keeps minimal permissions and is labelled alpha, load-unpacked.
+- Browser stores: extension 0.3.0, store zip + Edge 300×300 logo built
+  (`packaging/store-assets/`), manifest blockers fixed 2026-12-19;
+  screenshots and live DOM verification still owed. Firefox AMO and
+  Edge Add-ons are free; Chrome Web Store has a one-time US$5 developer
+  fee that conflicts with the free-only constraint — Abdullah's
+  decision, flagged in `packaging/browser-stores.md`.
 
 All fees/accounts are Abdullah's decisions; Muse prepares artefacts and
 copy, and says plainly what is unsigned, sideload-only, or alpha.

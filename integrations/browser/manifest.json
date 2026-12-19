@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Foldmark Studio \u2014 package for any AI",
+  "name": "Foldmark Studio — package for any AI",
   "version": "0.3.0",
-  "description": "Select files, state a goal and budget, preview a cited package, then approve inserting it into ChatGPT, Gemini, Claude, Muse or any AI chat. Nothing is shared without your approval; clipboard fallback included.",
+  "description": "Preview a cited, token-budgeted package from your files, approve it, then insert into any AI chat. Nothing shared without approval.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "activeTab",
     "scripting",
@@ -14,10 +20,19 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Foldmark: package for any AI"
+    "default_title": "Foldmark: package for any AI",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
   },
   "commands": {
     "clip-selection": {
@@ -29,8 +44,14 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "foldmark-studio@example.invalid",
-      "strict_min_version": "121.0"
+      "id": "foldmark-studio@abdullahhassan5147-ops.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
     }
-  }
+  },
+  "homepage_url": "https://github.com/abdullahhassan5147-ops/foldmark-studio"
 }

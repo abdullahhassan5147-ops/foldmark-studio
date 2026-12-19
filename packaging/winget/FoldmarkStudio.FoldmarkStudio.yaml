@@ -1,0 +1,14 @@
+# winget version manifest — Foldmark Studio 10.2.1
+# Submission layout in microsoft/winget-pkgs:
+#   manifests/f/FoldmarkStudio/FoldmarkStudio/10.2.1/<these three files>
+# InstallerSha256 is filled from the live v10.2.1 SHA256SUMS.txt
+# (2026-12-19). Not submittable until `winget validate` and a real
+# `winget install --manifest` test pass on Windows — and if the
+# release is clobber-rebuilt by a workflow sync, refill the hash
+# from the new SHA256SUMS.txt first.
+# See README.md in this folder.
+PackageIdentifier: FoldmarkStudio.FoldmarkStudio
+PackageVersion: 10.2.1
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

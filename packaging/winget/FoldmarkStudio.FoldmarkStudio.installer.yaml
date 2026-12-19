@@ -1,0 +1,36 @@
+# winget installer manifest — Foldmark Studio 10.2.1
+# Installer facts (packaging/windows/foldmark.nsi is the source of truth):
+# NSIS, per-user (RequestExecutionLevel user, installs to
+# %LOCALAPPDATA%\Programs\Foldmark Studio, no admin), silent switch /S,
+# uninstaller registered per-user with QuietUninstallString "... /S".
+# The installer is currently UNSIGNED, so SmartScreen may warn on first
+# run; winget does not change that. Do not claim otherwise in the PR.
+PackageIdentifier: FoldmarkStudio.FoldmarkStudio
+PackageVersion: 10.2.1
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - silent
+  - silentWithProgress
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+UpgradeBehavior: install
+Commands:
+  - foldmark
+AppsAndFeaturesEntries:
+  - DisplayName: Foldmark Studio
+    Publisher: Foldmark Studio
+    DisplayVersion: 10.2.1
+    ProductCode: FoldmarkStudio
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v10.2.1/Foldmark-Studio-10.2.1-Setup.exe
+    # SHA-256 from the live v10.2.1 release SHA256SUMS.txt
+    # (Foldmark-Studio-10.2.1-Setup.exe line, fetched 2026-12-19).
+    # WARNING: if the release workflow is synced and re-run, it
+    # clobber-rebuilds v10.2.1 assets and this hash MUST be refilled
+    # from the new SHA256SUMS.txt before any winget PR.
+    InstallerSha256: F0507BEB5F8C25D645A1B902A2B68C2684BD9427FEAF011A32222658C5621BA7
+ManifestType: installer
+ManifestVersion: 1.6.0

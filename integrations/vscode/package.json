@@ -1,10 +1,17 @@
 {
   "name": "foldmark-studio",
   "displayName": "Foldmark Studio (alpha)",
-  "description": "Build cited, token-budgeted context packages from your workspace with the local Foldmark CLI, with a proof receipt when the engine reports one. Alpha \u2014 install from source, not on the Marketplace yet.",
-  "version": "0.3.0",
+  "description": "Alpha: build cited, token-budgeted context packages from your workspace with the local Foldmark CLI (bundled in platform builds), with a proof receipt when reported.",
+  "version": "0.4.0",
   "publisher": "foldmark-studio",
+  "preview": true,
+  "pricing": "Free",
+  "icon": "icon.png",
   "license": "MIT",
+  "homepage": "https://github.com/abdullahhassan5147-ops/foldmark-studio",
+  "bugs": {
+    "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio"
@@ -13,9 +20,9 @@
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Other",
     "AI",
-    "Chat"
+    "Chat",
+    "Other"
   ],
   "keywords": [
     "foldmark",
@@ -26,13 +33,43 @@
     "citations",
     "receipt"
   ],
+  "galleryBanner": {
+    "color": "#1F5C40",
+    "theme": "dark"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Foldmark runs a local binary that indexes workspace files, so it needs a trusted workspace."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Foldmark indexes real files on disk with a local binary."
+    }
+  },
   "activationEvents": [
-    "onStartupFinished"
+    "onCommand:foldmark.buildContext",
+    "onCommand:foldmark.packageFolder",
+    "onCommand:foldmark.indexWorkspace",
+    "onCommand:foldmark.search",
+    "onCommand:foldmark.status",
+    "onCommand:foldmark.configureMcp",
+    "onCommand:foldmark.openSupport",
+    "onCommand:foldmark.vaultExport",
+    "onCommand:foldmark.imagePlan",
+    "onCommand:foldmark.supportQueue",
+    "onCommand:foldmark.packStatus",
+    "onWalkthrough:foldmark.gettingStarted"
   ],
   "main": "./extension.js",
   "scripts": {
-    "package": "npx --yes @vscode/vsce package --allow-missing-repository",
-    "check": "node --check extension.js"
+    "package": "npx --yes @vscode/vsce package",
+    "package:linux-x64": "npx --yes @vscode/vsce package --target linux-x64",
+    "check": "node --check extension.js",
+    "vscode:prepublish": "node --check extension.js"
   },
   "contributes": {
     "commands": [
@@ -109,8 +146,8 @@
       "properties": {
         "foldmark.binaryPath": {
           "type": "string",
-          "default": "foldmark",
-          "description": "Path to the foldmark binary. Leave as \"foldmark\" if it is on your PATH (the Windows installer can add it), otherwise give the full path."
+          "default": "",
+          "description": "Optional path to the foldmark binary. Leave empty (default) to use the binary bundled with platform-specific builds of this extension, falling back to \"foldmark\" on your PATH. Set this to override both (~/ is expanded)."
         },
         "foldmark.tokenBudget": {
           "type": "number",

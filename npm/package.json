@@ -1,0 +1,38 @@
+{
+  "bin": {
+    "foldmark-studio-mcp": "bin/foldmark-mcp.js"
+  },
+  "description": "Local cited token-budgeted context packages from your files. Nothing leaves your machine.",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "homepage": "https://abdullahhassan5147-ops.github.io/foldmark-studio/",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "local-first",
+    "context",
+    "citations",
+    "token-budget"
+  ],
+  "license": "MIT",
+  "mcpName": "io.github.abdullahhassan5147-ops/foldmark-studio",
+  "name": "foldmark-studio-mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+  },
+  "scripts": {
+    "pin-hashes": "node scripts/pin-hashes.mjs",
+    "prepublishOnly": "node scripts/check-pins.mjs"
+  },
+  "version": "10.2.1",
+  "publishConfig": {
+    "access": "public"
+  }
+}

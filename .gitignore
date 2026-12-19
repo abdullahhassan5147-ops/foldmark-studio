@@ -4,3 +4,14 @@
 .foldmark8/
 /dist/
 *.exe
+
+# VS Code extension: bundled binaries are staged build artifacts, never committed
+# (root *.exe rule alone would miss the Linux/macOS binaries).
+integrations/vscode/bin/
+*.vsix
+
+# Browser store zip is a build artifact, never committed
+packaging/store-assets/*.zip
+
+# npm pack output
+*.tgz

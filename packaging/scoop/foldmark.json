@@ -1,0 +1,24 @@
+{
+    "version": "10.2.1",
+    "description": "Local-first context packages for AI chats — cited, token-budgeted, offline, no account. Portable single binary: CLI, local web UI and MCP server.",
+    "homepage": "https://github.com/abdullahhassan5147-ops/foldmark-studio",
+    "license": "MIT",
+    "notes": [
+        "Portable build: this installs the standalone foldmark.exe, not the NSIS installer (no Start Menu shortcuts, no PATH registry entry beyond Scoop's shim).",
+        "Run 'foldmark serve' for the local UI at http://127.0.0.1:8765, or 'foldmark help' for the CLI.",
+        "Your Foldmark data directory lives outside the Scoop install folder, so 'scoop update' does not touch your index/data.",
+        "The binary is currently unsigned, so Windows SmartScreen may warn on first run."
+    ],
+    "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v10.2.1/foldmark.exe",
+    "hash": "5924a3d3b171787c7ed640b99fe9246db114050acedd41d7aae2da4e5c0f4c15",
+    "bin": "foldmark.exe",
+    "checkver": {
+        "github": "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+    },
+    "autoupdate": {
+        "url": "https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/download/v$version/foldmark.exe",
+        "hash": {
+            "url": "$baseurl/SHA256SUMS.txt"
+        }
+    }
+}

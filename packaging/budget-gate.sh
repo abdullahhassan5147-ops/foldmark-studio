@@ -85,6 +85,12 @@ check_size demo-html "$ROOT/docs/demo.html"                     "$MAX_HTML"
 check_size mobile-html "$ROOT/mobile/index.html"               "$MAX_HTML"
 check_size source-zip "$DIST/foldmark-studio-$VERSION-source.zip" 52428800
 check_size sha256sums "$DIST/SHA256SUMS.txt" 1048576
+# Linux/macOS tarballs (same 20 MiB Core ceiling as exe/installer/APK).
+# Missing tarballs FAIL a release run like every other asset above;
+# FM_BUDGET_ALLOW_MISSING=1 remains the explicit dev-only allowance.
+check_size linux-tarball    "$DIST/foldmark-studio-$VERSION-linux-x86_64.tar.gz"  "$MAX_EXE"
+check_size macos-arm64-tarball "$DIST/foldmark-studio-$VERSION-macos-arm64.tar.gz" "$MAX_EXE"
+check_size macos-x86_64-tarball "$DIST/foldmark-studio-$VERSION-macos-x86_64.tar.gz" "$MAX_EXE"
 
 # Correct loopback only (a wrong-loopback typo shipped in surfaces once).
 check_absent loopback-typo "128\.0\.0\.1" \
@@ -189,6 +195,47 @@ else
     note "FAIL  multilingual-pack — pack asset missing (release asset)"
     FAIL=1
   fi
+fi
+
+# OCR pack: separate release asset (also the installer's default-on
+# component). Must exist, fit its budget, and its ocr-pack.json pins
+# must match the files inside the zip — the same check Foldmark does
+# at runtime before executing the bundled tesseract.
+OCRPACK="$DIST/foldmark-ocr-eng-urd-windows-x64.zip"
+if [ -f "$OCRPACK" ]; then
+  check_size ocr-pack "$OCRPACK" 16777216
+  if python3 - "$OCRPACK" <<'PYEOF'
+import hashlib, json, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = set(z.namelist())
+need = {"ocr/tesseract.exe", "ocr/tessdata/eng.traineddata",
+        "ocr/tessdata/urd.traineddata", "ocr/ocr-pack.json",
+        "ocr/licenses/tesseract-LICENSE.txt",
+        "ocr/licenses/tessdata-LICENSE.txt"}
+missing = need - names
+if missing:
+    print("ocr-pack missing:", sorted(missing)); sys.exit(1)
+m = json.loads(z.read("ocr/ocr-pack.json"))
+for key, name in [("sha256", "ocr/tesseract.exe"),
+                  ("eng_sha256", "ocr/tessdata/eng.traineddata"),
+                  ("urd_sha256", "ocr/tessdata/urd.traineddata")]:
+    got = hashlib.sha256(z.read(name)).hexdigest()
+    if got != m.get(key):
+        print(f"ocr-pack pin mismatch {key}: {got} != {m.get(key)}")
+        sys.exit(1)
+print("ocr-pack manifest pins verified")
+PYEOF
+  then
+    note "PASS  ocr-pack-manifest — binary+eng+urd pins match zip contents"
+  else
+    note "FAIL  ocr-pack-manifest — pins do not match zip contents"
+    FAIL=1
+  fi
+elif [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
+  note "SKIP  ocr-pack — pack asset not present [dev allowance]"
+else
+  note "FAIL  ocr-pack — pack asset missing (release asset)"
+  FAIL=1
 fi
 
 # Packs must never be bundled inside Core artifacts.

@@ -1,0 +1,37 @@
+# winget default-locale manifest — Foldmark Studio 10.2.1 (en-US)
+PackageIdentifier: FoldmarkStudio.FoldmarkStudio
+PackageVersion: 10.2.1
+PackageLocale: en-US
+Publisher: Foldmark Studio
+PublisherUrl: https://github.com/abdullahhassan5147-ops/foldmark-studio
+PublisherSupportUrl: https://github.com/abdullahhassan5147-ops/foldmark-studio/issues
+Author: Abdullah
+PackageName: Foldmark Studio
+PackageUrl: https://github.com/abdullahhassan5147-ops/foldmark-studio
+License: MIT
+LicenseUrl: https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Abdullah
+ShortDescription: Local-first context packages for AI chats — cited, token-budgeted, offline, no account.
+Description: |-
+  Foldmark Studio prepares documents, code, images and folders into
+  checkable, token-budgeted context packages for AI chats, entirely on
+  your own machine: no account, no telemetry, core works offline.
+  Packages carry citations and a proof receipt (tokens saved, secrets
+  masked), secret/PII masking is applied before anything is copied, and
+  the same engine is available as a CLI, a local web UI
+  (http://127.0.0.1:8765) and an MCP server for coding agents.
+  Per-user install, no administrator rights needed. The installer is
+  currently unsigned, so Windows SmartScreen may warn on first run.
+Moniker: foldmark
+Tags:
+  - ai
+  - context
+  - local-first
+  - offline
+  - mcp
+  - token-budget
+  - citations
+  - privacy
+ReleaseNotesUrl: https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
