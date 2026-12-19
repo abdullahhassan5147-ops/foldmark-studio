@@ -19,7 +19,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${1:-$ROOT/dist}"
-VERSION="10.2.1"
+VERSION="10.2.2"
+ANDROID_VERSION="10.2.1"
 MAX_INSTALLER="${FM_MAX_INSTALLER_BYTES:-20971520}"  # 20 MiB
 MAX_APK="${FM_MAX_APK_BYTES:-20971520}"              # 20 MiB
 MAX_EXE="${FM_MAX_EXE_BYTES:-20971520}"              # 20 MiB
@@ -77,7 +78,8 @@ check_absent() { # name pattern files...
 
 note "== Foldmark $VERSION budget gate (dist: $DIST) =="
 check_size installer "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$MAX_INSTALLER"
-check_size apk       "$DIST/foldmark-studio-$VERSION.apk"       "$MAX_APK"
+note "APK excluded from 10.2.2 per Council; Android remains $ANDROID_VERSION on v$ANDROID_VERSION"
+if ls "$DIST"/*.apk >/dev/null 2>&1; then note "FAIL apk present in 10.2.2 dist"; FAIL=1; fi
 check_size exe       "$DIST/foldmark.exe"                       "$MAX_EXE"
 check_size ui-html   "$ROOT/ui/index.html"                      "$MAX_HTML"
 check_size site-html "$ROOT/docs/index.html"                    "$MAX_HTML"
@@ -120,8 +122,7 @@ fi
 
 # Version consistency in packaging/android surfaces.
 for f in "$ROOT/packaging/release-workflow.yml" \
-         "$ROOT/packaging/windows/foldmark.nsi" \
-         "$ROOT/android/build-apk.sh"; do
+         "$ROOT/packaging/windows/foldmark.nsi"; do
   if grep -q "$VERSION" "$f"; then
     note "PASS  version $VERSION in ${f#"$ROOT"/}"
   else
@@ -130,8 +131,10 @@ for f in "$ROOT/packaging/release-workflow.yml" \
   fi
 done
 
-# Zero-permission APK, when both the APK and aapt2 are available.
-APK="$DIST/foldmark-studio-$VERSION.apk"
+# Android version stays separate.
+if grep -q "$ANDROID_VERSION" "$ROOT/android/build-apk.sh"; then note "PASS android version $ANDROID_VERSION"; else note "FAIL android version"; FAIL=1; fi
+# Zero-permission APK check only if an APK is present (excluded above).
+APK="$DIST/foldmark-studio-$ANDROID_VERSION.apk"
 AAPT2="$(command -v aapt2 || true)"
 if [ -z "$AAPT2" ] && [ -n "${ANDROID_HOME:-}" ]; then
   AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort | tail -n 1)
@@ -149,8 +152,8 @@ if [ -f "$APK" ]; then
   else
     note "PASS  apk-permissions — zero permissions"
   fi
-elif [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
-  note "SKIP  apk-permissions — APK not present [dev allowance]"
+elif true; then
+  note "SKIP  apk-permissions — APK excluded from 10.2.2 per Council"
 else
   note "FAIL  apk-permissions — APK missing"
   FAIL=1

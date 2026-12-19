@@ -8,7 +8,8 @@
 //! Everything runs on-device. Nothing is uploaded anywhere.
 
 use foldmark_core::json::Value;
-use foldmark_core::{citation, GoalOptions, Index};
+use foldmark_core::extract::mask_secrets;
+use foldmark_core::{citation, loss::Completeness, GoalOptions, Index};
 use std::sync::Mutex;
 
 static INDEX: Mutex<Option<Index>> = Mutex::new(None);
@@ -88,16 +89,27 @@ pub unsafe extern "C" fn fm_add_document(
 ) -> i32 {
     let name = read_str(name_ptr, name_len);
     let bytes = read_bytes(data_ptr, data_len);
-    let (chunks, documents, total_chunks, tokens) = with_index(|index| {
-        let added = index.add_document_bytes(&name, &bytes);
-        (added, index.documents.len(), index.chunks.len(), index.total_tokens())
-    });
+    // B1-c: partial extraction must not collapse to bare counts.
+    // Warnings (zip:partial-loss etc.) and hard-failure reasons
+    // travel in the result JSON; partial documents are indexed
+    // with warnings stored, failures name why added_chunks is 0.
+    let (chunks, documents, total_chunks, tokens, warnings) =
+        with_index(|index| {
+            let (added, warnings) =
+                index.add_document_bytes_with_warnings(&name, &bytes);
+            (added, index.documents.len(), index.chunks.len(),
+             index.total_tokens(), warnings)
+        });
     set_result(
         Value::obj(vec![
             ("added_chunks", Value::n(chunks as f64)),
             ("documents", Value::n(documents as f64)),
             ("chunks", Value::n(total_chunks as f64)),
             ("tokens", Value::n(tokens as f64)),
+            ("warnings", Value::Arr(
+                warnings.iter().map(|w| Value::s(mask_secrets(w))).collect())),
+            ("completeness",
+                Completeness::from_warnings(&warnings).to_json()),
         ])
         .to_string_compact(),
     )
@@ -112,20 +124,26 @@ pub extern "C" fn fm_status() -> i32 {
             .iter()
             .map(|d| {
                 Value::obj(vec![
-                    ("title", Value::s(d.title.clone())),
-                    ("path", Value::s(d.path.clone())),
+                    ("title", Value::s(mask_secrets(&d.title))),
+                    ("path", Value::s(mask_secrets(&d.path))),
                     ("kind", Value::s(d.kind.clone())),
                     ("chunks", Value::n(d.chunk_ids.len() as f64)),
                     ("tokens", Value::n(d.tokens as f64)),
+                    ("warnings", Value::Arr(
+                        d.warnings.iter().map(|w| Value::s(mask_secrets(w))).collect())),
+                    ("completeness", d.completeness().to_json()),
                 ])
             })
             .collect();
+        let mut top = Completeness::Complete;
+        for d in &index.documents { top.merge(d.completeness()); }
         Value::obj(vec![
             ("version", Value::s(foldmark_core::VERSION)),
             ("documents", Value::n(index.documents.len() as f64)),
             ("chunks", Value::n(index.chunks.len() as f64)),
             ("tokens", Value::n(index.total_tokens() as f64)),
             ("document_list", Value::Arr(docs)),
+            ("completeness", top.to_json()),
         ])
         .to_string_compact()
     });
@@ -142,26 +160,42 @@ pub unsafe extern "C" fn fm_search(ptr: *const u8, len: usize, limit: usize) -> 
             .iter()
             .map(|hit| {
                 let chunk = &index.chunks[hit.chunk_index];
-                let (cite, title) = match index.doc_of(chunk) {
-                    Some(doc) => (citation(doc, chunk), doc.title.clone()),
+                let doc = index.doc_of(chunk);
+                let (cite, title) = match doc {
+                    Some(doc) => (citation(doc, chunk), mask_secrets(&doc.title)),
                     None => (String::new(), String::new()),
                 };
-                let snippet: String = chunk.text.chars().take(280).collect();
+                let snippet: String = mask_secrets(
+                    &chunk.text.chars().take(280).collect::<String>());
                 Value::obj(vec![
                     ("score", Value::n((hit.score * 100.0).round() / 100.0)),
                     ("citation", Value::s(cite)),
                     ("title", Value::s(title)),
-                    ("heading", Value::s(chunk.heading.clone())),
+                    ("heading", Value::s(mask_secrets(&chunk.heading))),
                     ("line", Value::n(chunk.start_line as f64)),
                     ("snippet", Value::s(snippet)),
                     (
                         "why",
                         Value::Arr(hit.why.iter().map(|w| Value::s(w.clone())).collect()),
                     ),
+                    ("path", Value::s(doc.map(|d| mask_secrets(&d.path))
+                        .unwrap_or_default())),
+                    ("warnings", Value::Arr(doc.map(|d| d.warnings.iter()
+                        .map(|w| Value::s(mask_secrets(w))).collect())
+                        .unwrap_or_default())),
+                    ("completeness", doc.map(|d| d.completeness())
+                        .unwrap_or_default().to_json()),
                 ])
             })
             .collect();
-        Value::obj(vec![("hits", Value::Arr(hits))]).to_string_compact()
+        let mut top = Completeness::Complete;
+        for hit in index.search_hits_top(&query, limit.max(1)) {
+            if let Some(d) = index.doc_of(&index.chunks[hit.chunk_index]) {
+                top.merge(d.completeness());
+            }
+        }
+        Value::obj(vec![("hits", Value::Arr(hits)),
+                        ("completeness", top.to_json())]).to_string_compact()
     });
     set_result(json)
 }
@@ -186,7 +220,7 @@ pub unsafe extern "C" fn fm_goal_profile(
     let intent = read_str(intent_ptr, intent_len);
     let json = with_index(|index| {
         let opts = GoalOptions {
-            budget: budget.max(200),
+            budget, // honour caller budget; small budgets stub loudly in core, never silently raised
             model_profile: foldmark_core::tokens::ModelProfile::parse(&profile),
             intent_override: if intent.is_empty() { None } else { Some(intent.clone()) },
             ..GoalOptions::default()
@@ -197,7 +231,10 @@ pub unsafe extern "C" fn fm_goal_profile(
             .iter()
             .map(|e| {
                 Value::obj(vec![
-                    ("citation", Value::s(e.citation.clone())),
+                    ("citation", Value::s(mask_secrets(&e.citation))),
+                    ("title", Value::s(mask_secrets(&e.title))),
+                    ("path", Value::s(mask_secrets(&e.path))),
+                    ("heading", Value::s(mask_secrets(&e.heading))),
                     ("score", Value::n((e.score * 100.0).round() / 100.0)),
                     ("tokens", Value::n(e.tokens as f64)),
                     (
@@ -213,7 +250,8 @@ pub unsafe extern "C" fn fm_goal_profile(
             .iter()
             .map(|o| {
                 Value::obj(vec![
-                    ("citation", Value::s(o.citation.clone())),
+                    ("citation", Value::s(mask_secrets(&o.citation))),
+                    ("title", Value::s(mask_secrets(&o.title))),
                     ("reason", Value::s(o.reason.clone())),
                     ("score", Value::n((o.score * 100.0).round() / 100.0)),
                 ])
@@ -231,7 +269,12 @@ pub unsafe extern "C" fn fm_goal_profile(
             ),
             ("confidence", Value::n(result.confidence)),
             ("confidence_label", Value::s(result.confidence_label.clone())),
-            ("warnings", Value::Arr(result.warnings.iter().cloned().map(Value::s).collect())),
+            ("warnings", Value::Arr(result.warnings.iter()
+                .map(|w| Value::s(mask_secrets(w))).collect())),
+            ("completeness", result.completeness.to_json()),
+            ("insufficient_evidence", Value::Bool(result.insufficient_evidence)),
+            ("preservation_unknown", Value::Bool(result.preservation_unknown)),
+            ("cancelled", Value::Bool(result.cancelled)),
             (
                 "receipt",
                 Value::obj(vec![

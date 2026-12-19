@@ -1,8 +1,8 @@
 # Foldmark Studio 10.2.1 — Convert completeness fix
 
 **Status: published 2026-12-19 and marked Latest** —
-[v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (tag `v10.2.1`, commit `8684cb8`, 9 assets
-including `SHA256SUMS.txt`). The Latitude retest of the 10.2.1 binary
+[v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (tag `v10.2.1`, commit `8684cb8`, 13 assets on the release page
+(11 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives)). The Latitude retest of the 10.2.1 binary
 itself is still pending (see Evidence below); the PASS numbers there
 are 10.2.0's.
 

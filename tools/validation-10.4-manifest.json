@@ -1,0 +1,405 @@
+{
+  "_comment": "Foldmark 10.4 annotated validation manifest. Expectations here are authored independently of the ranker/extractor code and frozen for seed 10404: if a case fails, fix the product or retire the case with a new seed/manifest version -- never edit an expectation to match broken output silently. Binary-format fixtures (pdf/docx/xlsx/pptx/epub/odt/ods/odp) are constructed deterministically by tools/validate-10.4.py; text fixtures come from this file.",
+  "conversion_binary_cases": [
+    {
+      "expect": [
+        "ZXQCONVpdf",
+        "31415"
+      ],
+      "file": "doc.pdf",
+      "id": "conv-pdf",
+      "kind": "pdf"
+    },
+    {
+      "expect": [
+        "ZXQCONVdocx",
+        "27182"
+      ],
+      "file": "doc.docx",
+      "id": "conv-docx",
+      "kind": "document"
+    },
+    {
+      "expect": [
+        "ZXQCONVxlsx",
+        "16180"
+      ],
+      "file": "book.xlsx",
+      "id": "conv-xlsx",
+      "kind": "spreadsheet"
+    },
+    {
+      "expect": [
+        "ZXQCONVpptx",
+        "14142"
+      ],
+      "file": "deck.pptx",
+      "id": "conv-pptx",
+      "kind": "slides"
+    },
+    {
+      "expect": [
+        "ZXQCONVepub",
+        "17320"
+      ],
+      "file": "book.epub",
+      "id": "conv-epub",
+      "kind": "ebook"
+    },
+    {
+      "expect": [
+        "ZXQCONVodt",
+        "22360"
+      ],
+      "file": "doc.odt",
+      "id": "conv-odt",
+      "kind": "document"
+    },
+    {
+      "expect": [
+        "ZXQCONVods",
+        "24494"
+      ],
+      "file": "book.ods",
+      "id": "conv-ods",
+      "kind": "spreadsheet"
+    },
+    {
+      "expect": [
+        "ZXQCONVodp",
+        "26457"
+      ],
+      "file": "deck.odp",
+      "id": "conv-odp",
+      "kind": "slides"
+    }
+  ],
+  "conversion_text_cases": [
+    {
+      "content": "Plain note: the ZXQCONVtxt marker records a 42.5 unit reading.\n",
+      "expect": [
+        "ZXQCONVtxt",
+        "42.5"
+      ],
+      "file": "note.txt",
+      "id": "conv-txt",
+      "kind": "text"
+    },
+    {
+      "content": "# Heading ZXQCONVmd\n\nBody with **bold** and a list:\n\n- first item 17\n- second item 29\n",
+      "expect": [
+        "ZXQCONVmd",
+        "first item 17",
+        "second item 29"
+      ],
+      "file": "note.md",
+      "id": "conv-md",
+      "kind": "markdown"
+    },
+    {
+      "content": "city,population\nLahore,13000000\nKarachi,17600000\n",
+      "expect": [
+        "Lahore",
+        "13000000",
+        "Karachi",
+        "17600000"
+      ],
+      "file": "data.csv",
+      "id": "conv-csv",
+      "kind": "table"
+    },
+    {
+      "content": "city\tpopulation\nMultan\t1870000\n",
+      "expect": [
+        "Multan",
+        "1870000"
+      ],
+      "file": "data.tsv",
+      "id": "conv-tsv",
+      "kind": "table"
+    },
+    {
+      "content": "{\"marker\": \"ZXQCONVjson\", \"threshold\": 0.125, \"enabled\": true}\n",
+      "expect": [
+        "ZXQCONVjson",
+        "0.125"
+      ],
+      "file": "data.json",
+      "id": "conv-json",
+      "kind": "data"
+    },
+    {
+      "content": "marker: ZXQCONVyaml\nthreshold: 0.25\n",
+      "expect": [
+        "ZXQCONVyaml",
+        "0.25"
+      ],
+      "file": "data.yaml",
+      "id": "conv-yaml",
+      "kind": "data"
+    },
+    {
+      "content": "marker = \"ZXQCONVtoml\"\nthreshold = 0.5\n",
+      "expect": [
+        "ZXQCONVtoml",
+        "0.5"
+      ],
+      "file": "data.toml",
+      "id": "conv-toml",
+      "kind": "data"
+    },
+    {
+      "content": "<root><marker>ZXQCONVxml</marker><value>99</value></root>\n",
+      "expect": [
+        "ZXQCONVxml",
+        "99"
+      ],
+      "file": "data.xml",
+      "id": "conv-xml",
+      "kind": "data"
+    },
+    {
+      "content": "<html><head><title>ZXQCONVhtml title</title></head><body><h1>Heading</h1><p>Body marker ZXQCONVhtml with 1234 units.</p><table><tr><td>cellA</td><td>56</td></tr></table></body></html>\n",
+      "expect": [
+        "ZXQCONVhtml",
+        "1234",
+        "cellA"
+      ],
+      "file": "page.html",
+      "id": "conv-html",
+      "kind": "html"
+    },
+    {
+      "content": "def zxqconv_py(x):\n    return x * 3 + 1\n",
+      "expect": [
+        "zxqconv_py",
+        "return x * 3 + 1"
+      ],
+      "file": "code.py",
+      "id": "conv-py",
+      "kind": "code"
+    },
+    {
+      "content": "fn zxqconv_rs(x: i64) -> i64 { x * 7 - 2 }\n",
+      "expect": [
+        "zxqconv_rs",
+        "x * 7 - 2"
+      ],
+      "file": "code.rs",
+      "id": "conv-rs",
+      "kind": "code"
+    },
+    {
+      "content": "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>ZXQCONVsvg label</text><rect width=\"10\" height=\"20\"/></svg>\n",
+      "expect": [
+        "ZXQCONVsvg"
+      ],
+      "file": "diagram.svg",
+      "id": "conv-svg",
+      "kind": "diagram"
+    },
+    {
+      "content": "graph TD\n  A[ZXQCONVmmd] --> B[Result 88]\n",
+      "expect": [
+        "ZXQCONVmmd",
+        "Result 88"
+      ],
+      "file": "diagram.mmd",
+      "id": "conv-mmd",
+      "kind": "diagram"
+    },
+    {
+      "content": "From: a@example.com\nSubject: ZXQCONVeml subject\n\nBody marker ZXQCONVeml with amount 750.\n",
+      "expect": [
+        "ZXQCONVeml",
+        "750"
+      ],
+      "file": "mail.eml",
+      "id": "conv-eml",
+      "kind": "email"
+    },
+    {
+      "content": "2026-12-19T00:00:00 INFO start ZXQCONVlog\n2026-12-19T00:00:01 ERROR code 503 retry\n",
+      "expect": [
+        "ZXQCONVlog",
+        "503"
+      ],
+      "file": "run.log",
+      "id": "conv-log",
+      "kind": "text"
+    },
+    {
+      "content": "@article{zxqconvbib, title={ZXQCONVbib Title}, year={2026}}\n",
+      "expect": [
+        "ZXQCONVbib",
+        "2026"
+      ],
+      "file": "refs.bib",
+      "id": "conv-bib",
+      "kind": "text"
+    }
+  ],
+  "failure_cases": [
+    {
+      "content": "ZXQFAIL unsupported payload 123\n",
+      "expect": "nonzero exit, no success JSON",
+      "file": "blob.xyzq",
+      "id": "fail-unsupported-ext"
+    },
+    {
+      "content": "",
+      "expect": "nonzero exit OR explicit warning/empty result, never silent success with invented content",
+      "file": "empty.md",
+      "id": "fail-empty"
+    },
+    {
+      "content": "this is not a zip archive at all ZXQFAIL\n",
+      "expect": "nonzero exit OR explicit warning, never silent empty success",
+      "file": "corrupt.docx",
+      "id": "fail-corrupt-docx"
+    },
+    {
+      "content": "%PDF-1.4 garbage with no objects ZXQFAIL\n",
+      "expect": "nonzero exit OR explicit warning, never silent empty success",
+      "file": "corrupt.pdf",
+      "id": "fail-corrupt-pdf"
+    }
+  ],
+  "manifest_version": 1,
+  "math_cases": [
+    {
+      "content": "# Multivariable calculus\n\nThe gradient is ∇f = (∂f/∂x, ∂f/∂y) and the integral ∫₀^∞ e^(−x²) dx = √π/2 ≈ 0.886226925.\nFor θ ∈ [0, 2π], sin²θ + cos²θ = 1, and α + β ≤ γ implies α ≤ γ − β.\nThe limit lim (x→0) sin x / x = 1, never 0, and ∂²f/∂x∂y ≠ 0 in general.\n",
+      "expect_numbers": [
+        "0.886226925",
+        "2π"
+      ],
+      "expect_substrings": [
+        "∇f",
+        "∂f/∂x",
+        "∫₀^∞",
+        "√π/2",
+        "0.886226925",
+        "θ ∈ [0, 2π]",
+        "sin²θ + cos²θ = 1",
+        "α + β ≤ γ",
+        "x→0",
+        "∂²f/∂x∂y ≠ 0"
+      ],
+      "file": "calculus.md",
+      "id": "math-calculus-md",
+      "min_symbols": {
+        "arrows": 1,
+        "greek": 8,
+        "infinity": 1,
+        "integrals": 1,
+        "partial_nabla": 4,
+        "radicals": 1,
+        "relations": 3
+      }
+    },
+    {
+      "content": "# Linear algebra\n\nFor A ∈ ℝ³ˣ³ with eigenvalues λ₁ = −2.5, λ₂ = 0, λ₃ = 7.25, det(A) = λ₁λ₂λ₃ = 0.\nThe norm ‖v‖ = √(v₁² + v₂²) ≥ 0, and ⟨u, v⟩ = uᵀv. A is not invertible when det(A) = 0.\nSum: ∑ᵢ₌₁ⁿ i = n(n+1)/2 for n ≥ 1; product ∏ₖ₌₁³ k = 6.\n",
+      "expect_numbers": [
+        "−2.5",
+        "7.25"
+      ],
+      "expect_substrings": [
+        "λ₁ = −2.5",
+        "λ₃ = 7.25",
+        "det(A) = λ₁λ₂λ₃ = 0",
+        "‖v‖",
+        "⟨u, v⟩",
+        "∑",
+        "∏",
+        "n(n+1)/2"
+      ],
+      "file": "linalg.md",
+      "id": "math-linalg-md",
+      "min_symbols": {
+        "greek": 6,
+        "radicals": 1,
+        "relations": 2,
+        "sums_products": 2
+      }
+    },
+    {
+      "content": "\\section{Probability}\n$P(A \\mid B) = \\frac{P(B \\mid A) P(A)}{P(B)}$ with $P(A) = 0.0375$ and $\\sigma^2 = 12.5\\,\\mathrm{ms}^2$.\nExpectation $E[X] = \\sum_x x p(x)$; variance is never negative: $\\mathrm{Var}(X) \\ge 0$.\n",
+      "expect_numbers": [
+        "0.0375",
+        "12.5"
+      ],
+      "expect_substrings": [
+        "P(A \\mid B)",
+        "\\frac{P(B \\mid A) P(A)}{P(B)}",
+        "0.0375",
+        "\\sigma^2",
+        "12.5",
+        "\\sum_x",
+        "\\ge 0"
+      ],
+      "file": "probability.tex",
+      "id": "math-probability-tex",
+      "min_symbols": {},
+      "note": "TeX source form: preservation means the TeX tokens survive verbatim, not rendered Unicode."
+    },
+    {
+      "content": "# Lab measurements\n\nThe sample mass was 1,234.5 mg at 25.0 °C, not 1.2345 g. Pressure rose by ±0.75 kPa to 101.325 kPa.\nNo reading exceeded 3.3 V; the fuse must never carry more than 2 A except during the 10 ms surge.\nEfficiency η = 87.5% at 50 Hz, falling to 61.25% at 400 Hz.\n",
+      "expect_numbers": [
+        "1,234.5",
+        "101.325",
+        "87.5%",
+        "61.25%"
+      ],
+      "expect_substrings": [
+        "1,234.5 mg",
+        "25.0 °C",
+        "not 1.2345 g",
+        "±0.75 kPa",
+        "101.325 kPa",
+        "never carry more than 2 A",
+        "except during the 10 ms surge",
+        "η = 87.5%",
+        "61.25%"
+      ],
+      "file": "units.md",
+      "id": "math-units-negation-md",
+      "min_symbols": {
+        "greek": 1,
+        "operators": 1,
+        "primes_degrees": 1
+      }
+    },
+    {
+      "content": "# Results\n\n| θ (rad) | sin θ | cos θ |\n|---|---|---|\n| 0 | 0 | 1 |\n| π/6 | 0.5 | 0.8660254 |\n| π/2 | 1 | 0 |\n\nThe value 0.8660254 is √3/2 to seven digits; it is not 0.87.\n",
+      "expect_numbers": [
+        "0.8660254"
+      ],
+      "expect_substrings": [
+        "θ (rad)",
+        "π/6",
+        "0.8660254",
+        "π/2",
+        "√3/2",
+        "not 0.87"
+      ],
+      "file": "table-math.md",
+      "id": "math-table-md",
+      "min_symbols": {
+        "greek": 5,
+        "radicals": 1
+      }
+    }
+  ],
+  "seed": 10404,
+  "thresholds": {
+    "_note": "Thresholds are gates, not targets to tune fixtures against. Paraphrase floor is deliberately modest because queries are synonym-only; the measured rate is published either way.",
+    "budget_overrun_allowed": 0,
+    "budget_underutilisation_floor_when_omitted": 0.5,
+    "citation_traceability_min": 1.0,
+    "conversion_coverage_min": 0.9,
+    "heldout_exact_recall_min": 0.95,
+    "heldout_paraphrase_recall_min": 0.5,
+    "math_substring_preservation_min": 1.0,
+    "negative_honest_min": 0.8
+  }
+}

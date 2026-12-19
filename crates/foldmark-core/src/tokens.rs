@@ -516,8 +516,9 @@ fn pretokenize(text: &str, kind: BpeKind) -> Vec<&str> {
             let lower = rest.to_ascii_lowercase();
             let take = if ["ll", "ve", "re"].contains(&lower.as_str()) {
                 2
-            } else if ["s", "t", "m", "d"].contains(&lower[..1.min(lower.len())].as_ref())
-                && !lower.is_empty()
+            } else if lower.chars().next()
+                    .map(|c| ["s", "t", "m", "d"].contains(&c.to_string().as_str()))
+                    .unwrap_or(false)
             {
                 1
             } else {
@@ -577,8 +578,9 @@ fn pretokenize(text: &str, kind: BpeKind) -> Vec<&str> {
                 let lower = rest.to_ascii_lowercase();
                 if ["ll", "ve", "re"].contains(&lower.as_str()) {
                     j += 3;
-                } else if !lower.is_empty()
-                    && ["s", "t", "m", "d"].contains(&&lower[..1])
+                } else if lower.chars().next()
+                    .map(|c| matches!(c, 's' | 't' | 'm' | 'd'))
+                    .unwrap_or(false)
                 {
                     j += 2;
                 }

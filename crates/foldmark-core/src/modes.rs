@@ -17,7 +17,8 @@
 //! Token counts before/after use the model profile (exact BPE for
 //! GPT profiles), so reduction claims are measured, not vibes.
 
-use crate::extract::{extract_text_with_warnings, kind_of, mask_secrets_counted};
+use crate::extract::{extract_text_with_warnings, kind_of, mask_secrets, mask_secrets_counted, mask_warnings};
+use crate::loss::{Completeness, LossCategory, LossEvent};
 use crate::protect::{
     contains_protected, count_protected_spans, extract_code_spans, extract_equations,
     extract_negations, extract_numeric_claims, extract_table_cells, latex_to_unicode,
@@ -37,20 +38,67 @@ pub struct ConvertResult {
     pub masked_count: usize,
     pub tokens: TokenCount,
     pub warnings: Vec<String>,
+    /// Typed Complete/Incomplete verdict (loss.rs): derived
+    /// fail-closed from warnings at construction and refreshed
+    /// whenever extraction warnings are spliced in, so no surface
+    /// re-derives incompleteness by substring matching.
+    pub completeness: Completeness,
+}
+
+/// C4 typed input cap for convert/optimize, matching the index
+/// per-file cap: oversize input is refused loudly, never processed
+/// unbounded and reported complete.
+pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
+pub fn input_too_large_error(name: &str, bytes: usize) -> String {
+    format!(
+        "input_too_large: {} is {bytes} bytes, over the {MAX_INPUT_BYTES}-byte \
+         convert/optimize cap; nothing was converted (incomplete) \u{2014} \
+         split the file or index it in parts",
+        mask_secrets(name))
+}
+
+fn check_input_cap(name: &str, bytes: usize) -> Result<(), String> {
+    if bytes > MAX_INPUT_BYTES {
+        Err(input_too_large_error(name, bytes))
+    } else { Ok(()) }
+}
+
+fn dedupe_warnings(warnings: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    warnings.retain(|w| seen.insert(w.clone()));
 }
 
 pub fn convert_bytes(name: &str, bytes: &[u8], profile: ModelProfile,
                      mask: bool) -> Result<ConvertResult, String> {
-    let kind = kind_of(name).ok_or_else(|| format!("unsupported file type: {name}"))?;
+    check_input_cap(name, bytes.len())?;
+    let kind = kind_of(name).ok_or_else(|| format!(
+        "unsupported file type: {}", mask_secrets(name)))?;
     let (text, warnings) = extract_text_with_warnings(kind, name, bytes)?;
     let mut result = convert_text(name, kind, &text, profile, mask);
     result.warnings.splice(0..0, warnings);
+    dedupe_warnings(&mut result.warnings);
+    result.completeness = Completeness::from_warnings(&result.warnings);
     Ok(result)
+}
+
+fn read_capped(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let name = path.to_string_lossy();
+    if let Ok(m) = std::fs::metadata(path) {
+        check_input_cap(&name, m.len() as usize)?;
+    }
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    file.take(MAX_INPUT_BYTES as u64 + 1).read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    check_input_cap(&name, buf.len())?;
+    Ok(buf)
 }
 
 pub fn convert_path(path: &std::path::Path, profile: ModelProfile,
                     mask: bool) -> Result<ConvertResult, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = read_capped(path)?;
     convert_bytes(&path.to_string_lossy(), &bytes, profile, mask)
 }
 
@@ -61,8 +109,8 @@ pub fn convert_path(path: &std::path::Path, profile: ModelProfile,
 fn empty_input_warning(name: &str, text: &str) -> Option<String> {
     if text.trim().is_empty() {
         Some(format!(
-            "no extractable text in {name}: input is empty or whitespace-only, \
-             so the output is empty"))
+            "no extractable text in {}: input is empty or whitespace-only, \
+             so the output is empty", mask_secrets(name)))
     } else {
         None
     }
@@ -70,10 +118,25 @@ fn empty_input_warning(name: &str, text: &str) -> Option<String> {
 
 pub fn convert_text(name: &str, kind: &str, text: &str, profile: ModelProfile,
                     mask: bool) -> ConvertResult {
+    // Residual R3: direct text API obeys same cap as bytes/path;
+    // oversize is a loud incomplete stub, never unbounded processing.
+    if text.len() > MAX_INPUT_BYTES {
+        let warnings = vec![input_too_large_error(name, text.len())];
+        let markdown = format!("[Foldmark INCOMPLETE: {}]\n", warnings[0]);
+        let tokens = count_tokens(&markdown, profile);
+        return ConvertResult {
+            source_name: mask_secrets(name), kind: kind.to_string(),
+            chars: markdown.chars().count(), markdown, masked_count: 0,
+            tokens, completeness: Completeness::from_warnings(&warnings),
+            warnings,
+        };
+    }
     let mut warnings = Vec::new();
     if let Some(w) = empty_input_warning(name, text) {
         warnings.push(w);
     }
+    // C3: unterminated PEM is incomplete even though body is masked.
+    warnings.extend(mask_warnings(text));
     let (body, masked_count) = if mask {
         mask_counted_fast(text)
     } else {
@@ -83,19 +146,28 @@ pub fn convert_text(name: &str, kind: &str, text: &str, profile: ModelProfile,
     let markdown = match kind {
         "table" => csv_to_markdown_table(&body),
         "code" => {
+            // Extension only, masked: a secret-bearing filename
+            // must not leak through the fence language tag.
             let lang = name.rsplit('.').next().unwrap_or("");
+            let lang: String = mask_secrets(lang).chars()
+                .filter(|c| c.is_ascii_alphanumeric()
+                    || matches!(c, '+' | '#' | '-'))
+                .take(20).collect();
             format!("```{lang}\n{}\n```\n", body.trim_end())
         }
         _ => ensure_trailing_newline(&body),
     };
     let tokens = count_tokens(&markdown, profile);
     ConvertResult {
-        source_name: name.to_string(),
+        // B2-a: source_name is emitted to CLI JSON / MCP; a secret in
+        // the filename must not leak there even though the body is masked.
+        source_name: mask_secrets(name),
         kind: kind.to_string(),
         chars: markdown.chars().count(),
         markdown,
         masked_count,
         tokens,
+        completeness: Completeness::from_warnings(&warnings),
         warnings,
     }
 }
@@ -240,6 +312,8 @@ pub struct PreservationReport {
     /// Weighted retained fraction 0..100 across detected categories.
     /// Legacy field: when nothing was detected this is 100.0 but
     /// `overall_retention_pct` is None (unknown) — prefer that.
+    /// NaN when extraction was degraded and preservation vs the
+    /// original file is unknown (never a false 100%).
     pub preserved_pct: f64,
     pub original_tokens: usize,
     pub optimized_tokens: usize,
@@ -281,6 +355,12 @@ pub struct OptimizeResult {
     pub omitted_sections: Vec<String>,
     pub masked_count: usize,
     pub warnings: Vec<String>,
+    /// Typed Complete/Incomplete verdict (loss.rs). Incomplete on
+    /// partial extraction, budget omission/overrun, cancellation,
+    /// empty input or preservation damage; preservation is never
+    /// 100% (unknown instead) when this is Incomplete due to
+    /// extraction loss.
+    pub completeness: Completeness,
     /// True when cancellation stopped the pipeline early; `output`
     /// is the best completed stage, preservation still measured.
     pub cancelled: bool,
@@ -304,16 +384,17 @@ const LARGE_INPUT_BYTES: usize = 1_500_000;
 /// because it contains a digit, then pays ~30 substring scans).
 /// This single byte pass triggers the full masker on anything
 /// that could match: '@', secret keywords, known token prefixes,
-/// PEM markers, bearer, or a digit run (with space/dash/dot
-/// separators) of 10+ digits (phone/card/CNIC shapes), or an
-/// IBAN-shaped token. Anything else is provably untouched by the
-/// masker, so skipping it changes nothing.
+/// PEM markers, bearer, or a digit run of 10+ digits (phone/card/
+/// CNIC shapes) across every separator the masker accepts —
+/// space, tab, dash, dot, slash, backslash, underscore, brackets
+/// and '+' (extract::pii_sep_len plus ()/[]/+), plus non-ASCII
+/// bytes (NBSP/narrow NBSP between groups) — or an IBAN-shaped
+/// token. The separator set MUST stay a superset of the masker's:
+/// when it lacked ()/, "+92 (300) 1234567" in a large input was
+/// prescreened as clean and leaked unmasked. Anything else is
+/// provably untouched by the masker, so skipping it changes
+/// nothing.
 fn mask_could_match(text: &str) -> bool {
-    const KEYWORDS: &[&str] = &[
-        "api_key", "apikey", "api-key", "secret", "password",
-        "passwd", "access_token", "auth_token", "private_key",
-        "access_key", "client_secret", "authorization", "bearer ",
-    ];
     let bytes = text.as_bytes();
     let mut digit_run = 0usize;
     let mut i = 0usize;
@@ -322,12 +403,29 @@ fn mask_could_match(text: &str) -> bool {
         if b == b'@' {
             return true;
         }
+        // Obfuscated masking shapes (entities, percent/JSON
+        // escapes, markup-split keywords, fullwidth/zero-width):
+        // prescreen must stay a superset of the masker or large
+        // inputs leak those shapes unmasked.
+        if matches!(b, b'&' | b'%' | b'<' | b'*' | b'`' | b'~') {
+            return true;
+        }
+        if b == b'\\' && bytes.get(i + 1) == Some(&b'u') {
+            return true;
+        }
+        if b == 0xEF || (b == 0xE2 && bytes.get(i + 1) == Some(&0x80)) {
+            return true; // fullwidth/BOM, zero-width lead bytes
+        }
         if b.is_ascii_digit() {
             digit_run += 1;
             if digit_run >= 10 {
                 return true;
             }
-        } else if matches!(b, b' ' | b'-' | b'.' | b'+') && digit_run > 0 {
+        } else if (matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'-' | b'.' | b'+' | b'('
+                            | b')' | b'[' | b']' | b'/' | b'\\' | b'_')
+                   || b >= 0x80)
+            && digit_run > 0
+        {
             // separator inside a possible phone/card/CNIC shape:
             // keep counting digits across it
         } else {
@@ -336,18 +434,28 @@ fn mask_could_match(text: &str) -> bool {
         // keyword/prefix candidates dispatched by first byte, so
         // ordinary text pays ~1-3 short comparisons per candidate
         let lower = b.to_ascii_lowercase();
+        // Explicit lists, not KEYWORDS indices (wave2: index
+        // dispatch pointed 'b' at "private key", so bearer-only
+        // large inputs skipped masking entirely).
         let (kws, pres): (&[&str], &[&str]) = match lower {
-            b'a' => (&KEYWORDS[0..3], &["AKIA", "AIza"]),
-            b'b' => (&KEYWORDS[12..13], &[]),
-            b'c' => (&KEYWORDS[10..11], &[]),
+            b'a' => (&["api_key", "apikey", "api-key", "api key",
+                       "access_token", "access token", "auth_token",
+                       "auth token", "access_key", "access key",
+                       "authorization"], &["AKIA", "AIza"]),
+            b'b' => (&["bearer"], &[]),
+            b'c' => (&["client_secret", "client secret"], &[]),
             b'd' => (&[], &["dop_v1_"]),
+            b'e' => (&[], &["eyJ"]),
             b'g' => (&[], &["ghp_", "gho_", "ghu_", "github_pat_",
                             "glpat-"]),
             b'h' => (&[], &["hf_"]),
             b'n' => (&[], &["npm_"]),
-            b'p' => (&["password", "passwd", "private_key"], &["pypi-"]),
-            b's' => (&KEYWORDS[3..4], &["sk-", "sk_live_",
-                                        "sk-proj-"]),
+            b'p' => (&["password", "passwd", "pwd", "passphrase",
+                       "pass_phrase", "pass phrase", "private_key",
+                       "private key"], &["pypi-"]),
+            b's' => (&["secret", "secret_key", "secret key"],
+                     &["sk-", "sk_live_", "sk-proj-"]),
+            b't' => (&["token"], &[]),
             b'x' => (&[], &["xoxb-", "xoxp-"]),
             b'-' => (&[], &["-----BEGIN"]),
             b'r' => (&[], &["rk_live_"]),
@@ -364,20 +472,13 @@ fn mask_could_match(text: &str) -> bool {
                 }
             }
             for pre in pres {
-                if rest.starts_with(pre) {
+                // case-insensitive except eyJ (JWT header shape)
+                if *pre == "eyJ" {
+                    if rest.starts_with(pre) { return true; }
+                } else if rest.len() >= pre.len()
+                    && rest.as_bytes()[..pre.len()]
+                        .eq_ignore_ascii_case(pre.as_bytes()) {
                     return true;
-                }
-            }
-            // remaining keywords dispatched under other letters
-            if lower == b'a' {
-                for kw in ["access_token", "auth_token",
-                           "access_key", "authorization"] {
-                    if rest.len() >= kw.len()
-                        && rest.as_bytes()[..kw.len()]
-                            .eq_ignore_ascii_case(kw.as_bytes())
-                    {
-                        return true;
-                    }
                 }
             }
         }
@@ -389,10 +490,28 @@ fn mask_could_match(text: &str) -> bool {
             && bytes[i + 3].is_ascii_digit()
             && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
         {
-            let token_len = bytes[i..].iter()
-                .take_while(|c| c.is_ascii_alphanumeric())
-                .count();
-            if token_len >= 15 {
+            // alnum count across group separators too, so spaced/
+            // dashed/slashed IBANs trigger like compact ones
+            let mut alnum = 0usize;
+            let mut j = i;
+            while j < bytes.len() {
+                if bytes[j].is_ascii_alphanumeric() {
+                    alnum += 1;
+                    if alnum >= 15 {
+                        return true;
+                    }
+                    j += 1;
+                } else if matches!(bytes[j], b' ' | b'\t' | b'-' | b'/' | b'\\')
+                    && alnum >= 4 && alnum % 4 == 0
+                    && bytes.get(j + 1)
+                        .map(|c| c.is_ascii_alphanumeric()).unwrap_or(false)
+                {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if alnum >= 15 {
                 return true;
             }
         }
@@ -437,14 +556,17 @@ fn sample_text(text: &str, budget_bytes: usize) -> String {
 /// truncated), plus a summary entry with the true total. The
 /// uncapped list was 832 KB of JSON on a many-section document.
 fn cap_omitted_sections(omitted: Vec<String>) -> Vec<String> {
+    // Omitted names are section headings emitted to JSON/report/
+    // package footer: mask like every other title surface (B2-a),
+    // even when optimize ran with mask=false on the body.
     const MAX_OMITTED: usize = 50;
     if omitted.len() <= MAX_OMITTED {
         return omitted.into_iter()
-            .map(|t| truncate_chars(&t, 120)).collect();
+            .map(|t| truncate_chars(&mask_secrets(&t), 120)).collect();
     }
     let total = omitted.len();
     let mut capped: Vec<String> = omitted.into_iter().take(MAX_OMITTED)
-        .map(|t| truncate_chars(&t, 120)).collect();
+        .map(|t| truncate_chars(&mask_secrets(&t), 120)).collect();
     capped.push(format!(
         "(+{} more omitted sections; {total} total, list capped)",
         total - MAX_OMITTED));
@@ -459,27 +581,100 @@ fn truncate_chars(s: &str, max: usize) -> String {
     }
 }
 
+/// Extraction was degraded (partial ZIP loss, OCR truncation,
+/// dropped glyphs, ...): preservation measured against the
+/// EXTRACTED text says nothing about the original file, so every
+/// retention percentage becomes unknown (None / NaN legacy field)
+/// instead of a false 100% (B1-b).
+pub fn invalidate_preservation(report: &mut PreservationReport, reason: &str) {
+    report.overall_retention_pct = None;
+    report.numeric_retention_pct = None;
+    report.equation_retention_pct = None;
+    report.table_retention_pct = None;
+    report.code_retention_pct = None;
+    report.negation_retention_pct = None;
+    report.preserved_pct = f64::NAN;
+    report.unknown.push(format!(
+        "preservation vs original file unknown: {reason}"));
+    report.method = format!(
+        "{}; INVALIDATED vs original: {reason} — counts above cover \
+         extracted text only", report.method);
+}
+
+impl OptimizeResult {
+    /// Re-derive the typed verdict from current warnings plus
+    /// structural facts (omitted sections / cancellation) that
+    /// must be Incomplete even if warning wording changes.
+    pub fn refresh_completeness(&mut self) {
+        let mut c = Completeness::from_warnings(&self.warnings);
+        if !self.omitted_sections.is_empty()
+            && !self.warnings.iter().any(|w| w.contains("omitting/truncating")
+                || w.contains("BUDGET")) {
+            c.push(LossEvent::new("budget_omission",
+                LossCategory::BudgetOmission,
+                format!("{} section(s) omitted to fit the budget",
+                        self.omitted_sections.len())));
+        }
+        if self.cancelled
+            && !self.warnings.iter().any(|w| w.contains("cancelled")) {
+            c.push(LossEvent::new("cancelled", LossCategory::Cancelled,
+                "optimization cancelled; output is partial"));
+        }
+        self.completeness = c;
+    }
+}
+
 pub fn optimize_bytes(name: &str, bytes: &[u8],
                       opts: &OptimizeOptions) -> Result<OptimizeResult, String> {
-    let kind = kind_of(name).ok_or_else(|| format!("unsupported file type: {name}"))?;
+    check_input_cap(name, bytes.len())?;
+    let kind = kind_of(name).ok_or_else(|| format!(
+        "unsupported file type: {}", mask_secrets(name)))?;
     let (text, warnings) = extract_text_with_warnings(kind, name, bytes)?;
     let mut result = optimize_text(name, kind, &text, opts);
+    // Notices that lose nothing (e.g. OCR text used) do not
+    // invalidate preservation; typed incompleteness does, so a
+    // partial extraction can never report preservation 100%.
+    if !Completeness::from_warnings(&warnings).is_complete() {
+        invalidate_preservation(&mut result.preservation,
+            &format!("extraction was incomplete/degraded ({})",
+                     warnings.join("; ")));
+    }
     result.warnings.splice(0..0, warnings);
+    dedupe_warnings(&mut result.warnings);
+    result.refresh_completeness();
     Ok(result)
 }
 
 pub fn optimize_path(path: &std::path::Path,
                      opts: &OptimizeOptions) -> Result<OptimizeResult, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let bytes = read_capped(path)?;
     optimize_bytes(&path.to_string_lossy(), &bytes, opts)
 }
 
 pub fn optimize_text(name: &str, kind: &str, text: &str,
                      opts: &OptimizeOptions) -> OptimizeResult {
+    // Residual R3: same cap as bytes/path (see convert_text).
+    if text.len() > MAX_INPUT_BYTES {
+        let warnings = vec![input_too_large_error(name, text.len())];
+        let output = format!("[Foldmark INCOMPLETE: {}]\n", warnings[0]);
+        let after = count_tokens(&output, opts.profile);
+        let mut preservation = PreservationReport::default();
+        invalidate_preservation(&mut preservation,
+            "input over convert/optimize cap; nothing was optimized");
+        return OptimizeResult {
+            source_name: mask_secrets(name), kind: kind.to_string(),
+            output, before: after.clone(), after, reduction_pct: 0.0,
+            preservation, actions: vec!["refused: input_too_large".into()],
+            omitted_sections: Vec::new(), masked_count: 0,
+            completeness: Completeness::from_warnings(&warnings),
+            warnings, cancelled: false, candidates: Vec::new(),
+        };
+    }
     let mut warnings = Vec::new();
     if let Some(w) = empty_input_warning(name, text) {
         warnings.push(w);
     }
+    warnings.extend(mask_warnings(text));
     let mut actions: Vec<String> = Vec::new();
     let mut candidates: Vec<RepresentationCandidate> = Vec::new();
     let large = text.len() > LARGE_INPUT_BYTES;
@@ -523,7 +718,11 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
                 while e > 0 && work.as_bytes()[e - 1] != b'\n' {
                     e -= 1;
                 }
-                if e == 0 { work.len().min(128 * 1024) } else { e }
+                if e == 0 {
+                    let mut e = work.len().min(128 * 1024);
+                    while e > 0 && !work.is_char_boundary(e) { e -= 1; }
+                    e
+                } else { e }
             };
             let sample = work[..sample_end].to_string();
             let cands = representation_candidates(&sample, kind, opts.profile);
@@ -699,12 +898,25 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
         // budget itself).
         if after.upper_bound > budget {
             warnings.push(format!(
-                "BUDGET EXCEEDED: output upper bound {} tokens exceeds                  budget {budget}{}; raise the budget",
+                "BUDGET EXCEEDED: output upper bound {} tokens exceeds                  budget {budget}{}; raise the budget to at least {}",
                 after.upper_bound,
-                if cancelled { " (run was cancelled)" } else { "" }));
+                if cancelled { " (run was cancelled)" } else { "" },
+                after.upper_bound));
+        } else if !omitted_sections.is_empty() && budget >= before.tokens {
+            warnings.push(format!(
+                "budget {budget} equals/exceeds the measured estimate                  ({} tokens) but not its safety upper bound ({} tokens,                  estimator margin); material was omitted to keep the                  upper bound within budget — use an exact-tokenizer                  profile or raise the budget to at least {} to keep                  everything",
+                before.tokens, before.upper_bound, before.upper_bound));
+            warnings.push(format!(
+                "budget {budget} enforced by omitting/truncating \
+                 material ({} omitted-section entries in report; \
+                 output upper bound {} tokens); preservation is \
+                 measured in the report — raise the budget to at least \
+                 {} to keep everything", omitted_sections.len(),
+                 after.upper_bound, before.upper_bound));
         } else if !omitted_sections.is_empty() {
             warnings.push(format!(
-                "budget {budget} enforced by omitting/truncating                  material ({} omitted-section entries in report;                  output upper bound {} tokens); preservation is                  measured in the report — raise the budget to keep                  everything", omitted_sections.len(), after.upper_bound));
+                "budget {budget} enforced by omitting/truncating                  material ({} omitted-section entries in report;                  output upper bound {} tokens); preservation is                  measured in the report — raise the budget to at least                  {} to keep everything", omitted_sections.len(),
+                after.upper_bound, before.upper_bound));
         }
         if budget < 200 {
             warnings.push(format!(
@@ -737,8 +949,10 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
                 preservation.damaged_sections.join("; ")));
         }
     }
-    OptimizeResult {
-        source_name: name.to_string(),
+    let mut result = OptimizeResult {
+        // B2-a: source_name is emitted to CLI JSON / MCP; a secret in
+        // the filename must not leak there even though the body is masked.
+        source_name: mask_secrets(name),
         kind: kind.to_string(),
         reduction_pct: if before.tokens > 0 {
             (before.tokens as f64 - after.tokens as f64) / before.tokens as f64 * 100.0
@@ -752,10 +966,13 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
         actions,
         omitted_sections,
         masked_count,
+        completeness: Completeness::Complete, // refreshed below
         warnings,
         cancelled,
         candidates,
-    }
+    };
+    result.refresh_completeness();
+    result
 }
 
 fn retention_of_cells(before: &str, after: &str) -> f64 {
@@ -1411,7 +1628,12 @@ fn hard_trim_inner(text: &str, budget: usize, profile: ModelProfile,
         // char boundary
         while cut > 0 && !body.is_char_boundary(cut) { cut -= 1; }
         // prefer a clean boundary in the last fifth of the kept part
-        let window_start = cut * 4 / 5;
+        let mut window_start = cut * 4 / 5;
+        // cut is char-aligned but cut*4/5 need not be: slicing
+        // there panicked on Urdu/emoji/CJK at small budgets.
+        while window_start > 0 && !body.is_char_boundary(window_start) {
+            window_start -= 1;
+        }
         let window = &body[window_start..cut];
         if let Some(rel) = window.rfind("\n\n")
             .or_else(|| window.rfind(". "))
@@ -1619,7 +1841,7 @@ fn select_to_budget(text: &str, budget: usize,
         let mut block_start = 0usize;
         let mut block_lines = 0usize;
         let mut off = 0usize;
-        let mut push_block = |units: &mut Vec<Unit>, sections: &mut Vec<String>,
+        let push_block = |units: &mut Vec<Unit>, sections: &mut Vec<String>,
                               headings: &mut Vec<Option<(usize, usize)>>,
                               start: usize, end: usize| {
             if text[start..end].trim().is_empty() {
@@ -2347,7 +2569,7 @@ fn damaged_sections(before: &str, after: &str) -> Vec<String> {
             }
         }
         if !missing.is_empty() {
-            damaged.push(format!("{title}: missing {}", missing.join(", ")));
+            damaged.push(format!("{}: missing {}", mask_secrets(&title), missing.join(", ")));
             if damaged.len() >= 20 {
                 break;
             }
@@ -2368,6 +2590,40 @@ mod tests {
         Lahore campus recorded 1,234 students scoring 87.5 percent in 2026.\n\n\
         | Topic | Marks | Weight |\n| --- | --- | --- |\n\
         | Integrals | 25 | 0.25 |\n| Derivatives | 20 | 0.20 |\n| Matrices | 15 | 0.15 |\n";
+
+    #[test]
+    fn optimize_non_ascii_small_budget_never_panics() {
+        // Extreme BUD05: Urdu / emoji-ZWJ / CJK at budget 100
+        // aborted rc=134 (char-boundary slice in hard trim).
+        for (name, unit) in [
+            ("urdu", "امتحان پیر کو ہے اور فیس کی آخری تاریخ پندرہ جنوری ہے۔ خوراک ۵۰۰ ملی گرام۔ "),
+            ("emoji", "family 👨‍👩‍👧‍👦 dose 500 mg and flags 🇵🇰🇵🇰 study notes here. "),
+            ("cjk", "患者は500ミリグラムを服用します。これは試験のメモです。"),
+        ] {
+            let doc = unit.repeat(80);
+            for budget in [0usize, 1, 10, 50, 100, 101, 200] {
+                let r = optimize_text("notes.md", "markdown", &doc,
+                    &OptimizeOptions { budget: Some(budget),
+                                       ..Default::default() });
+                assert!(r.after.upper_bound <= budget.max(4),
+                    "{name} budget {budget}: upper {} output {:?}",
+                    r.after.upper_bound, r.output);
+                if budget > 0 && budget < 200 {
+                    assert!(!r.completeness.is_complete(),
+                        "{name} budget {budget} must be Incomplete");
+                }
+            }
+        }
+        // Typed completeness: clean convert Complete, sanitised
+        // convert Incomplete without any magic substring.
+        let clean = convert_bytes("n.md", b"# T\n\nReal content here.\n",
+            ModelProfile::Generic, true).unwrap();
+        assert!(clean.completeness.is_complete(), "{:?}", clean.warnings);
+        let dirty = convert_bytes("n.md",
+            "# T\n\nReal \u{FFFD} content here follows.\n".as_bytes(),
+            ModelProfile::Generic, true).unwrap();
+        assert!(!dirty.completeness.is_complete());
+    }
 
     #[test]
     fn convert_preserves_math_and_tables() {
@@ -2542,6 +2798,30 @@ mod tests {
     }
 
     #[test]
+    fn bud02_exact_fit_margin_wins_with_raise_budget_hint() {
+        // BUD02 signed by Abdullah 2026-12-19: margin upper bound
+        // wins over exact-fit; loss loud + numeric raise hint.
+        let mut doc = String::from("# Title\n");
+        for i in 0..60 {
+            doc.push_str(&format!("word{i} dose {i} mg alpha beta gamma. "));
+        }
+        doc.push('\n');
+        let t = count_tokens(&doc, ModelProfile::Generic).tokens;
+        let r = optimize_text("bo.md", "markdown", &doc,
+                              &OptimizeOptions { profile: ModelProfile::Generic,
+                                                 budget: Some(t),
+                                                 ..Default::default() });
+        assert!(r.after.upper_bound <= t,
+            "hard bound broken: upper {} > budget {t}", r.after.upper_bound);
+        assert!(!r.completeness.is_complete(),
+            "exact-fit margin loss must be loud incomplete");
+        let hint = format!("raise the budget to at least {}",
+                           r.before.upper_bound);
+        assert!(r.warnings.iter().any(|w| w.contains(&hint)),
+            "missing numeric hint '{hint}' in {:?}", r.warnings);
+    }
+
+    #[test]
     fn optimize_budget_hard_bound_long_titles() {
         // Regression: budget 2000 came back upper 2009 (exact) /
         // 2061 (generic) because the omitted-sections footer was
@@ -2671,22 +2951,92 @@ mod tests {
             "mail me at a@b.com please",
             "card 4242 4242 4242 4242",
             "phone 0300 1234567",
+            // separator variants the prescreen once reset on:
+            // brackets/slash split the digit run below 10 and the
+            // large-input fast path leaked the number unmasked
+            "phone +92 (300) 1234567",
+            "phone (0300) 1234567",
+            "phone (+92) 300 1234567",
+            "phone +92/300/1234567",
+            "phone 0300/1234567",
+            "phone +92 (300) 123-4567",
+            "phone 0300\\1234567",
+            "cnic 35202/1234567/1",
+            "card 4242/4242/4242/4242",
             "token sk-abcdefghijklmnop",
             "Authorization: Bearer abcdefghijklmnop",
+            "api key filenameSecret123",
+            "token filenameSecret123",
             "-----BEGIN PRIVATE KEY-----",
             "iban PK36SCBL0000001123456702",
+            // obfuscated shapes (coder B): prescreen superset
+            "api_key&#61;s3cr3tValue987",
+            "api_key%3Ds3cr3tValue987",
+            "api_key\\u003ds3cr3tValue987",
+            "api**_key** = s3cr3tValue987",
+            "<b>api_key</b>=s3cr3tValue987",
+            "api_key\u{ff1d}s3cr3tValue987",
+            "api_key = abc123XYZ9 [Source: n.md] def456UVW8",
         ] {
             let mut big = "filler text here\n".repeat(20_000);
             big.push_str(secret);
             assert!(mask_could_match(&big), "prescreen missed {secret:?}");
             let (masked, n) = mask_counted_fast(&big);
             assert!(n > 0, "secret not masked: {secret:?} n={n}");
-            for leak in ["a@b.com", "4242 4242", "sk-abcdefghij",
-                         "hunter2", "0300 1234567"] {
+            for leak in ["a@b.com", "4242 4242", "4242", "sk-abcdefghij",
+                         "hunter2", "0300 1234567", "1234567", "35202", "filenameSecret123",
+                         "s3cr3tValue987", "abc123XYZ9", "def456UVW8"] {
                 assert!(!masked.contains(leak),
                     "leaked {leak:?} from {secret:?}");
             }
         }
+    }
+
+    #[test]
+    fn partial_pptx_optimize_no_false_preservation_source_masked() {
+        // MCP optimize claimed preservation 100% on a pptx missing
+        // an encrypted slide; source_name leaked filename secret.
+        fn crc32(data: &[u8]) -> u32 {
+            let mut crc = 0xFFFF_FFFFu32;
+            for &b in data {
+                crc ^= b as u32;
+                for _ in 0..8 {
+                    crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            !crc
+        }
+        fn entry(name: &str, flags: u16, data: &[u8]) -> Vec<u8> {
+            let mut v = Vec::new();
+            v.extend_from_slice(b"PK\x03\x04");
+            v.extend_from_slice(&20u16.to_le_bytes());
+            v.extend_from_slice(&flags.to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+            v.extend_from_slice(&[0u8; 4]);
+            v.extend_from_slice(&crc32(data).to_le_bytes());
+            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            v.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+            v.extend_from_slice(name.as_bytes());
+            v.extend_from_slice(data);
+            v
+        }
+        let mut pptx = entry("ppt/slides/slide1.xml", 0,
+            b"<p:sld><a:t>Slide one numbers 42 and 17 here</a:t></p:sld>");
+        pptx.extend(entry("ppt/slides/slide2.xml", 1, b"encrypted-slide"));
+        let name = "api_key=filenameSecret123.pptx";
+        let c = convert_bytes(name, &pptx, ModelProfile::Generic, true).unwrap();
+        assert!(c.warnings.join("; ").contains("zip:partial-loss"), "{:?}", c.warnings);
+        assert!(!c.source_name.contains("filenameSecret123"),
+            "convert source_name leaked: {}", c.source_name);
+        let o = optimize_bytes(name, &pptx, &OptimizeOptions::default()).unwrap();
+        assert!(o.warnings.join("; ").contains("zip:partial-loss"), "{:?}", o.warnings);
+        assert!(!o.source_name.contains("filenameSecret123"),
+            "optimize source_name leaked: {}", o.source_name);
+        assert_eq!(o.preservation.overall_retention_pct, None,
+            "preservation must be unknown on partial input, got {:?}",
+            o.preservation.overall_retention_pct);
     }
 
 }

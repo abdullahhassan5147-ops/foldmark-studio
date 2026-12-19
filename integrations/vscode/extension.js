@@ -1,5 +1,7 @@
-// Foldmark Studio VS Code extension — ALPHA.
-// Thin by design: intelligence lives in the local `foldmark` CLI. Shells out
+// Foldmark Studio VS Code extension — ALPHA (not on the Marketplace yet).
+// Thin by design: intelligence lives in the local `foldmark` CLI, resolved
+// setting > bundled bin/<platform>-<arch>/ > PATH (see resolveBinary).
+// Shells out
 // with execFile (no shell; goals are single arguments), copies the cited
 // package, and surfaces the Proof Mode receipt (tokens_saved / masked /
 // engine) when reported — never inventing figures when absent. No network.
@@ -8,13 +10,64 @@ let vscode;
 try { vscode = require("vscode"); } catch (e) { vscode = null; }
 const { execFile } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
-let statusBar = null, output = null;
+let statusBar = null, output = null, extensionPath = null;
+
+/** Bundled-binary location for a platform-specific VSIX, e.g.
+ *  bin/linux-x64/foldmark, bin/win32-x64/foldmark.exe,
+ *  bin/darwin-arm64/foldmark. <platform>/<arch> are Node's
+ *  process.platform/process.arch values (win32, not windows). */
+function bundledBinaryPath(extPath, platform, arch) {
+  if (!extPath) return null;
+  const exe = platform === "win32" ? "foldmark.exe" : "foldmark";
+  return path.join(extPath, "bin", `${platform}-${arch}`, exe);
+}
+
+function isFile(p) {
+  try { return fs.statSync(p).isFile(); } catch (e) { return false; }
+}
+
+/** Resolve which foldmark to run. Order, first match wins:
+ *  1. explicit `foldmark.binaryPath` setting (non-empty; `~/` expanded),
+ *  2. bundled bin/<platform>-<arch>/foldmark[.exe] inside this extension
+ *     (present only in platform-specific VSIX builds; chmod +x on Unix
+ *     because VSIX extraction / packaging on Windows can drop the bit),
+ *  3. `foldmark`/`foldmark.exe` on PATH.
+ *  Pure apart from the existence/chmod probes, which are injectable for
+ *  tests. Returns {command, source: "setting"|"bundled"|"path", bundledPath}. */
+function resolveBinary(opts) {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  const arch = o.arch || process.arch;
+  const extPath = o.extensionPath !== undefined ? o.extensionPath : extensionPath;
+  const exists = o.exists || isFile;
+  const bundledPath = bundledBinaryPath(extPath, platform, arch);
+  const configured = typeof o.configured === "string" ? o.configured.trim() : "";
+  if (configured) {
+    const command = configured === "~" ? os.homedir()
+      : configured.startsWith("~/") || configured.startsWith("~\\")
+        ? path.join(os.homedir(), configured.slice(2)) : configured;
+    return { command, source: "setting", bundledPath };
+  }
+  if (bundledPath && exists(bundledPath)) {
+    if (platform !== "win32" && o.ensureExecutable !== false) {
+      try { fs.accessSync(bundledPath, fs.constants.X_OK); }
+      catch (e) { try { fs.chmodSync(bundledPath, 0o755); } catch (e2) {} }
+    }
+    return { command: bundledPath, source: "bundled", bundledPath };
+  }
+  return { command: platform === "win32" ? "foldmark.exe" : "foldmark",
+           source: "path", bundledPath };
+}
 
 function config() {
   const c = vscode.workspace.getConfiguration("foldmark");
+  const resolved = resolveBinary({ configured: c.get("binaryPath") || "" });
   return {
-    binary: c.get("binaryPath") || "foldmark",
+    binary: resolved.command,
+    binarySource: resolved.source,
+    bundledPath: resolved.bundledPath,
     budget: Math.max(200, Number(c.get("tokenBudget")) || 8000),
     model: c.get("model") || "any",
     indexBeforeBuild: c.get("indexBeforeBuild") !== false,
@@ -63,14 +116,24 @@ function receiptSummary(receipt) {
 }
 
 function runFoldmark(args, cwd) {
-  const { binary } = config();
+  const { binary, binarySource, bundledPath } = config();
   return new Promise((resolve, reject) => {
     execFile(binary, args, { cwd, maxBuffer: 32 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) {
           reject(new Error(err.code === "ENOENT"
-            ? `Could not find the foldmark binary ("${binary}"). Install Foldmark ` +
-              'Studio 10.2, then set "foldmark.binaryPath" if it is not on your PATH.'
+            ? binarySource === "setting"
+              ? `Could not find the foldmark binary at "foldmark.binaryPath" ` +
+                `("${binary}"). Fix that setting, or clear it to use the ` +
+                "bundled binary / PATH lookup."
+              : binarySource === "bundled"
+                ? `The bundled foldmark binary ("${binary}") could not be ` +
+                  "started — it may be for the wrong CPU/OS. Set " +
+                  '"foldmark.binaryPath" to a working Foldmark install.'
+                : `Could not find foldmark: no bundled binary for this ` +
+                  `platform (${bundledPath || "bin/<platform>-<arch>/foldmark"}) ` +
+                  "and none on your PATH. Install Foldmark Studio, or set " +
+                  '"foldmark.binaryPath".'
             : (stderr || err.message || "foldmark failed").trim()));
           return;
         }
@@ -195,7 +258,11 @@ async function configureMcp() {
   }
   const answer = await vscode.window.showInformationMessage(
     `Add a "foldmark" MCP server (command: ${cfg.binary} mcp) to ` +
-    ".vscode/mcp.json? Other servers are preserved.",
+    ".vscode/mcp.json? Other servers are preserved." +
+    (cfg.binarySource === "bundled"
+      ? " That is the extension's bundled binary; re-run this command " +
+        "after an extension update so the path stays current."
+      : ""),
     { modal: true }, "Add Foldmark MCP");
   if (answer !== "Add Foldmark MCP") return;
   data.servers.foldmark = { type: "stdio", command: cfg.binary, args: ["mcp"] };
@@ -249,6 +316,8 @@ async function openSupport() {
 }
 
 function activate(context) {
+  extensionPath = context.extensionPath ||
+    (context.extensionUri && context.extensionUri.fsPath) || null;
   output = vscode.window.createOutputChannel("Foldmark");
   const wrap = (fn) => async (...args) => {
     try { await fn(...args); }
@@ -277,4 +346,5 @@ function activate(context) {
   );
 }
 function deactivate() {}
-module.exports = { activate, deactivate, parseGoalOutput, receiptSummary };
+module.exports = { activate, deactivate, parseGoalOutput, receiptSummary,
+  resolveBinary, bundledBinaryPath };

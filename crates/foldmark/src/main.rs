@@ -11,6 +11,7 @@
 //! non-loopback-Host requests are refused. There is no account, cloud
 //! or telemetry anywhere in this program.
 
+use foldmark_core::extract::mask_secrets;
 use foldmark_core::json::Value;
 use foldmark_core::tokens::ModelProfile;
 use foldmark_core::{
@@ -25,7 +26,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const UI_HTML: &str = include_str!("../../../ui/index.html");
+// Staged by build.rs from the workspace-root ui/index.html (canonical)
+// or the packaged crates/foldmark/ui/index.html copy (crates.io build).
+const UI_HTML: &str = include_str!(concat!(env!("OUT_DIR"), "/index.html"));
 
 /// Cooperative cancellation for daemon index/goal work. POST
 /// /api/cancel sets both; each operation clears its flag at start.
@@ -64,7 +67,9 @@ fn request_cancel() {
 
 fn main() {
     // Piping into `head` must not panic with Broken pipe (zero crates,
-    // so reset SIGPIPE to default via libc signal directly).
+    // so reset SIGPIPE to default via libc signal directly). Threads
+    // writing to subprocess/socket pipes block SIGPIPE locally so
+    // EPIPE is an error there, not a process kill (C6).
     #[cfg(unix)]
     unsafe {
         extern "C" { fn signal(signum: i32, handler: usize) -> usize; }
@@ -189,16 +194,25 @@ fn index_needs_save(idx: &Index, stats: &IndexStats, embeddings_changed: bool) -
     stats.changed || embeddings_changed || idx.loaded_from != "FM9"
 }
 
-fn save_index_if_needed(idx: &mut Index, stats: &IndexStats, embeddings_changed: bool) {
+/// Returns Some(error) when saving was needed and failed (C4):
+/// callers must surface it in their result and exit/status, never
+/// report clean success for state that was not persisted.
+fn save_index_if_needed(idx: &mut Index, stats: &IndexStats,
+                        embeddings_changed: bool) -> Option<String> {
     if index_needs_save(idx, stats, embeddings_changed) {
         match idx.save() {
             // The on-disk form is FM9 now; a long-lived daemon must
             // not re-save on every later no-op index just because
             // it originally loaded a migration source.
-            Ok(_) => idx.loaded_from = "FM9".into(),
-            Err(e) => eprintln!("Warning: could not save index: {e}"),
+            Ok(_) => { idx.loaded_from = "FM9".into(); None }
+            Err(e) => {
+                eprintln!("ERROR: could not save index: {e}");
+                Some(format!(
+                    "save_failed: index could not be saved ({e}); \
+                     indexed state is NOT persisted (incomplete)"))
+            }
         }
-    }
+    } else { None }
 }
 
 /// Exit code for `foldmark goal`: 3 when the index is empty (same
@@ -211,11 +225,74 @@ fn goal_exit_code(index_empty: bool, over_budget: bool) -> i32 {
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
+    for (i, a) in args.iter().enumerate() {
+        if a == name {
+            return args.get(i + 1).cloned();
+        }
+        if let Some(v) = a.strip_prefix(name).and_then(|r| r.strip_prefix('=')) {
+            return Some(v.to_string());
+        }
+    }
+    None
 }
 fn flag_all(args: &[String], name: &str) -> Vec<String> {
-    args.windows(2).filter(|w| w[0] == name).map(|w| w[1].clone()).collect()
+    let mut out = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a == name {
+            if let Some(v) = args.get(i + 1) { out.push(v.clone()); }
+        } else if let Some(v) = a.strip_prefix(name)
+            .and_then(|r| r.strip_prefix('=')) {
+            out.push(v.to_string());
+        }
+    }
+    out
 }
+
+/// Strict numeric flag (wave2): `--budget abc|-5|10.5|huge`,
+/// `--budget=abc` and bare `--budget` silently dropped the hard
+/// bound and exited 0. Invalid is now a loud usage error rc=2,
+/// never a silent default. `default: None` = flag optional.
+fn usize_flag(args: &[String], name: &str, default: Option<usize>) -> Option<usize> {
+    let mut found: Option<Option<String>> = None;
+    for (i, a) in args.iter().enumerate() {
+        if a == name {
+            // value missing if next token absent or another flag;
+            // "-5" is a (invalid) value, not a flag
+            found = Some(match args.get(i + 1) {
+                Some(v) if !v.starts_with("--") => Some(v.clone()),
+                _ => None,
+            });
+        } else if let Some(v) = a.strip_prefix(name)
+            .and_then(|r| r.strip_prefix('=')) {
+            found = Some(Some(v.to_string()));
+        }
+    }
+    match found {
+        None => default,
+        Some(None) => {
+            eprintln!("Usage error: {name} requires a non-negative integer value");
+            std::process::exit(2);
+        }
+        Some(Some(v)) => match v.parse::<usize>() {
+            Ok(n) => Some(n),
+            Err(_) => {
+                eprintln!("Usage error: invalid {name} value {v:?}: \
+                           must be a non-negative integer");
+                std::process::exit(2);
+            }
+        },
+    }
+}
+/// Warnings JSON with secrets masked at emission: a warning can
+/// carry an entry/filename (zip partial-loss names), and JSON is
+/// an AI surface. Masking is fixed-point, so re-masking is safe.
+fn warnings_json(warnings: &[String]) -> Value {
+    Value::Arr(warnings.iter().map(|w| Value::s(mask_secrets(w))).collect())
+}
+fn completeness_json(c: &foldmark_core::loss::Completeness) -> Value {
+    c.to_json()
+}
+
 fn has_flag(args: &[String], name: &str) -> bool { args.iter().any(|a| a == name) }
 
 /// Fail loudly on BOTH channels: human message on stderr, and —
@@ -240,12 +317,12 @@ fn cli_index(args: &[String]) {
     if !Path::new(path).exists() {
         if has_flag(args, "--json") {
             println!("{}", Value::obj(vec![
-                ("error", Value::s(format!("path does not exist: {path}"))),
+                ("error", Value::s(format!("path does not exist: {}", mask_secrets(path)))),
                 ("indexed", Value::n(0.0)), ("documents", Value::n(0.0)),
                 ("chunks", Value::n(0.0)),
             ]).to_string_compact());
         }
-        eprintln!("Index failed: path does not exist: {path}");
+        eprintln!("Index failed: path does not exist: {}", mask_secrets(path));
         std::process::exit(1);
     }
     let mut idx = Index::load();
@@ -255,7 +332,9 @@ fn cli_index(args: &[String]) {
         std::process::exit(1);
     }
     let embeddings_changed = ensure_embeddings(&mut idx);
-    save_index_if_needed(&mut idx, &stats, embeddings_changed);
+    let save_error = save_index_if_needed(&mut idx, &stats, embeddings_changed);
+    let mut stats = stats;
+    if let Some(e) = &save_error { stats.warnings.push(e.clone()); }
     if has_flag(args, "--json") {
         println!("{}", Value::obj(vec![
             ("indexed", Value::n(stats.indexed as f64)),
@@ -267,16 +346,23 @@ fn cli_index(args: &[String]) {
             ("tokens", Value::n(stats.tokens as f64)),
             ("ms", Value::n(stats.ms as f64)),
             ("ocr_missing", Value::n(stats.ocr_missing as f64)),
-            ("warnings", Value::Arr(stats.warnings.iter().cloned().map(Value::s).collect())),
+            ("warnings", warnings_json(&stats.warnings)),
+            ("warnings_overflow", Value::n(stats.warnings_overflow as f64)),
+            ("completeness", completeness_json(&stats.completeness())),
+            ("save_error", save_error.clone().map(Value::s)
+                .unwrap_or(Value::Null)),
             ("loaded_from", Value::s(idx.loaded_from.clone())),
         ]).to_string_compact());
+        if save_error.is_some() { std::process::exit(6); }
         return;
     }
     println!(
         "Indexed {} new/changed, {} unchanged (reused), {} skipped, {} removed — {} documents, {} chunks, ~{} tokens in {} ms",
         stats.indexed, stats.unchanged, stats.skipped, stats.removed,
         stats.documents, stats.chunks, stats.tokens, stats.ms);
-    for w in &stats.warnings { eprintln!("Warning: {w}"); }
+    for w in &stats.warnings { eprintln!("Warning: {}", mask_secrets(w)); }
+    eprintln!("{}", stats.completeness().status_line());
+    if save_error.is_some() { std::process::exit(6); }
     if let Some((branch, subject)) = git_context(Path::new(path)) {
         println!("Project: git branch {branch}{}",
             if subject.is_empty() { String::new() } else { format!(" · last commit: {subject}") });
@@ -505,7 +591,7 @@ fn cli_goal(args: &[String]) {
         eprintln!("Usage: foldmark goal \"<goal>\" [--budget N] [--session ID|--new-session] [--out FILE] [--json]");
         std::process::exit(2);
     };
-    let budget: usize = flag(args, "--budget").and_then(|v| v.parse().ok()).unwrap_or(8000);
+    let budget: usize = usize_flag(args, "--budget", Some(8000)).unwrap();
     let model = flag(args, "--model").unwrap_or_else(|| "any".into());
     let session_id = if has_flag(args, "--new-session") {
         let mut store = SessionStore::load();
@@ -585,7 +671,7 @@ fn cli_search(args: &[String]) {
         eprintln!("Usage: foldmark search \"<query>\" [--limit N]");
         std::process::exit(2);
     };
-    let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(10);
+    let limit: usize = usize_flag(args, "--limit", Some(10)).unwrap();
     // Read-only, like goal: search never embeds or resaves.
     let idx = Index::load();
     let started = Instant::now();
@@ -596,8 +682,13 @@ fn cli_search(args: &[String]) {
         // Reuse the hits just computed: search_json used to re-run
         // the whole search (and re-embed the dense query) itself.
         println!("{}", search_json(&idx, &hits).to_string_compact());
+        if idx.load_error.is_some() { std::process::exit(1); }
         if idx.chunks.is_empty() { std::process::exit(3); }
         return;
+    }
+    if let Some(e) = &idx.load_error {
+        eprintln!("ERROR: corrupt index: {e}; search results are INCOMPLETE");
+        std::process::exit(1);
     }
     if hits.is_empty() {
         println!("No matches. Index a folder first: foldmark index <folder>");
@@ -622,7 +713,7 @@ fn cli_search(args: &[String]) {
 fn cli_status(args: &[String]) {
     let idx = Index::load();
     if has_flag(args, "--json") {
-        let watcher = WatcherState { mode: "cli".into(), last_scan_ms: 0, changed_files: 0, cached_status: None };
+        let watcher = WatcherState { mode: "cli".into(), last_scan_ms: 0, changed_files: 0, cached_status: None, last_error: None };
         println!("{}", status_json(&idx, Instant::now(), &watcher).to_string_compact());
         if idx.load_error.is_some() { std::process::exit(1); }
         return;
@@ -632,7 +723,7 @@ fn cli_status(args: &[String]) {
     println!("Foldmark {VERSION}");
     println!("Documents: {}   Chunks: {}   Indexed tokens: ~{}",
         idx.documents.len(), idx.chunks.len(), idx.total_tokens());
-    println!("Roots: {}", if idx.roots.is_empty() { "(none yet)".into() } else { idx.roots.join(", ") });
+    println!("Roots: {}", if idx.roots.is_empty() { "(none yet)".into() } else { idx.roots.iter().map(|r| mask_secrets(r)).collect::<Vec<_>>().join(", ") });
     println!("Sessions: {}   Audit entries: {}", store.sessions.len(), audit.len());
     println!("Data: {} (loaded from {})", data_dir().display(),
         if idx.loaded_from.is_empty() { "new" } else { &idx.loaded_from });
@@ -647,7 +738,7 @@ fn cli_status(args: &[String]) {
 }
 
 fn cli_audit(args: &[String]) {
-    let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let limit: usize = usize_flag(args, "--limit", Some(20)).unwrap();
     if has_flag(args, "--json") {
         println!("{}", audit_json(limit).to_string_compact());
         return;
@@ -695,7 +786,7 @@ fn cli_bench(args: &[String]) {
     };
     let root = Path::new(path);
     if !root.exists() {
-        exit_with_error(args, &format!("Bench failed: path does not exist: {path}"), 1);
+        exit_with_error(args, &format!("Bench failed: path does not exist: {}", mask_secrets(path)), 1);
     }
     let json = has_flag(args, "--json");
     let mut idx = Index::new();
@@ -1058,46 +1149,141 @@ fn cli_doctor(args: &[String]) {
     if idx.chunks.is_empty() { std::process::exit(3); }
 }
 
-fn read_input_file(args: &[String], usage: &str) -> (String, Vec<u8>) {
+/// Bounded read for convert/optimize (C4): never load an oversize
+/// file whole; typed input_too_large error, nonzero exit.
+fn read_input_file_capped(args: &[String], usage: &str) -> (String, Vec<u8>) {
     let Some(path) = args.get(1) else {
         exit_with_error(args, usage, 2);
     };
+    let cap = modes::MAX_INPUT_BYTES;
     if path == "-" {
         let mut buf = Vec::new();
-        let _ = std::io::stdin().read_to_end(&mut buf);
+        let _ = std::io::stdin().take(cap as u64 + 1).read_to_end(&mut buf);
+        if buf.len() > cap {
+            exit_with_error(args,
+                &modes::input_too_large_error("stdin.txt", buf.len()), 1);
+        }
         return ("stdin.txt".to_string(), buf);
     }
-    match std::fs::read(path) {
-        Ok(bytes) => (path.clone(), bytes),
+    if let Ok(m) = std::fs::metadata(path) {
+        if m.len() as usize > cap {
+            exit_with_error(args,
+                &modes::input_too_large_error(path, m.len() as usize), 1);
+        }
+    }
+    match std::fs::File::open(path) {
+        Ok(file) => {
+            let mut buf = Vec::new();
+            if let Err(e) = file.take(cap as u64 + 1).read_to_end(&mut buf) {
+                exit_with_error(args,
+                    &format!("Could not read {}: {e}", mask_secrets(path)), 1);
+            }
+            if buf.len() > cap {
+                exit_with_error(args,
+                    &modes::input_too_large_error(path, buf.len()), 1);
+            }
+            (path.clone(), buf)
+        }
         Err(e) => {
             let code = if e.kind() == std::io::ErrorKind::PermissionDenied { 6 } else { 1 };
-            exit_with_error(args, &format!("Could not read {path}: {e}"), code);
+            exit_with_error(args, &format!("Could not read {}: {e}", mask_secrets(path)), code);
         }
     }
 }
 
+fn read_capped_path(path: &str) -> Result<Vec<u8>, String> {
+    let cap = modes::MAX_INPUT_BYTES;
+    if let Ok(m) = std::fs::metadata(path) {
+        if m.len() as usize > cap {
+            return Err(modes::input_too_large_error(path, m.len() as usize));
+        }
+    }
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("cannot read {}: {e}", mask_secrets(path)))?;
+    let mut buf = Vec::new();
+    file.take(cap as u64 + 1).read_to_end(&mut buf)
+        .map_err(|e| format!("cannot read {}: {e}", mask_secrets(path)))?;
+    if buf.len() > cap {
+        return Err(modes::input_too_large_error(path, buf.len()));
+    }
+    Ok(buf)
+}
+
+
+/// C1b: an artifact written to a file must carry its warnings and
+/// completeness verdict inside the file; stdout/JSON disclosure
+/// does not travel with a detached partial output.
+fn artifact_text(body: &str, warnings: &[String],
+                 completeness: &foldmark_core::loss::Completeness,
+                 budget: Option<usize>,
+                 profile: foldmark_core::tokens::ModelProfile) -> String {
+    let footer = format!("{}\n<!-- foldmark artifact: {} -->\n",
+        mcp_warnings_suffix(warnings), completeness.status_line());
+    let mut text = format!("{body}{footer}");
+    if let Some(budget) = budget {
+        // Keep the hard bound for the artifact as written: trim the
+        // body, never the footer (warnings must travel).
+        let note = "\n[Foldmark: artifact body trimmed so body+warnings+completeness fit the budget; completeness=incomplete]\n";
+        let mut trimmed_body = body.to_string();
+        while tokens::count_tokens(&text, profile).upper_bound > budget
+            && !trimmed_body.is_empty() {
+            let mut cut = trimmed_body.len() * 3 / 4;
+            if cut == trimmed_body.len() {
+                cut = trimmed_body.len().saturating_sub(1);
+            }
+            while cut > 0 && !trimmed_body.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            trimmed_body.truncate(cut);
+            text = format!("{trimmed_body}{note}{footer}");
+        }
+        if tokens::count_tokens(&text, profile).upper_bound > budget {
+            // Footer alone exceeds a tiny budget: stub naming loss.
+            let mut stub = format!(
+                "[Foldmark INCOMPLETE: budget {budget} too small for artifact+warnings; {} warning(s), completeness=incomplete]\n",
+                warnings.len());
+            while !stub.is_empty()
+                && tokens::count_tokens(&stub, profile).upper_bound > budget {
+                let mut cut = stub.len() * 3 / 4;
+                if cut == stub.len() { cut = stub.len().saturating_sub(1); }
+                while cut > 0 && !stub.is_char_boundary(cut) { cut -= 1; }
+                stub.truncate(cut);
+            }
+            return stub;
+        }
+    }
+    text
+}
+
 fn write_output(args: &[String], text: &str, summary: String) {
+    write_output_artifact(args, text, text, summary)
+}
+
+fn write_output_artifact(args: &[String], stdout_text: &str,
+                         artifact: &str, summary: String) {
     if let Some(out) = flag(args, "--out") {
-        match std::fs::write(&out, text) {
+        match std::fs::write(&out, artifact) {
             Ok(()) => println!("Wrote {out} ({summary})"),
             Err(e) => {
                 exit_with_error(args, &format!("Could not write {out}: {e}"), 1);
             }
         }
     } else {
-        print!("{text}");
+        print!("{stdout_text}");
         eprintln!("{summary}");
     }
 }
 
 fn cli_convert(args: &[String]) {
-    let (name, bytes) = read_input_file(args,
+    let (name, bytes) = read_input_file_capped(args,
         "Usage: foldmark convert <file> [--out FILE] [--model-profile P] [--json] [--no-mask]");
     let profile = profile_flag(args);
     match modes::convert_bytes(&name, &bytes, profile, !has_flag(args, "--no-mask")) {
         Ok(r) => {
+            let artifact = artifact_text(&r.markdown, &r.warnings,
+                &r.completeness, None, profile);
             if let Some(out) = flag(args, "--out") {
-                if let Err(e) = std::fs::write(&out, &r.markdown) {
+                if let Err(e) = std::fs::write(&out, &artifact) {
                     exit_with_error(args, &format!("Could not write {out}: {e}"), 1);
                 }
                 eprintln!("Wrote {out}");
@@ -1113,12 +1299,14 @@ fn cli_convert(args: &[String]) {
                     ("tokens", Value::n(r.tokens.tokens as f64)),
                     ("model_profile", Value::s(r.tokens.profile.id())),
                     ("token_exact", Value::Bool(r.tokens.exact)),
-                    ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+                    ("warnings", warnings_json(&r.warnings)),
+                    ("completeness", completeness_json(&r.completeness)),
                 ]).to_string_compact());
                 return;
             }
-            for w in &r.warnings { eprintln!("Note: {w}"); }
-            write_output(args, &r.markdown, format!(
+            for w in &r.warnings { eprintln!("Note: {}", mask_secrets(w)); }
+            eprintln!("{}", r.completeness.status_line());
+            write_output_artifact(args, &r.markdown, &artifact, format!(
                 "{} · {} chars · ~{} tokens ({} profile{}) · {} masked",
                 r.kind, r.chars, r.tokens.tokens, r.tokens.profile.id(),
                 if r.tokens.exact { ", exact" } else { ", estimate" }, r.masked_count));
@@ -1164,11 +1352,11 @@ fn preservation_json(p: &modes::PreservationReport) -> Value {
 }
 
 fn cli_optimize(args: &[String]) {
-    let (name, bytes) = read_input_file(args,
+    let (name, bytes) = read_input_file_capped(args,
         "Usage: foldmark optimize <file> [--budget N] [--model-profile P] [--out FILE] [--json] [--no-mask] [--allow-protected-changes] [--low-memory]");
     let opts = modes::OptimizeOptions {
         profile: profile_flag(args),
-        budget: flag(args, "--budget").and_then(|v| v.parse().ok()),
+        budget: usize_flag(args, "--budget", None),
         mask: !has_flag(args, "--no-mask"),
         allow_protected_changes: has_flag(args, "--allow-protected-changes"),
         low_memory: has_flag(args, "--low-memory"),
@@ -1176,8 +1364,10 @@ fn cli_optimize(args: &[String]) {
     };
     match modes::optimize_bytes(&name, &bytes, &opts) {
         Ok(r) => {
+            let artifact = artifact_text(&r.output, &r.warnings,
+                &r.completeness, opts.budget, opts.profile);
             if let Some(out) = flag(args, "--out") {
-                if let Err(e) = std::fs::write(&out, &r.output) {
+                if let Err(e) = std::fs::write(&out, &artifact) {
                     exit_with_error(args, &format!("Could not write {out}: {e}"), 1);
                 }
                 eprintln!("Wrote {out}");
@@ -1199,7 +1389,8 @@ fn cli_optimize(args: &[String]) {
                     ("actions", Value::Arr(r.actions.iter().cloned().map(Value::s).collect())),
                     ("omitted_sections", Value::Arr(r.omitted_sections.iter().cloned().map(Value::s).collect())),
                     ("masked_count", Value::n(r.masked_count as f64)),
-                    ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+                    ("warnings", warnings_json(&r.warnings)),
+                    ("completeness", completeness_json(&r.completeness)),
                 ]).to_string_compact());
                 if let Some(budget) = opts.budget {
                     if r.after.upper_bound > budget {
@@ -1209,14 +1400,15 @@ fn cli_optimize(args: &[String]) {
                 }
                 return;
             }
-            for w in &r.warnings { eprintln!("Note: {w}"); }
-            write_output(args, &r.output, format!(
+            for w in &r.warnings { eprintln!("Note: {}", mask_secrets(w)); }
+            eprintln!("{}", r.completeness.status_line());
+            write_output_artifact(args, &r.output, &artifact, format!(
                 "~{} -> ~{} tokens ({:.1}% reduction, {} profile{}) · preservation {} (numbers {}/{}, entities {}/{}, math {}/{}) · actions: {}",
                 r.before.tokens, r.after.tokens, r.reduction_pct,
                 r.after.profile.id(), if r.after.exact { ", exact" } else { ", estimate" },
                 match r.preservation.overall_retention_pct {
                     Some(p) => format!("{p:.1}%"),
-                    None => "unknown (nothing protected detected)".to_string(),
+                    None => "unknown (incomplete extraction or nothing protected detected)".to_string(),
                 },
                 r.preservation.numbers_after, r.preservation.numbers_before,
                 r.preservation.entities_after, r.preservation.entities_before,
@@ -1236,7 +1428,7 @@ fn cli_optimize(args: &[String]) {
 }
 
 fn cli_tokens(args: &[String]) {
-    let (name, bytes) = read_input_file(args,
+    let (name, bytes) = read_input_file_capped(args,
         "Usage: foldmark tokens <file|-> [--model-profile P] [--json]");
     let text = String::from_utf8_lossy(&bytes);
     let profiles: Vec<ModelProfile> = if flag(args, "--model-profile").is_some() {
@@ -1249,7 +1441,7 @@ fn cli_tokens(args: &[String]) {
         profiles.iter().map(|p| tokens::count_tokens(&text, *p)).collect();
     if has_flag(args, "--json") {
         println!("{}", Value::obj(vec![
-            ("source", Value::s(name)),
+            ("source", Value::s(mask_secrets(&name))),
             ("chars", Value::n(text.chars().count() as f64)),
             ("counts", Value::Arr(counts.iter().map(|c| Value::obj(vec![
                 ("profile", Value::s(c.profile.id())),
@@ -1262,7 +1454,7 @@ fn cli_tokens(args: &[String]) {
         ]).to_string_compact());
         return;
     }
-    println!("{name}: {} chars", text.chars().count());
+    println!("{}: {} chars", mask_secrets(&name), text.chars().count());
     for c in counts {
         println!("  {:<12} {:>8} tokens{} (upper bound {}) — {}",
             c.profile.id(), c.tokens,
@@ -1404,18 +1596,30 @@ fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
         ("documents", Value::n(idx.documents.len() as f64)),
         ("chunks", Value::n(idx.chunks.len() as f64)),
         ("tokens", Value::n(idx.total_tokens() as f64)),
-        ("roots", Value::Arr(idx.roots.iter().cloned().map(Value::s).collect())),
+        ("roots", Value::Arr(idx.roots.iter().map(|r| Value::s(mask_secrets(r))).collect())),
         ("uptime_secs", Value::n(started.elapsed().as_secs() as f64)),
         ("sessions", Value::n(sessions_cached() as f64)),
         ("audit_entries", Value::n(audit_entries_cached() as f64)),
         ("loaded_from", Value::s(if idx.loaded_from.is_empty() { "new".to_string() } else { idx.loaded_from.clone() })),
-        ("load_error", match &idx.load_error { Some(e) => Value::s(e.clone()), None => Value::Null }),
+        ("load_error", match &idx.load_error { Some(e) => Value::s(mask_secrets(e)), None => Value::Null }),
+        ("completeness", {
+            let mut c = idx.corpus_completeness();
+            if idx.load_error.is_some() {
+                c.push(foldmark_core::loss::LossEvent::new(
+                    "index_load_error",
+                    foldmark_core::loss::LossCategory::SkippedInput,
+                    "index failed to load; counts may be empty"));
+            }
+            completeness_json(&c)
+        }),
         ("engine", Value::s(idx.engine_label(pack_present_light().is_some()))),
         ("pack", pack_json_light()),
         ("watcher", Value::obj(vec![
             ("mode", Value::s(watcher.mode.clone())),
             ("last_scan_ms", Value::n(watcher.last_scan_ms as f64)),
             ("changed_files", Value::n(watcher.changed_files as f64)),
+            ("last_error", match &watcher.last_error {
+                Some(e) => Value::s(mask_secrets(e)), None => Value::Null }),
         ])),
     ])
 }
@@ -1423,20 +1627,43 @@ fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
 fn documents_json(idx: &Index) -> Value {
     let docs: Vec<Value> = idx.documents.iter().map(|d| Value::obj(vec![
         ("id", Value::s(d.id.clone())),
-        ("title", Value::s(d.title.clone())),
-        ("path", Value::s(d.path.clone())),
+        ("title", Value::s(mask_secrets(&d.title))),
+        // B2-a: mask filename secrets at emission; stored path
+        // remains the local identity/reuse key.
+        ("path", Value::s(mask_secrets(&d.path))),
         ("kind", Value::s(d.kind.clone())),
         ("chunks", Value::n(d.chunk_ids.len() as f64)),
         ("tokens", Value::n(d.tokens as f64)),
         ("modified_secs", Value::n(d.modified as f64)),
         ("pinned", Value::Bool(d.pinned)),
+        ("warnings", warnings_json(&d.warnings)),
+        ("completeness", completeness_json(&d.completeness())),
     ])).collect();
-    Value::obj(vec![("documents", Value::Arr(docs))])
+    let top = idx.corpus_completeness();
+    Value::obj(vec![("documents", Value::Arr(docs)),
+                    ("completeness", completeness_json(&top))])
 }
 
 /// Serialise already-computed hits. Callers run the search once;
 /// this must not re-search or re-embed the query.
 fn search_json(idx: &Index, hits: &[foldmark_core::Hit]) -> Value {
+    let mut top = foldmark_core::loss::Completeness::Complete;
+    // Corrupt index (wave2): hits=[] merged nothing, so search
+    // JSON claimed completeness=complete on a failed load.
+    if idx.load_error.is_some() {
+        top.push(foldmark_core::loss::LossEvent::new(
+            "index_load_error",
+            foldmark_core::loss::LossCategory::SkippedInput,
+            "index failed to load; search results may be empty or incomplete"));
+    }
+    for hit in hits {
+        if let Some(d) = idx.doc_of(&idx.chunks[hit.chunk_index]) {
+            top.merge(d.completeness());
+        }
+    }
+    if let Some(w) = idx.skipped_warning() {
+        top.merge(foldmark_core::loss::Completeness::from_warnings(&[w]));
+    }
     let hits: Vec<Value> = hits.iter().map(|hit| {
         let chunk = &idx.chunks[hit.chunk_index];
         let doc = idx.doc_of(chunk);
@@ -1444,16 +1671,31 @@ fn search_json(idx: &Index, hits: &[foldmark_core::Hit]) -> Value {
             ("score", Value::n((hit.score * 100.0).round() / 100.0)),
             ("coverage", Value::n((hit.coverage * 1000.0).round() / 1000.0)),
             ("citation", Value::s(doc.map(|d| foldmark_core::citation(d, chunk)).unwrap_or_default())),
-            ("title", Value::s(doc.map(|d| d.title.clone()).unwrap_or_default())),
-            ("path", Value::s(doc.map(|d| d.path.clone()).unwrap_or_default())),
-            ("heading", Value::s(chunk.heading.clone())),
+            ("title", Value::s(doc.map(|d| mask_secrets(&d.title)).unwrap_or_default())),
+            ("path", Value::s(doc.map(|d| mask_secrets(&d.path)).unwrap_or_default())),
+            ("heading", Value::s(mask_secrets(&chunk.heading))),
             ("line", Value::n(chunk.start_line as f64)),
             ("chunk_id", Value::s(chunk.id.clone())),
-            ("snippet", Value::s(chunk.text.chars().take(280).collect::<String>())),
+            ("snippet", Value::s(mask_secrets(
+                &chunk.text.chars().take(280).collect::<String>()))),
             ("why", Value::Arr(hit.why.iter().cloned().map(Value::s).collect())),
+            ("warnings", doc.map(|d| warnings_json(&d.warnings)).unwrap_or_else(|| Value::Arr(vec![]))),
+            ("completeness", completeness_json(&doc
+                .map(|d| d.completeness())
+                .unwrap_or_default())),
         ])
     }).collect();
-    Value::obj(vec![("hits", Value::Arr(hits))])
+    Value::obj(vec![
+        ("hits", Value::Arr(hits)),
+        ("load_error", match &idx.load_error {
+            Some(e) => Value::s(mask_secrets(e)), None => Value::Null }),
+        ("warnings", match &idx.load_error {
+            Some(e) => warnings_json(&[format!(
+                "corrupt index: {}; search results are INCOMPLETE", e)]),
+            None => Value::Arr(vec![]),
+        }),
+        ("completeness", completeness_json(&top)),
+    ])
 }
 
 fn receipt_json(r: &GoalResult) -> Value {
@@ -1545,6 +1787,21 @@ fn eval_json(report: &eval::EvalReport) -> Value {
 }
 
 fn goal_json_value(r: &GoalResult) -> Value {
+    // C1a: preservation measured evidence-vs-package is trivially
+    // 100% and says nothing about omitted chunks or a partially
+    // extracted source. Invalidate (null/unknown) unless the
+    // package is complete with nothing omitted or truncated.
+    let mut preservation = modes::preservation_report(
+        &r.evidence.iter().map(|e| e.text.as_str())
+            .collect::<Vec<_>>().join("\n"),
+        &r.package_markdown);
+    if r.preservation_unknown || !r.completeness.is_complete()
+        || r.receipt.omitted_count > 0
+        || r.evidence.iter().any(|e| e.truncated)
+        || r.insufficient_evidence || r.cancelled {
+        modes::invalidate_preservation(&mut preservation,
+            "goal package is incomplete/selective or source extraction was partial; evidence-vs-package retention is not preservation vs the original");
+    }
     Value::obj(vec![
         ("package", Value::s(r.package_markdown.clone())),
         ("used", Value::n(r.used_tokens as f64)),
@@ -1552,10 +1809,10 @@ fn goal_json_value(r: &GoalResult) -> Value {
         ("session_id", r.session_id.clone().map(Value::s).unwrap_or(Value::Null)),
         ("evidence", Value::Arr(r.evidence.iter().map(|e| Value::obj(vec![
             ("chunk_id", Value::s(e.chunk_id.clone())),
-            ("citation", Value::s(e.citation.clone())),
-            ("title", Value::s(e.title.clone())),
-            ("path", Value::s(e.path.clone())),
-            ("heading", Value::s(e.heading.clone())),
+            ("citation", Value::s(mask_secrets(&e.citation))),
+            ("title", Value::s(mask_secrets(&e.title))),
+            ("path", Value::s(mask_secrets(&e.path))),
+            ("heading", Value::s(mask_secrets(&e.heading))),
             ("score", Value::n(e.score)),
             ("tokens", Value::n(e.tokens as f64)),
             ("pinned", Value::Bool(e.pinned)),
@@ -1566,13 +1823,14 @@ fn goal_json_value(r: &GoalResult) -> Value {
         ])).collect())),
         ("omitted", Value::Arr(r.omitted.iter().map(|o| Value::obj(vec![
             ("chunk_id", Value::s(o.chunk_id.clone())),
-            ("citation", Value::s(o.citation.clone())),
-            ("title", Value::s(o.title.clone())),
+            ("citation", Value::s(mask_secrets(&o.citation))),
+            ("title", Value::s(mask_secrets(&o.title))),
             ("tokens", Value::n(o.tokens as f64)),
             ("score", Value::n(o.score)),
             ("reason", Value::s(o.reason.clone())),
         ])).collect())),
-        ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+        ("warnings", warnings_json(&r.warnings)),
+        ("completeness", completeness_json(&r.completeness)),
         ("confidence", Value::n((r.confidence * 1000.0).round() / 1000.0)),
         ("confidence_label", Value::s(r.confidence_label.clone())),
         ("goal_terms", Value::Arr(r.goal_terms.iter().cloned().map(Value::s).collect())),
@@ -1584,9 +1842,8 @@ fn goal_json_value(r: &GoalResult) -> Value {
         ("cancelled", Value::Bool(r.cancelled)),
         ("matched_terms", Value::Arr(r.matched_terms.iter().cloned().map(Value::s).collect())),
         ("receipt", receipt_json(r)),
-        ("preservation", preservation_json(&modes::preservation_report(
-            &r.evidence.iter().map(|e| e.text.as_str()).collect::<Vec<_>>().join("\n"),
-            &r.package_markdown))),
+        ("preservation_unknown", Value::Bool(r.preservation_unknown)),
+        ("preservation", preservation_json(&preservation)),
         ("manifest", Value::obj(vec![
             ("sha256", Value::s(r.manifest_sha256.clone())),
             ("created_secs", Value::n(now_secs() as f64)),
@@ -1618,6 +1875,9 @@ struct WatcherState {
     /// Last computed /api/status body, served while the index mutex
     /// is held by a long index/goal so refresh never blocks behind it.
     cached_status: Option<Value>,
+    /// Residual R5: last watcher save failure, surfaced in
+    /// /api/status (was stderr-only, invisible to UI/API users).
+    last_error: Option<String>,
 }
 
 fn path_hash(path: &Path) -> u64 {
@@ -1693,12 +1953,12 @@ fn serve(args: &[String]) {
         let stats = idx.index_path(Path::new(&root));
         println!("Indexed {root}: {} documents, {} chunks ({} ms)",
             stats.documents, stats.chunks, stats.ms);
-        save_index_if_needed(&mut idx, &stats, false);
+        let _ = save_index_if_needed(&mut idx, &stats, false);
     }
     let shared = Arc::new(Mutex::new(idx));
     let watcher = Arc::new(Mutex::new(WatcherState {
         mode: "adaptive (2-60s metadata scan, cost-bounded, incremental reindex)".into(),
-        last_scan_ms: 0, changed_files: 0, cached_status: None,
+        last_scan_ms: 0, changed_files: 0, cached_status: None, last_error: None,
     }));
     let started = Instant::now();
     // Pre-warm the status count caches off-thread so the first UI
@@ -1718,7 +1978,10 @@ fn serve(args: &[String]) {
             let mut snapshot: Vec<(String, Snapshot)> = Vec::new();
             // Adaptive interval: scanning a large tree every 500 ms burned
             // double-digit idle CPU on a Latitude (Abdullah 2026-12-19).
-            // Interval = clamp(scan_ms * 20, 2s, 30s) => scan cost <=5%
+            // Interval = clamp(scan_ms * 120, 2s, 60s) => scan cost <=0.83%
+            // (C7 residual: x20 measured ~4% idle CPU on Latitude with
+            // a 1000-doc root, violating the <1% idle target; large
+            // roots trade change-detection latency for idle cost)
             // of one core worst case, typically far less.
             let mut interval_ms: u64 = 2000;
             loop {
@@ -1733,7 +1996,7 @@ fn serve(args: &[String]) {
                 let scan_started = Instant::now();
                 let current = snapshot_roots(&roots);
                 let scan_ms = scan_started.elapsed().as_millis() as u64;
-                interval_ms = (scan_ms.saturating_mul(20)).clamp(2000, 60000);
+                interval_ms = (scan_ms.saturating_mul(120)).clamp(2000, 60000);
                 // Diff per root; only roots that actually changed
                 // reindex (previously every root reindexed on any
                 // change, despite the comment claiming otherwise).
@@ -1767,7 +2030,11 @@ fn serve(args: &[String]) {
                             let s = idx.index_path(Path::new(root));
                             agg.changed |= s.changed;
                         }
-                        save_index_if_needed(&mut idx, &agg, false);
+                        let save_err = save_index_if_needed(&mut idx, &agg, false);
+                        if let Ok(mut w) = watcher.lock() {
+                            w.last_error = save_err;
+                            w.cached_status = None;
+                        }
                     }
                     // Baseline = pre-reindex snapshot: edits made
                     // during reindex diff on the next scan (B2).
@@ -1851,6 +2118,21 @@ fn read_bounded_line(reader: &mut BufReader<TcpStream>, buf: &mut String)
 
 fn handle_http(mut stream: TcpStream, shared: Arc<Mutex<Index>>,
                watcher: Arc<Mutex<WatcherState>>, started: Instant) {
+    // C6: a client disconnect must yield EPIPE on write, not kill
+    // the daemon via SIGPIPE (main resets it to default for `| head`).
+    #[cfg(unix)]
+    unsafe {
+        extern "C" {
+            fn sigemptyset(set: *mut u8) -> i32;
+            fn sigaddset(set: *mut u8, signum: i32) -> i32;
+            fn pthread_sigmask(how: i32, set: *const u8,
+                               oldset: *mut u8) -> i32;
+        }
+        let mut set = [0u8; 128];
+        sigemptyset(set.as_mut_ptr());
+        sigaddset(set.as_mut_ptr(), 13);
+        pthread_sigmask(0, set.as_ptr(), std::ptr::null_mut());
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let mut reader = BufReader::new(match stream.try_clone() {
@@ -2055,12 +2337,13 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             }
             INDEX_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
             let mut idx = shared.lock().unwrap();
-            let stats = idx.index_path_with(Path::new(path), &IndexOptions {
+            let mut stats = idx.index_path_with(Path::new(path), &IndexOptions {
                 low_memory: false,
                 cancel: Some(cancel_flag(&INDEX_CANCEL)),
             });
-            save_index_if_needed(&mut idx, &stats, false);
-            json_ok(Value::obj(vec![
+            let save_error = save_index_if_needed(&mut idx, &stats, false);
+            if let Some(e) = &save_error { stats.warnings.push(e.clone()); }
+            let body = Value::obj(vec![
                 ("indexed", Value::n(stats.indexed as f64)),
                 ("skipped", Value::n(stats.skipped as f64)),
                 ("unchanged", Value::n(stats.unchanged as f64)),
@@ -2071,15 +2354,30 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 ("ms", Value::n(stats.ms as f64)),
                 ("cancelled", Value::Bool(stats.cancelled)),
                 ("ocr_missing", Value::n(stats.ocr_missing as f64)),
-                ("warnings", Value::Arr(stats.warnings.iter().cloned().map(Value::s).collect())),
-            ]))
+                ("warnings", warnings_json(&stats.warnings)),
+                ("warnings_overflow", Value::n(stats.warnings_overflow as f64)),
+                ("completeness", completeness_json(&stats.completeness())),
+                ("save_error", save_error.clone().map(Value::s)
+                    .unwrap_or(Value::Null)),
+            ]);
+            if save_error.is_some() {
+                (500, "application/json", body.to_string_compact())
+            } else { json_ok(body) }
         }
         ("POST", "/api/goal") | ("POST", "/api/export") => {
             let Ok(v) = foldmark_core::json::parse(body) else {
                 return (400, "application/json", "{\"error\":\"bad json\"}".into());
             };
             let goal = v.get("goal").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let budget = v.get("budget").and_then(|x| x.as_f64()).unwrap_or(8000.0) as usize;
+            let budget = match v.get("budget") {
+                None => 8000usize,
+                Some(x) => match x.as_f64()
+                    .or_else(|| x.as_str().and_then(|t| t.trim().parse::<f64>().ok())) {
+                    Some(n) if n >= 0.0 => n as usize,
+                    _ => return (400, "application/json",
+                        "{\"error\":\"budget must be a non-negative number\"}".into()),
+                },
+            };
             let model = v.get("model").and_then(|x| x.as_str()).unwrap_or("any").to_string();
             let session_id = v.get("session_id").and_then(|x| x.as_str())
                 .filter(|s| !s.is_empty()).map(|s| s.to_string());
@@ -2094,8 +2392,12 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 let excluded: std::collections::HashSet<String> =
                     v.str_list("exclude").into_iter().collect();
                 let mut corpus = String::new();
+                // B1-c: partial-extraction warnings of included
+                // documents travel with corpus convert/optimize.
+                let mut corpus_warnings: Vec<String> = Vec::new();
                 for doc in idx.documents.iter().filter(|d| !excluded.contains(&d.id)) {
-                    corpus.push_str(&format!("\n\n## {} ({})\n", doc.title, doc.path));
+                    corpus_warnings.extend(doc.warnings.iter().cloned());
+                    corpus.push_str(&format!("\n\n## {} ({})\n", mask_secrets(&doc.title), mask_secrets(&doc.path)));
                     for chunk in idx.chunks.iter().filter(|c| c.doc_id == doc.id) {
                         corpus.push_str(&chunk.text);
                         corpus.push_str("\n");
@@ -2103,17 +2405,36 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 }
                 let prof = profile.unwrap_or(ModelProfile::Generic);
                 if mode == "convert" {
-                    let r = modes::convert_text("indexed-corpus.md", "markdown", &corpus, prof, true);
+                    let mut r = modes::convert_text("indexed-corpus.md", "markdown", &corpus, prof, true);
+                    r.warnings.splice(0..0, corpus_warnings.iter().cloned());
+                    r.completeness = foldmark_core::loss::Completeness::
+                        from_warnings(&r.warnings);
+                    let mut corpus_preservation =
+                        modes::preservation_report(&corpus, &r.markdown);
+                    if !r.completeness.is_complete() {
+                        modes::invalidate_preservation(
+                            &mut corpus_preservation,
+                            "indexed corpus contains partially-extracted documents");
+                    }
+                    let package = artifact_text(&r.markdown, &r.warnings,
+                        &r.completeness, None, prof);
                     return json_ok(Value::obj(vec![
-                        ("package", Value::s(r.markdown.clone())),
+                        ("package", Value::s(package)),
                         ("used", Value::n(r.tokens.tokens as f64)),
                         ("budget", Value::n(budget as f64)),
                         ("mode", Value::s("convert")),
                         ("evidence", Value::Arr(vec![])),
                         ("omitted", Value::Arr(vec![])),
-                        ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
-                        ("confidence", Value::n(1.0)),
-                        ("insufficient_evidence", Value::Bool(idx.documents.is_empty())),
+                        ("warnings", warnings_json(&r.warnings)),
+                        ("completeness", completeness_json(&r.completeness)),
+                        ("confidence", if r.completeness.is_complete() {
+                            Value::n(1.0) } else { Value::Null }),
+                        ("confidence_label", Value::s(
+                            if r.completeness.is_complete() { "high" }
+                            else { "unknown" })),
+                        ("insufficient_evidence", Value::Bool(
+                            idx.documents.is_empty()
+                            || !r.completeness.is_complete())),
                         ("receipt", Value::obj(vec![
                             ("saved_tokens", Value::n(0.0)),
                             ("masked_count", Value::n(r.masked_count as f64)),
@@ -2121,17 +2442,25 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                             ("model_profile", Value::s(prof.id())),
                             ("margin_pct", Value::n(prof.margin() * 100.0)),
                         ])),
-                        ("preservation", preservation_json(
-                            &modes::preservation_report(&corpus, &r.markdown))),
+                        ("preservation", preservation_json(&corpus_preservation)),
                     ]));
                 }
                 let opts = modes::OptimizeOptions {
                     profile: prof, budget: Some(budget), mask: true,
                     allow_protected_changes: false, low_memory: false, cancel: None,
                 };
-                let r = modes::optimize_text("indexed-corpus.md", "markdown", &corpus, &opts);
+                let mut r = modes::optimize_text("indexed-corpus.md", "markdown", &corpus, &opts);
+                if !foldmark_core::loss::Completeness::
+                    from_warnings(&corpus_warnings).is_complete() {
+                    modes::invalidate_preservation(&mut r.preservation,
+                        "indexed corpus contains partially-extracted documents");
+                }
+                r.warnings.splice(0..0, corpus_warnings.iter().cloned());
+                r.refresh_completeness();
+                let package = artifact_text(&r.output, &r.warnings,
+                    &r.completeness, Some(budget), prof);
                 return json_ok(Value::obj(vec![
-                    ("package", Value::s(r.output.clone())),
+                    ("package", Value::s(package)),
                     ("used", Value::n(r.after.tokens as f64)),
                     ("budget", Value::n(budget as f64)),
                     ("mode", Value::s("optimize")),
@@ -2142,9 +2471,16 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                         ("tokens", Value::n(0.0)), ("score", Value::n(0.0)),
                         ("title", Value::s("")), ("chunk_id", Value::s("")),
                     ])).collect())),
-                    ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
-                    ("confidence", Value::n(1.0)),
-                    ("insufficient_evidence", Value::Bool(idx.documents.is_empty())),
+                    ("warnings", warnings_json(&r.warnings)),
+                    ("completeness", completeness_json(&r.completeness)),
+                    ("confidence", if r.completeness.is_complete() {
+                        Value::n(1.0) } else { Value::Null }),
+                    ("confidence_label", Value::s(
+                        if r.completeness.is_complete() { "high" }
+                        else { "unknown" })),
+                    ("insufficient_evidence", Value::Bool(
+                        idx.documents.is_empty()
+                        || !r.completeness.is_complete())),
                     ("receipt", Value::obj(vec![
                         ("saved_tokens", Value::n(
                             r.before.tokens.saturating_sub(r.after.tokens) as f64)),
@@ -2168,6 +2504,8 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                     ("package", Value::s(result.package_markdown.clone())),
                     ("used", Value::n(result.used_tokens as f64)),
                     ("budget", Value::n(result.budget_tokens as f64)),
+                    ("warnings", warnings_json(&result.warnings)),
+                    ("completeness", completeness_json(&result.completeness)),
                     ("manifest", Value::obj(vec![
                         ("sha256", Value::s(result.manifest_sha256.clone())),
                     ])),
@@ -2251,20 +2589,95 @@ fn url_decode(s: &str) -> String {
 
 // ---------- MCP server (stdio JSON-RPC) ----------
 
+/// Strict MCP numeric argument (wave2): budget:"50" silently
+/// became 8000, budget:-5 an empty package, budget:1e30 an
+/// overflowing receipt. Present-but-invalid is a loud tool error.
+fn mcp_usize(args: &Value, key: &str, default: Option<usize>,
+             max: usize) -> Result<Option<usize>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Num(n)) if n.is_finite() && n.fract() == 0.0
+            && *n >= 0.0 && *n <= max as f64 => Ok(Some(*n as usize)),
+        Some(_) => Err(format!(
+            "invalid {key}: must be an integer between 0 and {max}")),
+    }
+}
+
+fn index_stamp() -> Option<(std::time::SystemTime, u64)> {
+    std::fs::metadata(data_dir().join("index.fm9")).ok()
+        .and_then(|m| m.modified().ok().map(|t| (t, m.len())))
+}
+
 fn mcp() {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     let mut idx = Index::load();
+    let mut stamp = index_stamp();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() { continue; }
-        let Ok(req) = foldmark_core::json::parse(&line) else { continue };
-        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        // Protocol strictness (wave2): invalid JSON was silently
+        // skipped (client hangs); notifications got error replies.
+        let req = match foldmark_core::json::parse(&line) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = Value::obj(vec![
+                    ("jsonrpc", Value::s("2.0")),
+                    ("id", Value::Null),
+                    ("error", Value::obj(vec![
+                        ("code", Value::n(-32700.0)),
+                        ("message", Value::s("parse error")),
+                    ])),
+                ]);
+                let _ = writeln!(stdout, "{}", err.to_string_compact());
+                let _ = stdout.flush();
+                continue;
+            }
+        };
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
+        // Notifications (no id, or notifications/*) never get a reply.
+        if req.get("id").is_none() || method.starts_with("notifications/") {
+            continue;
+        }
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        if method.is_empty() {
+            let err = Value::obj(vec![
+                ("jsonrpc", Value::s("2.0")),
+                ("id", id),
+                ("error", Value::obj(vec![
+                    ("code", Value::n(-32600.0)),
+                    ("message", Value::s("invalid request: missing method")),
+                ])),
+            ]);
+            let _ = writeln!(stdout, "{}", err.to_string_compact());
+            let _ = stdout.flush();
+            continue;
+        }
         let params = req.get("params").cloned().unwrap_or(Value::Null);
+        // Stale index (wave2): external CLI indexing while the
+        // server runs was invisible (silent empty hits). Reload
+        // when the index file changed under us.
+        if method == "tools/call" {
+            let tool = params.get("name").and_then(|v| v.as_str())
+                .unwrap_or("");
+            if matches!(tool, "foldmark_goal" | "foldmark_search"
+                        | "foldmark_status" | "foldmark_doctor") {
+                let now = index_stamp();
+                if now != stamp {
+                    idx = Index::load();
+                    stamp = now;
+                }
+            }
+        }
         let result = match method {
             "initialize" => Value::obj(vec![
-                ("protocolVersion", Value::s("2024-11-05")),
+                ("protocolVersion", Value::s(
+                    match params.get("protocolVersion")
+                        .and_then(|v| v.as_str()) {
+                        Some(v @ ("2024-11-05" | "2025-03-26"
+                                  | "2025-06-18")) => v.to_string(),
+                        _ => "2024-11-05".to_string(),
+                    })),
                 ("capabilities", Value::obj(vec![("tools", Value::obj(vec![]))])),
                 ("serverInfo", Value::obj(vec![
                     ("name", Value::s("foldmark")),
@@ -2330,51 +2743,73 @@ fn mcp() {
                 match name {
                     "foldmark_goal" => {
                         let goal = args.get("goal").and_then(|v| v.as_str()).unwrap_or("");
-                        let budget = args.get("budget").and_then(|v| v.as_f64()).unwrap_or(8000.0) as usize;
-                        let model = args.get("model").and_then(|v| v.as_str()).unwrap_or("mcp-agent");
-                        let session_id = args.get("session_id").and_then(|v| v.as_str())
-                            .filter(|s| !s.is_empty()).map(|s| s.to_string());
-                        let (result, sid) = run_goal(&idx, goal, budget, model,
-                            args.str_list("pin"), args.str_list("exclude"), session_id, "mcp");
-                        let mut text = result.package_markdown.clone();
-                        for w in &result.warnings {
-                            text.push_str(&format!("\n<!-- foldmark warning: {w} -->"));
+                        match mcp_usize(&args, "budget", Some(8000), 10_000_000) {
+                            Err(e) => mcp_text(&e, true),
+                            Ok(budget) => {
+                                let model = args.get("model")
+                                    .and_then(|v| v.as_str()).unwrap_or("mcp-agent");
+                                let session_id = args.get("session_id")
+                                    .and_then(|v| v.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .map(|s| s.to_string());
+                                let (result, sid) = run_goal(&idx, goal,
+                                    budget.unwrap(), model,
+                                    args.str_list("pin"),
+                                    args.str_list("exclude"),
+                                    session_id, "mcp");
+                                mcp_text(&mcp_goal_text(&result,
+                                    sid.as_deref()), false)
+                            }
                         }
-                        text.push_str(&format!("\n<!-- foldmark receipt: {} confidence {} ({:.0}% terms), sha256 {}",
-                            receipt_json(&result).to_string_compact(),
-                            result.confidence_label, result.confidence * 100.0,
-                            result.manifest_sha256));
-                        if let Some(id) = sid { text.push_str(&format!(", session {id}")); }
-                        text.push_str(" -->\n");
-                        mcp_text(&text, false)
                     }
                     "foldmark_search" => {
                         let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-                        let limit = args.get("limit").and_then(|v| v.as_f64()).unwrap_or(10.0) as usize;
-                        let dq = dense_query_for(&idx, query);
-                        let hits = idx.search_hits_dense(query, limit, dq.as_deref());
-                        mcp_text(&search_json(&idx, &hits).to_string_compact(), false)
+                        match mcp_usize(&args, "limit", Some(10), 1000) {
+                            Err(e) => mcp_text(&e, true),
+                            Ok(limit) => {
+                                let dq = dense_query_for(&idx, query);
+                                let hits = idx.search_hits_dense(
+                                    query, limit.unwrap(), dq.as_deref());
+                                mcp_text(&search_json(&idx, &hits)
+                                    .to_string_compact(),
+                                    idx.load_error.is_some())
+                            }
+                        }
                     }
                     "foldmark_index" => {
                         let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                        let stats = idx.index_path(Path::new(path));
+                        let mut stats = idx.index_path(Path::new(path));
                         if let Some(e) = &stats.error {
                             mcp_text(&format!("Index failed: {e}"), true)
                         } else {
-                        save_index_if_needed(&mut idx, &stats, false);
+                        let save_error =
+                            save_index_if_needed(&mut idx, &stats, false);
+                        if let Some(e) = &save_error {
+                            stats.warnings.push(e.clone());
+                        }
+                        stamp = index_stamp();
                         mcp_text(&(format!(
-                            "Indexed {} new/changed, {} unchanged, {} skipped, {} removed. Now {} documents, {} chunks, ~{} tokens ({} ms).",
+                            "Indexed {} new/changed, {} unchanged, {} skipped, {} removed. Now {} documents, {} chunks, ~{} tokens ({} ms). {}",
                             stats.indexed, stats.unchanged, stats.skipped, stats.removed,
-                            stats.documents, stats.chunks, stats.tokens, stats.ms)
+                            stats.documents, stats.chunks, stats.tokens, stats.ms,
+                            stats.completeness().status_line())
                             + &if stats.warnings.is_empty() { String::new() } else {
-                                format!(" Warnings: {}", stats.warnings.join(" | "))
-                            }), false)
+                                format!(" Warnings: {}",
+                                    stats.warnings.iter()
+                                        .map(|w| mask_secrets(w))
+                                        .collect::<Vec<_>>().join(" | "))
+                            }
+                            + &if stats.warnings_overflow > 0 {
+                                format!(" (+{} more warnings, overflow)",
+                                        stats.warnings_overflow)
+                            } else { String::new() }),
+                            save_error.is_some())
                         }
                     }
                     "foldmark_status" => {
                         let watcher = WatcherState {
                             mode: "mcp (no daemon watcher)".into(),
-                            last_scan_ms: 0, changed_files: 0, cached_status: None,
+                            last_scan_ms: 0, changed_files: 0, cached_status: None, last_error: None,
                         };
                         mcp_text(&status_json(&idx, Instant::now(), &watcher).to_string_compact(), false)
                     }
@@ -2386,27 +2821,26 @@ fn mcp() {
                     }
                     "foldmark_convert" => {
                         let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                        match std::fs::read(path) {
+                        match read_capped_path(path) {
                             Ok(bytes) => match modes::convert_bytes(path, &bytes, ModelProfile::Generic, true) {
-                                Ok(r) => mcp_text(&format!("{}\n<!-- foldmark convert: {} tokens, {} masked -->",
-                                    r.markdown, r.tokens.tokens, r.masked_count), false),
+                                Ok(r) => mcp_text(&mcp_convert_text(&r), false),
                                 Err(e) => mcp_text(&e, true),
                             },
-                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                            Err(e) => mcp_text(&e, true),
                         }
                     }
                     "foldmark_optimize" => {
                         let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                        let budget = args.get("budget").and_then(|v| v.as_f64()).map(|b| b as usize);
-                        match std::fs::read(path) {
-                            Ok(bytes) => match modes::optimize_bytes(path, &bytes,
-                                &modes::OptimizeOptions { profile: ModelProfile::Generic, budget, mask: true, ..Default::default() }) {
-                                Ok(r) => mcp_text(&format!("{}\n<!-- foldmark optimize: {} -> {} tokens ({:.1}% reduction), preservation {:.1}%, actions: {} -->",
-                                    r.output, r.before.tokens, r.after.tokens, r.reduction_pct,
-                                    r.preservation.preserved_pct, r.actions.join("; ")), false),
+                        match mcp_usize(&args, "budget", None, 10_000_000) {
+                            Err(e) => mcp_text(&e, true),
+                            Ok(budget) => match read_capped_path(path) {
+                                Ok(bytes) => match modes::optimize_bytes(path, &bytes,
+                                    &modes::OptimizeOptions { profile: ModelProfile::Generic, budget, mask: true, ..Default::default() }) {
+                                    Ok(r) => mcp_text(&mcp_optimize_text(&r), false),
+                                    Err(e) => mcp_text(&e, true),
+                                },
                                 Err(e) => mcp_text(&e, true),
                             },
-                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
                         }
                     }
                     "foldmark_image_plan" => {
@@ -2415,7 +2849,7 @@ fn mcp() {
                             Ok(bytes) => mcp_text(&image_plan_json(
                                 &media::plan_image(path, &bytes, ModelProfile::Generic, true))
                                 .to_string_compact(), false),
-                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                            Err(e) => mcp_text(&format!("cannot read {}: {e}", mask_secrets(path)), true),
                         }
                     }
                     "foldmark_vault_inspect" => {
@@ -2423,14 +2857,17 @@ fn mcp() {
                         match std::fs::read_to_string(path) {
                             Ok(bundle) => match vault::inspect_vault(&bundle) {
                                 Ok(m) => mcp_text(&format!(
-                                    "Vault '{}' (UNAUTHENTICATED manifest — verified only on import): role {}, {}, {} documents, {} chunks, ~{} tokens, expired={}, injection-flagged: {}",
+                                    "Vault '{}' (UNAUTHENTICATED manifest — verified only on import): role {}, {}, {} documents ({} incomplete), {} chunks, ~{} tokens, expired={}, injection-flagged: {}",
                                     m.name, m.role.label(),
                                     if m.encrypted { "encrypted" } else { "signed only, NOT private" },
-                                    m.documents, m.chunks, m.tokens, m.expired(),
+                                    m.documents,
+                                    m.incomplete_docs.map(|n| n.to_string())
+                                        .unwrap_or_else(|| "unknown".into()),
+                                    m.chunks, m.tokens, m.expired(),
                                     m.injection_flagged_docs.join("; ")), false),
                                 Err(e) => mcp_text(&e, true),
                             },
-                            Err(e) => mcp_text(&format!("cannot read {path}: {e}"), true),
+                            Err(e) => mcp_text(&format!("cannot read {}: {e}", mask_secrets(path)), true),
                         }
                     }
                     "foldmark_support_add" => {
@@ -2447,8 +2884,12 @@ fn mcp() {
                         }
                     }
                     "foldmark_audit" => {
-                        let limit = args.get("limit").and_then(|v| v.as_f64()).unwrap_or(20.0) as usize;
-                        mcp_text(&audit_json(limit).to_string_compact(), false)
+                        match mcp_usize(&args, "limit", Some(20), 10000) {
+                            Err(e) => mcp_text(&e, true),
+                            Ok(limit) => mcp_text(
+                                &audit_json(limit.unwrap()).to_string_compact(),
+                                false),
+                        }
                     }
                     other => mcp_text(&format!("Unknown tool: {other}"), true),
                 }
@@ -2476,6 +2917,96 @@ fn mcp() {
         let _ = writeln!(stdout, "{}", response.to_string_compact());
         let _ = stdout.flush();
     }
+}
+
+/// MCP warning lines. An MCP consumer is the primary AI surface:
+/// extraction warnings (zip:partial-loss above all) must travel
+/// with the text, never be discarded while the body is returned
+/// as plain success (B1-b).
+fn mcp_warnings_suffix(warnings: &[String]) -> String {
+    let mut out = String::new();
+    for w in warnings {
+        // a warning must not be able to close its own comment
+        out.push_str(&format!(
+            "\n<!-- foldmark warning: {} -->",
+            mask_secrets(w).replace("-->", "-- >")));
+    }
+    out
+}
+
+fn mcp_convert_text(r: &modes::ConvertResult) -> String {
+    format!("{}{}\n<!-- foldmark convert: {} tokens, {} masked, {} -->",
+        r.markdown, mcp_warnings_suffix(&r.warnings),
+        r.tokens.tokens, r.masked_count, r.completeness.status_line())
+}
+
+/// MCP goal text whose FULL token upper bound (package + warnings
+/// + receipt + completeness) fits the budget (PAR03: appending a
+/// receipt JSON after a budget-sized package measured 429 tokens
+/// against a 100 budget). Compact receipt; if still over, the
+/// package body is trimmed at a char boundary and the trim is
+/// labelled Incomplete — the bound is never silently exceeded.
+fn mcp_goal_text(result: &GoalResult, sid: Option<&str>) -> String {
+    let budget = result.budget_tokens;
+    let mut footer = String::new();
+    for w in &result.warnings {
+        footer.push_str(&format!("\n<!-- foldmark warning: {} -->",
+            mask_secrets(w).replace("-->", "-- >")));
+    }
+    footer.push_str(&format!(
+        "\n<!-- foldmark receipt: used {} of {} tokens, confidence {} ({:.0}% terms), sha256 {}, {}{} -->\n",
+        result.used_tokens, budget, result.confidence_label,
+        result.confidence * 100.0,
+        &result.manifest_sha256[..result.manifest_sha256.len().min(12)],
+        result.completeness.status_line(),
+        sid.map(|id| format!(", session {id}")).unwrap_or_default()));
+    let mut text = format!("{}{}", result.package_markdown, footer);
+    if tokens::count_tokens(&text, ModelProfile::Generic).upper_bound <= budget {
+        return text;
+    }
+    // Trim body, keep footer (warnings/completeness must travel).
+    let note = "\n[Foldmark MCP: package trimmed so package+warnings+receipt fit the budget; completeness=incomplete]\n";
+    let mut body = result.package_markdown.clone();
+    loop {
+        text = format!("{body}{note}{footer}");
+        if tokens::count_tokens(&text, ModelProfile::Generic).upper_bound <= budget
+            || body.is_empty() {
+            break;
+        }
+        let mut cut = body.len() * 3 / 4;
+        if cut == body.len() { cut = body.len().saturating_sub(1); }
+        while cut > 0 && !body.is_char_boundary(cut) { cut -= 1; }
+        body.truncate(cut);
+    }
+    if tokens::count_tokens(&text, ModelProfile::Generic).upper_bound > budget {
+        // Footer alone exceeds a tiny budget: stub naming the loss.
+        let mut stub = format!(
+            "[Foldmark MCP: budget {budget} too small for package+warnings+receipt; {} warning(s), completeness=incomplete]\n",
+            result.warnings.len());
+        while !stub.is_empty()
+            && tokens::count_tokens(&stub, ModelProfile::Generic).upper_bound > budget {
+            let mut cut = stub.len() * 3 / 4;
+            if cut == stub.len() { cut = stub.len().saturating_sub(1); }
+            while cut > 0 && !stub.is_char_boundary(cut) { cut -= 1; }
+            stub.truncate(cut);
+        }
+        return stub;
+    }
+    text
+}
+
+fn mcp_optimize_text(r: &modes::OptimizeResult) -> String {
+    // Preservation is unknown (None) on partial extraction: never
+    // print the legacy preserved_pct 100.0% for a document whose
+    // missing entries were never measured (B1-b).
+    let preservation = match r.preservation.overall_retention_pct {
+        Some(p) => format!("{p:.1}%"),
+        None => "unknown (extraction incomplete or nothing protected detected)".to_string(),
+    };
+    format!("{}{}\n<!-- foldmark optimize: {} -> {} tokens ({:.1}% reduction), preservation {}, {}, actions: {} -->",
+        r.output, mcp_warnings_suffix(&r.warnings),
+        r.before.tokens, r.after.tokens, r.reduction_pct,
+        preservation, r.completeness.status_line(), r.actions.join("; "))
 }
 
 fn tool_def(name: &str, desc: &str, props: Vec<(&str, &str, &str)>, required: Vec<&str>) -> Value {
@@ -2578,6 +3109,9 @@ fn cli_vault(args: &[String]) {
                             ("expired", Value::Bool(m.expired())),
                             ("expires_secs", Value::n(m.expires_secs as f64)),
                             ("documents", Value::n(m.documents as f64)),
+                            ("incomplete_docs", m.incomplete_docs
+                                .map(|n| Value::n(n as f64))
+                                .unwrap_or(Value::Null)),
                             ("chunks", Value::n(m.chunks as f64)),
                             ("tokens", Value::n(m.tokens as f64)),
                             ("doc_titles", Value::Arr(m.doc_titles.iter().cloned().map(Value::s).collect())),
@@ -2585,10 +3119,13 @@ fn cli_vault(args: &[String]) {
                             ("authenticated", Value::Bool(m.authenticated)),
                         ]).to_string_compact());
                     } else {
-                        println!("Vault '{}' (manifest UNAUTHENTICATED until import verifies it) — role {}, {}, {} documents, {} chunks, ~{} tokens{}",
+                        println!("Vault '{}' (manifest UNAUTHENTICATED until import verifies it) — role {}, {}, {} documents ({} incomplete), {} chunks, ~{} tokens{}",
                             m.name, m.role.label(),
                             if m.encrypted { "encrypted" } else { "signed only, NOT private" },
-                            m.documents, m.chunks, m.tokens,
+                            m.documents,
+                            m.incomplete_docs.map(|n| n.to_string())
+                                .unwrap_or_else(|| "unknown".into()),
+                            m.chunks, m.tokens,
                             if m.expired() { ", EXPIRED" } else { "" });
                         for t in &m.doc_titles { println!("  - {t}"); }
                         for f in &m.injection_flagged_docs {
@@ -2612,10 +3149,14 @@ fn cli_vault(args: &[String]) {
                 Ok((docs, chunks, m)) => {
                     ensure_embeddings(&mut idx);
                     if let Err(e) = idx.save() {
-                        eprintln!("Warning: could not save index: {e}");
+                        eprintln!("ERROR: save_failed: imported vault could not be persisted ({e}); import is NOT saved (incomplete)");
+                        std::process::exit(6);
                     }
-                    println!("Imported vault '{}' (role {}): {} documents, {} chunks merged with vault provenance. Imported content is untrusted; injection labels apply.",
-                        m.name, m.role.label(), docs, chunks);
+                    println!("Imported vault '{}' (role {}): {} documents ({} incomplete), {} chunks merged with vault provenance. Imported content is untrusted; injection labels apply.",
+                        m.name, m.role.label(), docs,
+                        m.incomplete_docs.map(|n| n.to_string())
+                            .unwrap_or_else(|| "unknown".into()),
+                        chunks);
                 }
                 Err(e) => { eprintln!("{e}"); std::process::exit(1); }
             }
@@ -2719,7 +3260,7 @@ fn image_plan_json(plan: &media::ImagePlan) -> Value {
 }
 
 fn cli_image(args: &[String]) {
-    let (name, bytes) = read_input_file(args,
+    let (name, bytes) = read_input_file_capped(args,
         "Usage: foldmark image <file> [--model-profile P] [--json] [--write-resized FILE]");
     let plan = media::plan_image(&name, &bytes, profile_flag(args), true);
     if let Some(out) = flag(args, "--write-resized") {
@@ -2765,7 +3306,8 @@ fn cli_image(args: &[String]) {
 
 #[cfg(test)]
 mod index_perf_tests {
-    use super::{embeddings_cover, goal_exit_code, index_needs_save};
+    use super::{embeddings_cover, goal_exit_code, goal_json_value,
+                index_needs_save, mcp_convert_text, mcp_optimize_text};
     use foldmark_core::{embed, Index, IndexStats};
 
     #[test]
@@ -2776,6 +3318,157 @@ mod index_perf_tests {
         assert_eq!(goal_exit_code(true, true), 3);
         assert_eq!(goal_exit_code(false, true), 4);
         assert_eq!(goal_exit_code(false, false), 0);
+    }
+
+
+    #[test]
+    fn mcp_convert_optimize_surface_partial_loss_warnings() {
+        // B1-b negative test: a pptx with an encrypted slide2 used
+        // to return slide 1 only over MCP, isError:false, no
+        // warning, and optimize claimed preservation 100.0%.
+        fn crc32(data: &[u8]) -> u32 {
+            let mut crc = 0xFFFF_FFFFu32;
+            for &b in data {
+                crc ^= b as u32;
+                for _ in 0..8 {
+                    crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 }
+                          else { crc >> 1 };
+                }
+            }
+            !crc
+        }
+        fn entry(name: &str, flags: u16, data: &[u8]) -> Vec<u8> {
+            let mut v = Vec::new();
+            v.extend_from_slice(b"PK\x03\x04");
+            v.extend_from_slice(&20u16.to_le_bytes());
+            v.extend_from_slice(&flags.to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+            v.extend_from_slice(&[0u8; 4]);
+            v.extend_from_slice(&crc32(data).to_le_bytes());
+            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            v.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            v.extend_from_slice(&0u16.to_le_bytes());
+            v.extend_from_slice(name.as_bytes());
+            v.extend_from_slice(data);
+            v
+        }
+        let mut pptx = entry("ppt/slides/slide1.xml", 0,
+            b"<p:sld><a:t>Slide one numbers 42 and 17 here</a:t></p:sld>");
+        pptx.extend(entry("ppt/slides/slide2.xml", 1, b"encrypted-slide"));
+        let c = foldmark_core::modes::convert_bytes(
+            "deck.pptx", &pptx,
+            foldmark_core::tokens::ModelProfile::Generic, true).unwrap();
+        let text = mcp_convert_text(&c);
+        assert!(text.contains("Slide one"), "{text}");
+        assert!(text.contains("zip:partial-loss") && text.contains("slide2.xml"),
+            "MCP convert dropped the warning: {text}");
+        assert!(text.contains("INCOMPLETE"), "{text}");
+        let o = foldmark_core::modes::optimize_bytes(
+            "deck.pptx", &pptx,
+            &foldmark_core::modes::OptimizeOptions::default()).unwrap();
+        let text = mcp_optimize_text(&o);
+        assert!(text.contains("zip:partial-loss"), "MCP optimize dropped warning: {text}");
+        assert!(text.contains("preservation unknown"),
+            "MCP optimize must not claim a preservation % on partial input: {text}");
+        assert!(!text.contains("preservation 100"),
+            "false 100% preservation claim: {text}");
+    }
+
+    #[test]
+    fn c1a_goal_json_preserved_pct_null_on_partial_or_omitted() {
+        // Council C1a: preservation was measured evidence-vs-package
+        // (trivially 100%) even when the source was partial or
+        // chunks were omitted. It must be null (unknown) then.
+        let mut idx = Index::new();
+        idx.add_text_document_with_warnings("archive.zip", "markdown",
+            "# Integrals\nThe integral of x squared is x cubed over three, value 42 and 17.",
+            vec!["zip:partial-loss: 1 of 2 entries could not be extracted (lost=1/2)".into()]);
+        let r = idx.goal("convert everything verbatim preserve everything",
+                         8000, "gpt-4o", &[], &[]);
+        let v = goal_json_value(&r);
+        let pct = v.get("preservation")
+            .and_then(|p| p.get("preserved_pct")).cloned();
+        assert_eq!(pct, Some(foldmark_core::json::Value::Null),
+            "partial goal preserved_pct must be null, got {pct:?}");
+        // Retrieval with omitted chunks: also not 100%.
+        let mut idx = Index::new();
+        let mut body = String::new();
+        for i in 0..40 {
+            body.push_str(&format!(
+                "## Section {i}\nTopic{i} zebra{i} value {} with several ordinary words making a real chunk of study text here.\n\n", i * 7));
+        }
+        idx.add_text_document("big.md", "markdown", &body);
+        let r = idx.goal("zebra topic value", 600, "gpt-4o", &[], &[]);
+        assert!(r.receipt.omitted_count > 0, "fixture must omit");
+        let v = goal_json_value(&r);
+        let pct = v.get("preservation")
+            .and_then(|p| p.get("preserved_pct")).cloned();
+        assert_eq!(pct, Some(foldmark_core::json::Value::Null),
+            "omitted-chunk goal preserved_pct must be null, got {pct:?}");
+    }
+
+    #[test]
+    fn completeness_status_on_mcp_and_json_surfaces() {
+        // Typed-ledger counterexamples (DESIGN-LOSS-LEDGER-A):
+        // loss whose wording lacks "partial-loss"/"INCOMPLETE"
+        // must still be marked incomplete on MCP, and JSON
+        // surfaces must carry a machine completeness verdict
+        // instead of forcing consumers to string-match warnings.
+        // (a) sanitised characters in markdown convert
+        let c = foldmark_core::modes::convert_bytes(
+            "notes.md",
+            "# Title\n\nReal content here \u{FFFD} more content follows.\n".as_bytes(),
+            foldmark_core::tokens::ModelProfile::Generic, true).unwrap();
+        assert!(!c.warnings.is_empty(), "fixture must warn: {:?}", c.warnings);
+        let text = mcp_convert_text(&c);
+        assert!(text.contains("completeness=incomplete"),
+            "MCP convert sanitised loss not marked incomplete: {text}");
+        // (b) empty input convert
+        let c = foldmark_core::modes::convert_bytes(
+            "empty.md", b"  \n",
+            foldmark_core::tokens::ModelProfile::Generic, true).unwrap();
+        let text = mcp_convert_text(&c);
+        assert!(text.contains("completeness=incomplete"),
+            "MCP convert empty input not marked incomplete: {text}");
+        // (c) clean convert is explicitly complete
+        let c = foldmark_core::modes::convert_bytes(
+            "notes.md", b"# Title\n\nReal content here, nothing lost.\n",
+            foldmark_core::tokens::ModelProfile::Generic, true).unwrap();
+        let text = mcp_convert_text(&c);
+        assert!(text.contains("completeness=complete"),
+            "MCP convert clean input must say complete: {text}");
+        // (d) optimize budget omission
+        let doc = (0..60).map(|i| format!(
+            "## Section {i}\n\nContent {i} with numbers {} and {} and enough prose to matter here.\n",
+            i * 7 + 1, i * 13 + 2)).collect::<String>();
+        let o = foldmark_core::modes::optimize_bytes(
+            "big.md", doc.as_bytes(),
+            &foldmark_core::modes::OptimizeOptions {
+                budget: Some(300), ..Default::default() }).unwrap();
+        assert!(!o.omitted_sections.is_empty()
+            || o.warnings.iter().any(|w| w.contains("budget")),
+            "fixture must omit: {:?} {:?}", o.omitted_sections, o.warnings);
+        let text = mcp_optimize_text(&o);
+        assert!(text.contains("completeness=incomplete"),
+            "MCP optimize budget omission not marked incomplete: {text}");
+        // (e) JSON surfaces carry completeness
+        let mut idx = Index::new();
+        idx.add_text_document("notes.md", "markdown",
+            "# Congestion\nTCP congestion control uses slow start and \
+             congestion avoidance to probe bottleneck bandwidth.\n");
+        let hits = idx.search_hits_dense("congestion", 5, None);
+        let sj = super::search_json(&idx, &hits).to_string_compact();
+        assert!(sj.contains("\"completeness\""),
+            "search JSON has no completeness verdict: {sj}");
+        let dj = super::documents_json(&idx).to_string_compact();
+        assert!(dj.contains("\"completeness\""),
+            "documents JSON has no completeness verdict: {dj}");
+        let (result, _sid) = super::run_goal(&idx, "congestion", 8000,
+            "test", Vec::new(), Vec::new(), None, "test");
+        let gj = super::goal_json_value(&result).to_string_compact();
+        assert!(gj.contains("\"completeness\""),
+            "goal JSON has no completeness verdict: {gj}");
     }
 
     #[test]

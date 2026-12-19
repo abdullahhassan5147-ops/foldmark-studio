@@ -505,3 +505,71 @@ $("download").addEventListener("click", () => {
   syncInsertLabel();
   invalidate();
 })();
+
+
+/* ---------- Urdu RTL toggle ----------
+   English default; key static strings switch to Urdu with dir=rtl.
+   Dynamic status notes and the package itself stay in their original
+   language (the note under the title says so). No Hindi/Devanagari.
+   Choice persists in extension-local storage only. */
+(() => {
+  const UR = {
+    "lang-note": "کلیدی عنوانات اردو میں ہیں؛ اسٹیٹس پیغامات اور پیکج اپنی اصل زبان میں رہتے ہیں۔",
+    "sub": "فائلیں اندر، حوالہ جات والا ایک پیکج باہر — ChatGPT، Gemini، Claude، Muse یا کسی بھی AI چیٹ کے لیے۔ جب تک آپ پیش نظارہ دیکھ کر منظوری نہ دیں، کچھ بھی داخل یا بھیجا نہیں جاتا۔",
+    "add-h": "فائلیں شامل کریں، یا یہ صفحہ کلپ کریں",
+    "drop": "متن فائلیں یہاں چھوڑیں",
+    "choose": "فائلیں منتخب کریں",
+    "clip": "انتخاب / صفحہ کلپ کریں",
+    "clear": "تمام ذرائع صاف کریں",
+    "from": "پیکج کہاں سے بنے",
+    "goal-h": "مقصد، AI، بجٹ",
+    "goal": "مقصد",
+    "goal-ph": "مثال: خلاصہ کریں کہ یہ فائلیں ٹوکن بجٹ کے بارے میں کیا کہتی ہیں",
+    "target": "AI جسے آپ بھیج رہے ہیں",
+    "budget": "ٹوکن بجٹ (اندازہ)",
+    "preview-h": "پیش نظارہ، پھر منظوری",
+    "preview": "پیکج کا پیش نظارہ",
+    "preview-label": "پیکج کا پیش نظارہ — بانٹنے سے پہلے پڑھیں",
+    "approve": "میں نے یہ پیکج پڑھ لیا ہے اور اسے موجودہ صفحے کے چیٹ خانے میں داخل کرنے کی منظوری دیتا ہوں۔ Foldmark Send نہیں دبائے گا — یہ آپ کا کام رہے گا۔",
+    "copy": "اس کے بجائے نقل کریں",
+    "download": ".md ڈاؤن لوڈ کریں",
+  };
+  const EN = {}, ENPH = {};
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    EN[el.getAttribute("data-i18n")] = el.textContent;
+  });
+  document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+    ENPH[el.getAttribute("data-i18n-ph")] = el.getAttribute("placeholder");
+  });
+  const btn = $("lang-btn");
+  function apply(lang) {
+    const ur = lang === "ur";
+    document.documentElement.lang = ur ? "ur" : "en";
+    document.documentElement.dir = ur ? "rtl" : "ltr";
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const k = el.getAttribute("data-i18n");
+      el.textContent = ur && UR[k] ? UR[k] : (EN[k] != null ? EN[k] : el.textContent);
+    });
+    document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+      const k = el.getAttribute("data-i18n-ph");
+      el.setAttribute("placeholder", ur && UR[k] ? UR[k] : ENPH[k]);
+    });
+    if (btn) {
+      btn.textContent = ur ? "English" : "اردو";
+      btn.setAttribute("aria-pressed", ur ? "true" : "false");
+      btn.setAttribute("aria-label",
+        ur ? "Switch language to English" : "زبان اردو میں بدلیں");
+    }
+    const note = $("lang-note");
+    if (note) note.hidden = !ur;
+    try { api.storage.local.set({ foldmarkLang: lang }); } catch (e) {}
+  }
+  if (btn) btn.addEventListener("click", () =>
+    apply(document.documentElement.lang === "ur" ? "en" : "ur"));
+  (async () => {
+    let saved = null;
+    try { saved = (await api.storage.local.get({ foldmarkLang: null })).foldmarkLang; }
+    catch (e) {}
+    apply(saved === "ur" ? "ur" : "en"); /* English is the default */
+  })();
+})();

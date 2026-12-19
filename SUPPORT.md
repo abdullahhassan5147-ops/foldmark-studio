@@ -30,13 +30,16 @@ answered on the issue. The local private support queue (`foldmark support add/li
 transmits nothing; a hosted private endpoint is designed, not deployed,
 pending maintainer approval. The public warning above stands for GitHub.
 
-## 10.1 specifics that help us help you
+## 10.2 specifics that help us help you
 
 - Which **door** you used: app, CLI, MCP, VS Code, browser extension/
   bookmarklet, Obsidian, or Android share sheet/widget.
 - Which **pack** is installed (`foldmark pack status`: none / MiniLM / multilingual) and, for package problems, the proof
   receipt figures (tokens used/saved, masked count, engine, model token
   profile + margin) — these contain no document content.
+- Package/intent surprises (10.2): tell us the exact goal wording and
+  whether you expected conversion/preservation or selective retrieval,
+  plus corpus size vs budget — intent misrouting is a first-class bug.
 - Token-count surprises: tell us the profile, requested budget and what
   the destination model reported. That feeds the measured error-rate
   table in BENCHMARKS-9.md; accuracy complaints are first-class bugs.

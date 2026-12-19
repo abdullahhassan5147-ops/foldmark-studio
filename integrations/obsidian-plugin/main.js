@@ -4,7 +4,7 @@
 // proof receipt when reported. No network, no telemetry, notes never leave
 // the machine through this plugin. Mobile: CLI unavailable, stated plainly.
 "use strict";
-const { Plugin, Notice, PluginSettingTab, Setting, Modal } = require("obsidian");
+const { Plugin, Notice, PluginSettingTab, Setting, Modal, addIcon } = require("obsidian");
 const { execFile } = require("child_process");
 const path = require("path");
 
@@ -55,10 +55,17 @@ class GoalModal extends Modal {
 
 class FoldmarkPlugin extends Plugin {
   async onload() {
+    addIcon("foldmark",
+      '<rect x="22" y="14" width="62" height="72" rx="4" fill="none" stroke="currentColor" stroke-width="5"/>' +
+      '<rect x="22" y="14" width="14" height="72" fill="currentColor"/>' +
+      '<rect x="44" y="22" width="4" height="56" fill="#a64b1f"/>' +
+      '<g fill="currentColor"><rect x="52" y="34" width="30" height="6" rx="3"/>' +
+      '<rect x="52" y="47" width="24" height="6" rx="3"/>' +
+      '<rect x="52" y="60" width="28" height="6" rx="3"/></g>');
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
     this.statusBar = this.addStatusBarItem();
     this.statusBar.setText("Foldmark");
-    this.addRibbonIcon("bookmark", "Foldmark: build cited package",
+    this.addRibbonIcon("foldmark", "Foldmark: build cited package",
       () => this.buildPackage());
     this.addCommand({ id: "build-package", name: "Build cited context package for a goal",
       callback: () => this.buildPackage() });

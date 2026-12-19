@@ -1,0 +1,18 @@
+# What vsce leaves out of the .vsix. NOTE: bin/ is deliberately NOT ignored —
+# platform-specific builds stage the matching binary at
+# bin/<platform>-<arch>/foldmark[.exe] and it must ship inside the VSIX.
+# Stage ONLY the target platform's bin/<platform>-<arch>/ before packaging
+# (see PUBLISHING.md); other platforms' binaries would bloat the package.
+.vscode/**
+.vscode-test/**
+.vscodeignore
+.gitignore
+PUBLISHING.md
+**/*.vsix
+**/*.map
+**/*.test.js
+test/**
+node_modules/**
+package-lock.json
+npm-debug.log
+bin/.gitkeep

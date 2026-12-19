@@ -1,0 +1,7 @@
+OPENAI_API_KEY=valx1y2z3w4q5r6
+AWS_SECRET_ACCESS_KEY=valx1y2z3w4q5r6
+my_password=valx1y2z3w4
+db_password: valx1y2z3w4
+pwd=valx1y2z3w4
+Bearer  valx1y2z3w4q5r6t7y8u9i0o1p2a3s4 tail
+card 4242.4242.4242.4242 end

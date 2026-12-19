@@ -1,6 +1,11 @@
 [package]
 name = "foldmark-embed"
-version = "10.2.1"
+version = "10.2.2"
 edition = "2021"
 license = "MIT"
-description = "Foldmark pack runtime: dependency-free BERT inference, WordPiece + SentencePiece tokenizers, int8 embedding store and hybrid fusion for optional MiniLM/multilingual packs."
+description = "Foldmark pack runtime: dependency-free BERT inference, WordPiece and SentencePiece tokenizers, int8 embedding store and hybrid fusion for optional MiniLM/multilingual packs."
+repository = "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+homepage = "https://abdullahhassan5147-ops.github.io/foldmark-studio/"
+readme = "README.md"
+keywords = ["embeddings", "bert", "tokenizer", "inference", "wordpiece"]
+categories = ["algorithms", "encoding", "text-processing"]

@@ -1,0 +1,6 @@
+# Bundled foldmark binaries are build artifacts, staged per platform at
+# packaging time (bin/<platform>-<arch>/foldmark[.exe]) — never committed.
+# The root .gitignore already covers *.exe; this covers the Unix binaries too.
+bin/
+*.vsix
+node_modules/

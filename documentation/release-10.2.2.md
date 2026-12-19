@@ -1,0 +1,52 @@
+# Foldmark Studio 10.2.2 — narrowed hardening patch
+
+Narrowed hardening patch. No new features. Council 3/3
+APPROVE-NARROWED; Abdullah go-ahead 2026-12-19. Published first as a
+draft: clean-install smoke of the exact release assets and
+SHA256SUMS verification gate promotion to Latest; rollback is
+10.2.1, which stays Latest until then. BUD02 margin-wins signed
+by Abdullah 2026-12-19.
+
+## Fixed
+- Masking: `Bearer`/`Basic` scheme values split across a newline
+  (`Bearer\n<token>`) are now masked; short same-line Bearer values
+  too. Explicit `credential`/`credentials`/`session_id`/
+  `session-id`/`sessionid`/`cookie`/`set-cookie`/`session`/`auth`
+  assignments (`key = value`, `key: value`, cookie headers) are now
+  masked. Chained pure-alpha split-secret fragments (up to 4
+  continuation lines) are masked.
+- Completeness: a file skipped entirely at index time (empty,
+  corrupt, unsupported, too large) is no longer forgotten — goal,
+  search, documents and daemon status report the corpus incomplete,
+  preservation unknown, confidence capped below "high". Plain
+  archive files (.zip/.rar/.7z/.tar/.gz/.tgz/.bz2/.xz) in an indexed
+  folder are named skipped/unsupported exclusions instead of being
+  silently ignored.
+- Evidence binding: claim-ledger IDs are unique; every number is
+  bound to the exact binary it was measured on.
+
+## Honest limits (read before relying on this)
+- Masking is best-effort and pattern-based, not a guarantee. It can
+  still pass: homoglyph keywords, bare encoded secrets with no
+  keyword or known prefix, short all-letter values after a space,
+  a 5th chained pure-alpha split fragment, pure-lowercase base64
+  after `Basic`, novel token formats. Read a package before pasting
+  it anywhere.
+- No safety claim is made for masking. No <100 ms search claim:
+  Latitude synthetic 1000-doc search warm 162/166 ms cold 315 ms
+  on win 0b257629f745 (<200 pass, <100 MISS). Daemon 7.0 MB idle
+  0.109s/25s=0.436% and 0.172s/25s=0.688% in two windows only; no general <1% claim.
+- Clean-install smoke of the exact local binaries passed
+  (fresh home: version/index/search/convert, secret masked);
+  exact CI release-asset smoke gates Latest promotion.
+  Real-corpus behaviour UNTESTED. Coverage
+  UNMEASURED. Setsid race, macOS scan, OCR rotated corpus open.
+  Selective omission warning loud only at budget>=500.
+- Installer unsigned; Android is excluded from 10.2.2 and remains 10.2.1 on the
+  v10.2.1 release (debug-signed, not a 10.2.2 Android build);
+  npm remains 10.2.1 pointing at published 10.2.1 assets, not
+  refilled in this one-channel release — neither surface is
+  labelled 10.2.2.
+- BUD02 signed margin-wins: exact-fit T=656 upper=624 preserved
+  80.3% loud incomplete, warning says raise budget to at least 759.
+  Hint proven exact in oracle case, not a universal guarantee.

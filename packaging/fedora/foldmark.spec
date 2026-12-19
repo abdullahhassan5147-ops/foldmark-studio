@@ -12,7 +12,7 @@
 %global crate foldmark
 
 Name:           foldmark
-Version:        10.2.1
+Version:        10.2.2
 Release:        1%{?dist}
 Summary:        Local-first context packages for AI chats (offline, no telemetry)
 License:        MIT
@@ -54,7 +54,7 @@ install -D -m 0644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 %license %{_licensedir}/%{name}/LICENSE
 
 %changelog
-* Sat Dec 19 2026 Abdullah Hassan <maintainer> - 10.2.1-1
+* Sat Dec 19 2026 Abdullah Hassan <maintainer> - 10.2.2-1
 - Processing Intelligence release.
 
 * Sat Dec 19 2026 Abdullah Hassan <maintainer> - 10.1.0-1

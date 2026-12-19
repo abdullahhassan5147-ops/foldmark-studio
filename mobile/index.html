@@ -22,7 +22,7 @@ header{padding:22px 0 14px;border-bottom:3px double var(--ink)}
 .wordmark{font-family:var(--serif);font-size:26px;font-weight:700;letter-spacing:-.01em}
 .wordmark .fold{color:var(--green)}
 .version{font-family:var(--mono);font-size:11px;border:1px solid var(--line);
-  border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:3px;color:var(--muted)}
+  border-radius:999px;padding:2px 8px;margin-inline-start:8px;vertical-align:3px;color:var(--muted)}
 .tagline{font-family:var(--serif);font-style:italic;color:var(--muted);margin-top:2px}
 h1{font-family:var(--serif);font-size:30px;line-height:1.18;letter-spacing:-.015em;margin:26px 0 10px}
 h1 em{color:var(--green)}
@@ -57,12 +57,12 @@ label{display:block;font-size:12px;font-weight:700;letter-spacing:.09em;text-tra
 .meter{height:10px;background:var(--line-soft);border-radius:5px;overflow:hidden;margin:10px 0 6px}
 .meter i{display:block;height:100%;background:var(--green);width:0;transition:width .35s ease}
 .meter-note{font-size:13px;color:var(--muted)}
-.evidence{background:var(--sheet);border:1px solid var(--line);border-left:3px solid var(--green);
+.evidence{background:var(--sheet);border:1px solid var(--line);border-inline-start:3px solid var(--green);
   border-radius:8px;padding:14px 16px;margin:12px 0}
 .evidence .cite{font-family:var(--mono);font-size:12.5px;color:var(--green-deep);overflow-wrap:anywhere}
 .evidence .why{font-size:13px;color:var(--muted);margin-top:6px}
 .evidence p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
-.omitted{border-left:3px solid var(--rust);padding:8px 0 8px 14px;margin:10px 0;color:#3d372c}
+.omitted{border-inline-start:3px solid var(--rust);padding:8px 0;padding-inline-start:14px;margin:10px 0;color:#3d372c}
 .omitted .cite{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 .omitted .reason{color:var(--rust);font-size:13.5px}
 pre.package{background:var(--sheet);border:1px solid var(--line);border-radius:10px;
@@ -79,46 +79,57 @@ footer{margin-top:44px;border-top:3px double var(--ink);padding-top:14px;color:v
 [hidden]{display:none!important}
 #status-line{font-size:14px;color:var(--muted);margin-top:10px;min-height:1.4em}
 html,body{overflow-x:hidden}*{box-sizing:border-box}img,pre,table{max-width:100%}
+/* Urdu RTL: mirror with logical properties above; code/numbers/citations
+   stay LTR. Nastaliq needs tall line-height and no letter-spacing. */
+#lang-btn{min-height:44px;padding:8px 14px;margin-inline-start:10px;font-size:14px}
+[dir="rtl"] body{font-family:"Noto Nastaliq Urdu",var(--sans);line-height:2}
+[dir="rtl"] h1,[dir="rtl"] h2{line-height:1.9}
+[dir="rtl"] label{letter-spacing:0;text-transform:none;font-size:14px}
+[dir="rtl"] button,[dir="rtl"] .file-btn{font-family:"Noto Nastaliq Urdu",var(--sans)}
+[dir="rtl"] pre.package,[dir="rtl"] .cite,[dir="rtl"] input[type="number"],
+[dir="rtl"] .version,[dir="rtl"] #manifest{direction:ltr;text-align:left}
+[dir="rtl"] .stat span{letter-spacing:0}
 </style>
 </head>
 <body>
 <header>
-  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.2</span>
-  <div class="tagline">Your files, ready for any AI — without leaving this phone.</div>
+  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.2</span><button id="lang-btn" type="button" class="quiet" aria-pressed="false" aria-label="زبان اردو میں بدلیں">اردو</button>
+  <div class="tagline" data-i18n="tagline">Your files, ready for any AI — without leaving this phone.</div>
+  <p class="small" id="lang-note" data-i18n="lang-note" hidden>Key headings are in Urdu; detailed copy and status messages are still in English.</p>
 </header>
 
-<h1>State the goal. Get back only what matters, <em>with receipts.</em></h1>
-<p class="lede">Pick files from this phone. Foldmark reads them here, on the device,
+<h1><span data-i18n="h1a">State the goal. Get back only what matters,</span> <em data-i18n="h1b">with receipts.</em></h1>
+<p class="lede" data-i18n="lede">Pick files from this phone. Foldmark reads them here, on the device,
 picks the passages that bear on your goal, and assembles one cited package that fits
 the token budget you set. Nothing is uploaded. This app has no internet permission.</p>
 
 <section aria-labelledby="h-files">
-  <div class="sec-head"><span class="sec-num">1.</span><h2 id="h-files">Your files</h2></div>
-  <p class="sec-note">Documents, PDFs, spreadsheets, slides, e-books, code and plain text.
+  <div class="sec-head"><span class="sec-num">1.</span><h2 id="h-files" data-i18n="files-h">Your files</h2></div>
+  <p class="sec-note" data-i18n="files-note">Documents, PDFs, spreadsheets, slides, e-books, code and plain text.
   Files are read on this phone and never leave it.</p>
-  <button class="file-btn" id="choose" type="button">Choose files</button>
+  <button class="file-btn" id="choose" type="button" data-i18n="choose">Choose files</button>
   <input id="picker" type="file" multiple hidden
     accept=".md,.txt,.pdf,.docx,.odt,.xlsx,.ods,.pptx,.odp,.epub,.csv,.tsv,.json,.html,.py,.js,.ts,.rs,.java,.c,.cpp,.h,.css,.xml,.log,.eml">
   <div class="stats" id="stats" hidden>
-    <div class="stat"><b id="st-docs">0</b><span>Documents</span></div>
-    <div class="stat"><b id="st-chunks">0</b><span>Passages</span></div>
-    <div class="stat"><b id="st-tokens">0</b><span>Tokens</span></div>
+    <div class="stat"><b id="st-docs">0</b><span data-i18n="documents">Documents</span></div>
+    <div class="stat"><b id="st-chunks">0</b><span data-i18n="passages">Passages</span></div>
+    <div class="stat"><b id="st-tokens">0</b><span data-i18n="tokens">Tokens</span></div>
   </div>
   <div id="doc-list"></div>
   <p id="status-line" role="status"></p>
 </section>
 
 <section aria-labelledby="h-goal">
-  <div class="sec-head"><span class="sec-num">2.</span><h2 id="h-goal">Your goal</h2></div>
-  <label for="goal">What do you want the AI to do?</label>
-  <textarea id="goal" placeholder="e.g. Explain the watering schedule and what to change in winter"></textarea>
+  <div class="sec-head"><span class="sec-num">2.</span><h2 id="h-goal" data-i18n="goal-h">Your goal</h2></div>
+  <label for="goal" data-i18n="goal-label">What do you want the AI to do?</label>
+  <textarea id="goal" data-i18n-ph="goal-ph" placeholder="e.g. Explain the watering schedule and what to change in winter"></textarea>
   <div class="row">
     <div>
-      <label for="budget">Token budget</label>
+      <label for="budget" data-i18n="budget">Token budget</label>
       <input id="budget" type="number" value="8000" min="200" step="100" inputmode="numeric">
     </div>
     <div>
-      <label for="preset">Preset</label>
+      <label for="preset" data-i18n="preset">Preset</label>
       <select id="preset">
         <option value="2000">Small — 2,000</option>
         <option value="8000" selected>Standard — 8,000</option>
@@ -128,7 +139,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
     </div>
   </div>
   <div>
-      <label for="profile">Destination AI (token profile)</label>
+      <label for="profile" data-i18n="profile">Destination AI (token profile)</label>
       <select id="profile">
         <option value="generic" data-margin="15" selected>Any AI — conservative (15% margin)</option>
         <option value="gpt-o200k" data-margin="0">ChatGPT / OpenAI (exact BPE, 0% margin)</option>
@@ -139,34 +150,34 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
     </div>
   <p class="small" id="budget-note">A firm ceiling against the profile's own count, not a target. The safety margin is withheld before assembly; a vendor count on a short text can still differ. Smaller budgets force harder choices.</p>
   <div class="actions">
-    <button id="prepare" type="button">Prepare the package</button>
+    <button id="prepare" type="button" data-i18n="prepare">Prepare the package</button>
   </div>
 </section>
 
 <section id="result" class="hidden" aria-labelledby="h-package">
-  <div class="sec-head"><span class="sec-num">3.</span><h2 id="h-package">The package</h2></div>
+  <div class="sec-head"><span class="sec-num">3.</span><h2 id="h-package" data-i18n="package-h">The package</h2></div>
   <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
   <p class="meter-note" id="meter-note" role="status" aria-live="polite"></p>
   <p class="warn" id="low-confidence" role="alert" hidden></p>
   <div class="actions">
-    <button id="copy" type="button">Copy package</button>
-    <button id="share" type="button" class="quiet">Share</button>
-    <button id="download" type="button" class="quiet">Save .md</button>
+    <button id="copy" type="button" data-i18n="copy">Copy package</button>
+    <button id="share" type="button" class="quiet" data-i18n="share">Share</button>
+    <button id="download" type="button" class="quiet" data-i18n="download">Save .md</button>
   </div>
   <p class="small" id="manifest"></p>
   <div id="evidence"></div>
   <div id="omitted-wrap" class="hidden">
-    <h2 style="font-size:18px;margin-top:26px">Left out, and why</h2>
+    <h2 style="font-size:18px;margin-top:26px" data-i18n="left-out">Left out, and why</h2>
     <div id="omitted"></div>
   </div>
   <details>
-    <summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600">Read the exact package text</summary>
+    <summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600" data-i18n="read-package">Read the exact package text</summary>
     <pre class="package" id="package-text"></pre>
   </details>
 </section>
 
 <section aria-labelledby="h-support">
-  <div class="sec-head"><span class="sec-num" id="support-num">3.</span><h2 id="h-support">Complaints &amp; support</h2></div>
+  <div class="sec-head"><span class="sec-num" id="support-num">3.</span><h2 id="h-support" data-i18n="support-h">Complaints &amp; support</h2></div>
   <p class="sec-note">Something wrong, confusing or missing? Tell us. Complaints are
   checked regularly (aim: every few hours; best-effort), verified, and genuine problems are fixed as soon as
   possible. Support is the first priority, not an afterthought.</p>
@@ -186,7 +197,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
   <p class="small" id="c-note"></p>
 </section>
 
-<footer>
+<footer data-i18n="footer">
   Foldmark Studio 10.2.1 for Android. One Rust core, compiled to WebAssembly,
   running entirely on this phone. No account, no cloud, no telemetry.
 </footer>
@@ -333,8 +344,9 @@ async function copyText(text, btn, doneLabel) {
   catch (e) { $("meter-note").textContent = "Copy failed — select the package text below and copy it manually."; return false; }
 }
 $("copy").addEventListener("click", async () => {
-  if (await copyText(lastPackage, $("copy"), "Copied"))
-    setTimeout(() => $("copy").textContent = "Copy package", 1600);
+  const ur = document.documentElement.lang === "ur";
+  if (await copyText(lastPackage, $("copy"), ur ? "نقل ہو گیا" : "Copied"))
+    setTimeout(() => $("copy").textContent = ur ? "پیکج نقل کریں" : "Copy package", 1600);
 });
 $("share").addEventListener("click", async () => {
   try {
@@ -375,6 +387,63 @@ $("c-copy").addEventListener("click", async () => {
 });
 
 initEngine().then(ok => { if (ok) refreshStats(); });
+</script>
+
+<script>
+/* Urdu RTL toggle (same pattern as docs/index.html): English default,
+   key interface strings in Urdu with dir=rtl; long-form copy and dynamic
+   status messages stay English and the note under the header says so.
+   No Hindi/Devanagari. Choice persists locally only. */
+(function(){
+"use strict";
+var UR = {
+ "tagline":"آپ کی فائلیں، ہر AI کے لیے تیار — اس فون سے باہر گئے بغیر۔",
+ "lang-note":"کلیدی عنوانات اردو میں ہیں؛ تفصیلی متن اور اسٹیٹس پیغامات ابھی انگریزی میں ہیں۔",
+ "h1a":"مقصد بتائیں۔ صرف اہم حصے واپس پائیں،","h1b":"ثبوت کے ساتھ۔",
+ "lede":"اس فون سے فائلیں منتخب کریں۔ Foldmark انہیں یہیں، اسی آلے پر پڑھتا ہے، آپ کے مقصد سے متعلق حصے چنتا ہے، اور حوالہ جات والا ایک پیکج بناتا ہے جو آپ کے مقرر کردہ ٹوکن بجٹ میں آتا ہے۔ کچھ بھی اپ لوڈ نہیں ہوتا۔ اس ایپ کو انٹرنیٹ کی اجازت نہیں ہے۔",
+ "files-h":"آپ کی فائلیں",
+ "files-note":"دستاویزات، PDF، اسپریڈشیٹ، سلائیڈز، ای بکس، کوڈ اور سادہ متن۔ فائلیں اس فون پر پڑھی جاتی ہیں اور کبھی اس سے باہر نہیں جاتیں۔",
+ "choose":"فائلیں منتخب کریں","documents":"دستاویزات","passages":"حصے","tokens":"ٹوکن",
+ "goal-h":"آپ کا مقصد","goal-label":"آپ AI سے کیا کروانا چاہتے ہیں؟",
+ "goal-ph":"مثال: آبپاشی کا شیڈول سمجھائیں اور سردیوں میں کیا بدلنا ہے",
+ "budget":"ٹوکن بجٹ","preset":"پیش سیٹ","profile":"منزل AI (ٹوکن پروفائل)",
+ "prepare":"پیکج تیار کریں","package-h":"پیکج","copy":"پیکج نقل کریں",
+ "share":"بانٹیں","download":".md محفوظ کریں","left-out":"چھوڑا گیا، اور کیوں",
+ "read-package":"اصل پیکج کا متن پڑھیں","support-h":"شکایات اور مدد",
+ "footer":"Android کے لیے Foldmark Studio 10.2.1۔ ایک Rust کور، WebAssembly میں، مکمل طور پر اس فون پر چل رہا ہے۔ کوئی اکاؤنٹ نہیں، کوئی کلاؤڈ نہیں، کوئی ٹیلی میٹری نہیں۔"
+};
+var EN = {}, ENPH = {};
+document.querySelectorAll("[data-i18n]").forEach(function(el){
+  EN[el.getAttribute("data-i18n")] = el.textContent; });
+document.querySelectorAll("[data-i18n-ph]").forEach(function(el){
+  ENPH[el.getAttribute("data-i18n-ph")] = el.getAttribute("placeholder"); });
+var btn = document.getElementById("lang-btn");
+function apply(lang){
+  var ur = lang === "ur";
+  document.documentElement.lang = ur ? "ur" : "en";
+  document.documentElement.dir = ur ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(function(el){
+    var k = el.getAttribute("data-i18n");
+    el.textContent = ur && UR[k] ? UR[k] : (EN[k] != null ? EN[k] : el.textContent);
+  });
+  document.querySelectorAll("[data-i18n-ph]").forEach(function(el){
+    var k = el.getAttribute("data-i18n-ph");
+    el.setAttribute("placeholder", ur && UR[k] ? UR[k] : ENPH[k]);
+  });
+  if(btn){ btn.textContent = ur ? "English" : "اردو";
+    btn.setAttribute("aria-pressed", ur ? "true" : "false");
+    btn.setAttribute("aria-label", ur ? "Switch language to English" : "زبان اردو میں بدلیں"); }
+  var note = document.getElementById("lang-note");
+  if(note) note.hidden = !ur;
+  try{ localStorage.setItem("foldmark-lang", lang); }catch(e){}
+}
+if(btn) btn.addEventListener("click", function(){
+  apply(document.documentElement.lang === "ur" ? "en" : "ur");
+});
+var saved = null;
+try{ saved = localStorage.getItem("foldmark-lang"); }catch(e){}
+apply(saved === "ur" ? "ur" : "en"); /* English is the default */
+})();
 </script>
 </body>
 </html>

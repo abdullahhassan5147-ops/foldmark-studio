@@ -16,8 +16,34 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Stage the embedded UI into OUT_DIR as `index.html`.
+///
+/// Canonical source is the workspace-root `ui/index.html`; the copy at
+/// `crates/foldmark/ui/index.html` exists so the published .crate is
+/// self-contained (crates.io cannot include files outside the crate).
+/// Workspace builds always use the canonical file, so the packaged copy
+/// can never silently shadow a newer UI; tools/check-consistency.py
+/// enforces the two copies are byte-identical before release.
+fn stage_ui_html() {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let candidates = [
+        manifest_dir.join("../../ui/index.html"),
+        manifest_dir.join("ui/index.html"),
+    ];
+    for candidate in &candidates {
+        println!("cargo:rerun-if-changed={}", candidate.display());
+    }
+    let source = candidates
+        .iter()
+        .find(|p| p.exists())
+        .expect("ui/index.html not found in workspace root or crate ui/ directory");
+    fs::copy(source, out_dir.join("index.html")).expect("failed to stage ui/index.html");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    stage_ui_html();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

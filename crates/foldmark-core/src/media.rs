@@ -7,7 +7,7 @@
 //! it readable at the lowest cost. Advice only — nothing is
 //! rewritten unless the user explicitly asks for a resized copy.
 
-use crate::extract::{image_dimensions_pub, image_metadata_text, ocr_status, run_ocr_outcome, vision_token_estimate, OcrOutcome};
+use crate::extract::{image_dimensions_pub, image_metadata_text, mask_secrets, ocr_status, run_ocr_outcome, vision_token_estimate, OcrOutcome};
 
 /// Single recommended long side everywhere (extract tip, resize
 /// plan, UI): 1568 keeps diagram text readable (Claude cap) and
@@ -43,7 +43,7 @@ pub struct ImagePlan {
     pub recommended: Option<ResizeOption>,
     pub metadata_text: String,
     pub ocr_text: Option<String>,
-    /// "available" | "missing" | "disabled" | "no_text" | "not_run"
+    /// "available" | "missing" | "disabled" | "no_text" | "timeout" | "not_run"
     pub ocr_status: &'static str,
     /// Token cost of the text representation, when text exists.
     pub text_tokens: Option<usize>,
@@ -87,6 +87,14 @@ pub fn resize_options(w: u32, h: u32) -> Vec<ResizeOption> {
 }
 
 pub fn plan_image(name: &str, bytes: &[u8], profile: ModelProfile, run_ocr: bool) -> ImagePlan {
+    let ocr = if run_ocr { Some(run_ocr_outcome(bytes)) } else { None };
+    plan_image_with_ocr(name, bytes, profile, ocr)
+}
+
+/// Plan with a precomputed OCR outcome (None = status probe only).
+/// Split out so timeout advice is testable without a hung tesseract.
+pub fn plan_image_with_ocr(name: &str, bytes: &[u8], profile: ModelProfile,
+                           ocr: Option<OcrOutcome>) -> ImagePlan {
     let (w, h, fmt) = image_dimensions_pub(bytes).unwrap_or((0, 0, "unknown"));
     let estimates = vision_estimates(w, h);
     let options = resize_options(w, h);
@@ -98,13 +106,19 @@ pub fn plan_image(name: &str, bytes: &[u8], profile: ModelProfile, run_ocr: bool
         options.iter()
             .find(|o| o.width.max(o.height) == RECOMMENDED_LONG_SIDE).cloned()
     } else { None };
-    let metadata_text = image_metadata_text(bytes);
-    let (ocr_text, ocr_status) = if run_ocr {
-        match run_ocr_outcome(bytes) {
-            OcrOutcome::Text(t) => (Some(t), "available"),
+    // B2-a: plan name/metadata/OCR text are emitted to CLI/MCP JSON;
+    // mask filename and embedded secrets like every other surface.
+    let metadata_text = mask_secrets(&image_metadata_text(bytes));
+    let (ocr_text, ocr_status) = if let Some(outcome) = ocr {
+        match outcome {
+            OcrOutcome::Text(t) => (Some(mask_secrets(&t)), "available"),
             OcrOutcome::Missing => (None, "missing"),
             OcrOutcome::NoText => (None, "no_text"),
             OcrOutcome::Disabled => (None, "disabled"),
+            OcrOutcome::Timeout => (None, "timeout"),
+            OcrOutcome::Failed => (None, "failed"),
+            OcrOutcome::TextUnreliable(t) =>
+                (Some(mask_secrets(&t)), "available_unreliable"),
         }
     } else { (None, ocr_status()) };
     let text_repr = [metadata_text.as_str(), ocr_text.as_deref().unwrap_or("")].join("\n");
@@ -136,12 +150,18 @@ pub fn plan_image(name: &str, bytes: &[u8], profile: ModelProfile, run_ocr: bool
     }
     if ocr_status == "missing" {
         advice.push("WARNING ocr_missing: tesseract not installed — image text was NOT read and this image will NOT be indexed (no placeholder). Install tesseract (eng+urd) or the bundled OCR pack.".into());
+    } else if ocr_status == "timeout" {
+        // B3-b: timeout was invisible in advice (CLI prints advice
+        // only) and misread as "no text found".
+        advice.push("WARNING ocr_timeout: tesseract exceeded its time budget and was killed — image text was NOT read. Retry, or check the OCR installation; this is not 'no text found'.".into());
+    } else if ocr_status == "disabled" {
+        advice.push("WARNING ocr_disabled: OCR disabled via FOLDMARK_OCR=0 — image text was NOT read.".into());
     } else if ocr_text.is_none() && metadata_text.trim().is_empty() {
         advice.push("No embedded/OCR text found. Send the resized image to a vision model instead.".into());
     }
     advice.push("Estimates are labelled per family; only the text token count uses your selected profile.".into());
     ImagePlan {
-        name: name.to_string(), format: fmt.to_string(), width: w, height: h,
+        name: mask_secrets(name), format: fmt.to_string(), width: w, height: h,
         bytes: bytes.len(), estimates, resize_options: options, recommended,
         metadata_text, ocr_text, ocr_status, text_tokens, advice,
     }
@@ -196,4 +216,26 @@ mod tests {
         assert!(plan.resize_options.is_empty());
         assert!(plan.recommended.is_none());
     }
+    #[test]
+    fn plan_timeout_advice_and_name_masked() {
+        // B3-b: timeout advice was absent (misread as no text);
+        // B2-a: plan name leaked filename secret.
+        let bytes = png(800, 600, Some(("Description",
+            "Architecture diagram with gateway and database queue workers")));
+        for meta in [Some(bytes.clone()), None] {
+            let b = meta.unwrap_or_else(|| png(800, 600, None));
+            let plan = plan_image_with_ocr(
+                "api_key=filenameSecret123.png", &b,
+                ModelProfile::Generic, Some(OcrOutcome::Timeout));
+            assert_eq!(plan.ocr_status, "timeout");
+            assert!(plan.advice.iter().any(|a| a.contains("ocr_timeout")),
+                "timeout advice missing: {:?}", plan.advice);
+            assert!(!plan.advice.iter().any(|a|
+                a.contains("No embedded/OCR text found")),
+                "timeout mislabelled as no-text: {:?}", plan.advice);
+            assert!(!plan.name.contains("filenameSecret123"),
+                "plan name leaked: {}", plan.name);
+        }
+    }
+
 }

@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:03,000
+Foldmark on your computer — your files stay local.
+No account, no cloud, no telemetry.
+
+2
+00:00:03,000 --> 00:00:06,000
+State a goal and a token budget. Get one cited package —
+and preview it before sharing anything.
+
+3
+00:00:06,000 --> 00:00:09,000
+See what was included, what was left out, and why.
+You approve; Foldmark never presses Send.
+
+4
+00:00:09,000 --> 00:00:12,000
+English and Urdu, with proper right-to-left layout.
+
+5
+00:00:12,000 --> 00:00:15,000
+Free and open source.
+Paste the package into any AI chat yourself.

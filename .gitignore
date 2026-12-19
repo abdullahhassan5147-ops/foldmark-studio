@@ -15,3 +15,7 @@ packaging/store-assets/*.zip
 
 # npm pack output
 *.tgz
+
+# harness timestamped evidence (latest.json is tracked)
+harness/evidence/evidence-*.json
+__pycache__/

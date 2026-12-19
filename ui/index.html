@@ -856,7 +856,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
 
           <div class="field">
             <label class="flabel" for="c-version">Foldmark version</label>
-            <input type="text" id="c-version" value="10.2.1" autocomplete="off" spellcheck="false">
+            <input type="text" id="c-version" value="10.2.2" autocomplete="off" spellcheck="false">
             <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
           </div>
 
@@ -1113,6 +1113,13 @@ function renderStatus(s){
     : "<li>None yet — add a folder below.</li>";
 }
 
+function completenessNote(c){
+  if(!c) return "";
+  if(c.complete) return "complete";
+  const ev = Array.isArray(c.events) ? c.events.length : 0;
+  return "INCOMPLETE (" + ev + " loss event" + (ev===1?"":"s") +
+    (c.overflow ? ", +" + c.overflow + " overflow" : "") + ")";
+}
 function renderSteps(){}
 function renderDocs(){
   const q = $("doc-filter").value.trim().toLowerCase();
@@ -1128,6 +1135,8 @@ function renderDocs(){
         <span class="kind">${esc(d.kind||"file")}</span>
         <span>${fmt(d.chunks)} chunks</span><span>${fmt(d.tokens)} tok</span>
         <span>${ago(d.modified_secs)}</span>
+        ${d.completeness && !d.completeness.complete
+          ? `<span class="kind" title="${esc((d.warnings||[]).join(" "))}">${esc(completenessNote(d.completeness))}</span>` : ""}
         <span class="toggles">
           <button type="button" class="tog" data-pin="${esc(d.id)}" aria-pressed="${pinned.has(d.id)}"
             aria-label="Pin ${esc(d.title||d.path)}">Pin</button>
@@ -1191,7 +1200,9 @@ $("index-btn").addEventListener("click", async () => {
     note.className = "note " + (warns.length ? "err" : "ok");
     note.textContent = `Done in ${fmt(r.ms)} ms — ${fmt(r.indexed)} indexed, ${fmt(r.unchanged)} unchanged, ${fmt(r.skipped)} skipped.` +
       (r.ocr_missing ? ` ${fmt(r.ocr_missing)} image(s) NOT indexed: tesseract missing (ocr_missing).` : "") +
-      (warns.length ? " " + warns.slice(0,3).join(" ") : "");
+      (warns.length ? " " + warns.slice(0,3).join(" ") : "") +
+      (r.completeness ? " " + completenessNote(r.completeness) + "." : "") +
+      (r.warnings_overflow ? " (+" + r.warnings_overflow + " more warnings)" : "");
     saveRecent({goal:"Indexed folder: " + path, source:"folder", path});
     $("index-path").value = "";
     await refresh();
@@ -1223,6 +1234,8 @@ $("search-form").addEventListener("submit", async e => {
     ${h.heading ? `<div style="font-weight:600;font-size:13.5px">${esc(h.heading)}</div>` : ""}
     <p class="snip">${esc(h.snippet||"")}</p>
     ${(h.why&&h.why.length) ? `<div class="why">${esc(h.why.join(" · "))} · score ${Number(h.score).toFixed(2)}</div>` : ""}
+    ${h.completeness && !h.completeness.complete
+      ? `<div class="why">${esc(completenessNote(h.completeness))}: ${esc((h.warnings||[]).join(" "))}</div>` : ""}
   </li>`).join("");
 });
 
@@ -1372,6 +1385,10 @@ function renderReceipt(r){
              (margin == null ? "" : " · " + fmt(margin) + "%"),
            lastProfile ? fmt(lastProfile.effective_budget) + " effective of " +
              fmt(lastProfile.requested_budget) + " requested" : "safety margin withheld") +
+      cell("completeness","Completeness",
+           esc(r.completeness ? completenessNote(r.completeness) : "not reported"),
+           (r.warnings && r.warnings.length)
+             ? esc(r.warnings.slice(0,3).join(" ")) : "no loss warnings") +
       cell("engine","Engine", esc(engine == null ? "—" : engine),
            [latency != null ? fmt(latency) + " ms" : "", citeCheck ? "citations: " + esc(citeCheck) : ""].filter(Boolean).join(" · ")) +
       "</dl>";

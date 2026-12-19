@@ -1,0 +1,97 @@
+{
+  "finished_unix": 1797703381,
+  "binary_sha256": "fcbccd3714ef45ea02ac80250445d2172cc68513c2ab0fe80c54bf6a27a7e2e2",
+  "source_manifest_sha256": "9fbc968729ddf684c5f4e06dd56d14b0da4a8b03889055b5ec31c0395e4da898",
+  "modules": [
+    {
+      "module": "benchmark_regression",
+      "pass": true,
+      "detail": "optimize 2000 reps 0.15s rc=0 (VM timing, not Latitude proof)"
+    },
+    {
+      "module": "budget_oracle",
+      "pass": true,
+      "detail": "BUD02 T=656 upper=624 preserved=80.3 loud=True hint=True"
+    },
+    {
+      "module": "clean_install",
+      "pass": null,
+      "detail": "SKIP clean-machine install owed on Latitude; VM binary exists=True"
+    },
+    {
+      "module": "coverage",
+      "pass": null,
+      "detail": "SKIP cargo-llvm-cov absent; coverage UNMEASURED"
+    },
+    {
+      "module": "crash_recovery",
+      "pass": true,
+      "detail": "corrupt index loud rc=1"
+    },
+    {
+      "module": "deps_audit",
+      "pass": true,
+      "detail": "39 packages in Cargo.lock (growth gate 60; zip/flate2/wasm-bindgen present); licence/vuln audit needs cargo-deny/audit if deps grow"
+    },
+    {
+      "module": "determinism",
+      "pass": true,
+      "detail": "optimize twice byte-identical=True"
+    },
+    {
+      "module": "distribution_pins",
+      "pass": true,
+      "detail": "unfilled pins: none"
+    },
+    {
+      "module": "docs_claim",
+      "pass": true,
+      "detail": "unbacked claim patterns in README: none"
+    },
+    {
+      "module": "fuzz_property",
+      "pass": true,
+      "detail": "30 random binary converts, no panic/hang"
+    },
+    {
+      "module": "masking_corpus",
+      "pass": true,
+      "detail": "leaked=[]"
+    },
+    {
+      "module": "migration",
+      "pass": true,
+      "detail": "FM7/FM8/FM9 migration paths present in lib.rs (behavioural corpus owed)"
+    },
+    {
+      "module": "mutation",
+      "pass": true,
+      "detail": "stale-evidence + gate-fail paths present; live mutation proven by verify tamper test"
+    },
+    {
+      "module": "ocr_corpus",
+      "pass": true,
+      "detail": "O6 lang scoring rc=0 correct=True"
+    },
+    {
+      "module": "platform_parity",
+      "pass": true,
+      "detail": "WASM parity PASS search+goal"
+    },
+    {
+      "module": "resource_caps",
+      "pass": true,
+      "detail": "1MB single-line optimize rc=0"
+    },
+    {
+      "module": "ui_a11y",
+      "pass": true,
+      "detail": "aria present=True lang present=True; screenshot gate owed"
+    }
+  ],
+  "summary": {
+    "pass": 15,
+    "fail": 0,
+    "skip": 2
+  }
+}

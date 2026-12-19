@@ -17,9 +17,19 @@ the person installing or operating it.**
   data directory (`foldmark status` shows where; `FOLDMARK_HOME`
   overrides). The audit log records time, tool, goal, budget, token
   counts and hashes — never document content.
-- Secret/PII masking is pattern-based and runs before packaging. It is a
-  safety net, not a guarantee: read a package before pasting it anywhere,
-  and remember the receiving chat's terms apply to what you paste.
+- Secret/PII masking is best-effort, pattern-based, and runs before
+  packaging across content, titles, paths, source names, citations and
+  JSON/receipt surfaces (receipts carry counts, never values). Known
+  shapes are covered, including encoded/markup-split/split-secret
+  variants within bounded spans, `Bearer`/`Basic` scheme values split
+  across a newline, and explicit `credential`/`session_id`/`cookie`/
+  `session`/`auth` assignments; homoglyph keywords, bare encoded
+  secrets with no keyword or known prefix, short all-letter values
+  after a space, a 5th chained pure-alpha split fragment,
+  pure-lowercase base64 after `Basic`, and novel token formats can
+  pass. It is a safety net,
+  not a guarantee: read a package before pasting it anywhere, and
+  remember the receiving chat's terms apply to what you paste.
 
 ## The only outbound paths — all explicit, all yours
 

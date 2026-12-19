@@ -9,7 +9,7 @@ same commands run on a developer machine and on a GitHub-hosted runner.
 | Artifact | What it is |
 |---|---|
 | `foldmark.exe` | Single-file Windows x86_64 binary (CLI + daemon/UI + MCP, UI embedded). No DLLs to install: the MinGW CRT is statically linked and only Windows system DLLs are used. |
-| `Foldmark-Studio-10.2.1-Setup.exe` | NSIS installer. Per-user install to `%LOCALAPPDATA%\Programs\Foldmark Studio`, **no administrator rights needed**. Start Menu shortcuts (app = daemon + browser, daemon console, command-line help, README, uninstall), registered uninstaller in Settings → Apps, optional user-PATH entry and desktop shortcut, and a default-on OCR component (bundled tesseract eng+urd, hash-verified at runtime; see `documentation/ocr-pack.md`). Uninstall never touches your Foldmark data directory (index/data; see `foldmark status`). |
+| `Foldmark-Studio-10.2.2-Setup.exe` | NSIS installer. Per-user install to `%LOCALAPPDATA%\Programs\Foldmark Studio`, **no administrator rights needed**. Start Menu shortcuts (app = daemon + browser, daemon console, command-line help, README, uninstall), registered uninstaller in Settings → Apps, optional user-PATH entry and desktop shortcut, and a default-on OCR component (bundled tesseract eng+urd, hash-verified at runtime; see `documentation/ocr-pack.md`). Uninstall never touches your Foldmark data directory (index/data; see `foldmark status`). |
 
 | `foldmark-ocr-eng-urd-windows-x64.zip` | The same OCR pack as a separate asset: unzip beside `foldmark.exe` (creates `ocr\`). Built from SHA-256-pinned tesseract/leptonica/zlib/libpng/libjpeg-turbo sources + tessdata_fast eng/urd by `tools/build-ocr-pack-windows.sh`; only Windows system DLLs needed. |
 

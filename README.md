@@ -1,4 +1,4 @@
-# Foldmark Studio 10.2.1
+# Foldmark Studio 10.2.2
 
 > **Release status (2026-12-19): [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) is the Latest
 > release**, published 2026-12-19 (tag `v10.2.1`, commit `8684cb8`,
@@ -13,7 +13,7 @@
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
 **[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** ·
+**[⬇ Android APK 10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)** (Android remains 10.2.1; excluded from 10.2.2) ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
 **[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
@@ -188,8 +188,8 @@ modified in place.
 
 ### Windows installer
 
-Download **`Foldmark-Studio-10.2.1-Setup.exe`** from the
-[v10.2.1 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (Latest)
+Download **`Foldmark-Studio-10.2.2-Setup.exe`** from the
+[v10.2.2 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.2) (prerelease until exact-asset smoke; 10.2.1 remains Latest until promotion)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
 recognised, not that the file is known to be harmful. From the official
@@ -285,7 +285,7 @@ path if `foldmark` is not on its `PATH`):
 | `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
 | `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
 | `foldmark sessions` | Agent sessions and delta state. |
-| `foldmark version` | Prints `foldmark 10.2.1` (`--version`, `-V` also work). |
+| `foldmark version` | Prints `foldmark 10.2.2` (`--version`, `-V` also work). |
 | `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
 Reference: [documentation/cli.md](documentation/cli.md) ·
@@ -313,8 +313,8 @@ machine, release build, three runs. Full method and trade-offs:
 | Binary | ~740 KB | 997 KB | larger (more extraction/UI) |
 | Android APK | — | ~180 KB, zero permissions | new |
 
-Historical table above is the 7.0 record. Current (10.2.1, Latest since 2026-12-19,
-2026-12-19): 110 `#[test]` functions (98 core + 8 embed + 4 binary;
+Historical table above is the 7.0 record. Current tree (10.2.2 narrowed hardening, prerelease until exact-asset
+smoke; 10.2.1 remains Latest until promotion): 164 `#[test]` functions (149 core + 8 embed + 7 binary;
 WASM not unit-tested) — count is static, pass status is CI's word,
 not this line's; built-in eval
 302/302 (`foldmark eval`) on our self-authored question set (not
@@ -397,8 +397,20 @@ not include passwords, private documents, or personal details. Full guide:
   second; we say so plainly rather than claim otherwise.
 - Files with under ~30 characters of extractable text are skipped as too
   small to cite.
-- Masking is pattern-based, not a guarantee. Read a package before pasting
-  it anywhere, and remember a cloud chat's terms apply to what you paste.
+- Masking is best-effort and pattern-based, not a guarantee. It covers
+  content, titles, paths, source names, citations and JSON/receipt
+  surfaces for known shapes: `key=value`/`key: value` (including
+  explicit `credential`/`session_id`/`cookie`/`session`/`auth`
+  assignments) and filename separators (space/dash/underscore),
+  `Bearer`/`Basic` scheme values including newline-split, known token
+  prefixes, PEM blocks, common PII, and encoded/markup-split/
+  split-secret variants of those shapes within bounded spans. It does
+  not catch everything: homoglyph keywords, bare encoded secrets with
+  no keyword or known prefix, short all-letter values after a space,
+  a 5th chained pure-alpha split fragment, pure-lowercase base64 after
+  `Basic`, or novel token formats can pass.
+  Read a package before pasting it anywhere, and remember a cloud
+  chat's terms apply to what you paste.
 - The Android APK is debug-signed for sideloading, not a Play Store
   release, and its index is in-memory per session. There is no iOS app.
 - GitHub-issue complaints are public; every form says so before the send

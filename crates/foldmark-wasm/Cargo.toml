@@ -1,12 +1,16 @@
 [package]
 name = "foldmark-wasm"
-version = "10.2.1"
+version = "10.2.2"
 edition = "2021"
 description = "Foldmark core compiled to WebAssembly for Android and the browser. Manual C ABI, no wasm-bindgen."
-license = "MIT OR Apache-2.0"
+license = "MIT"
+repository = "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+homepage = "https://abdullahhassan5147-ops.github.io/foldmark-studio/"
+# Not published to crates.io: built in-workspace for Android/browser.
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-foldmark-core = { path = "../foldmark-core" }
+foldmark-core = { version = "10.2.2", path = "../foldmark-core", default-features = false }

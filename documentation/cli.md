@@ -39,15 +39,16 @@ foldmark help                       This list (--help, -h also work)
 | `--out FILE` | Write the package to a file instead of stdout. |
 | `--json` | Machine-readable result: package, evidence, omitted, manifest. |
 
-## Notes (verified against 10.2.0)
+## Notes (verified against 10.2.0; nonexistent-path behaviour updated for 10.2.1)
 
 - There is no per-command help: `foldmark goal --help` treats `--help` as
   the goal text, and `foldmark serve --help` starts the server. Use
   top-level `foldmark help`.
 - An unrecognised `--flag` on `goal` is ignored, and a non-numeric
   `--budget` falls back to the 8000 default.
-- `foldmark index` on a path that does not exist is not an error; it
-  indexes nothing and leaves the existing index untouched.
+- `foldmark index` on a path that does not exist is a loud error
+  (CLI exit 1, MCP error) since 10.2.1 — never a silent zero-document
+  success. (In 10.2.0 and earlier it silently indexed nothing.)
 - Files with under ~30 characters of extractable text are counted as
   skipped. Always-skipped folders include `.git`, `node_modules`,
   `target`, `.venv` and `vendor`.

@@ -99,6 +99,11 @@ at scale — that daemon latency is **not yet measured** by this harness.
 
 Targets from the 10.1 spec. "Measured" = this VM, 10.0.0 binary; the
 Latitude itself has not run this harness yet, so every row is provisional.
+(Update 2026-12-19: the Latitude later ran the 10.2.0 CLI directly —
+indexing PASS, idle 4.9 MB / 0.000% CPU PASS, goal-convert
+completeness FAIL, fixed in 10.2.1 with retest pending. That was not
+this harness and does not close the search-at-scale row above; see
+documentation/release-10.2.1.md.)
 
 | Target | Target | Measured (200-doc) | Measured (1,000-doc) | Verdict |
 |---|---|---|---|---|

@@ -1,0 +1,13 @@
+{
+  "host": "",
+  "dry_run": true,
+  "binary_sha256": "e028e3108943a0ac214ff8b8788f9e3c7f2acf4e9f80b5dd8caa78ce8fae98a0",
+  "steps": [
+    "scp release binary + harness/fixtures to isolated Latitude dir",
+    "verify sha256 on Latitude equals evidence binary sha",
+    "run fixtures 001-005 + convert/optimize/search smoke",
+    "measure idle RSS/CPU + index timing (aggregate only)",
+    "fetch evidence json back; compare fixture results"
+  ],
+  "note": "No SSH performed without --host. Latitude numbers are the hardware gate; VM numbers are not proof."
+}

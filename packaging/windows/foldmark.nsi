@@ -17,10 +17,13 @@
 ;   makensis packaging/windows/foldmark.nsi
 ;
 ; Overrides (example):
-;   makensis -DVERSION=10.2.1 \
+;   makensis -DVERSION=10.2.2 \
 ;            -DEXE_PATH=../../target/x86_64-pc-windows-gnu/release/foldmark.exe \
-;            -DOUTFILE=../../dist/Foldmark-Studio-10.2.1-Setup.exe \
+;            -DOUTFILE=../../dist/Foldmark-Studio-10.2.2-Setup.exe \
+;            -DESTIMATED_SIZE_KB=4300 \
 ;            packaging/windows/foldmark.nsi
+; VIProductVersion is derived from VERSION ("${VERSION}.0") so the
+; installer metadata can never drift from the release version.
 ;
 ; Note: EXE_PATH / OUTFILE overrides are relative to packaging/windows/
 ; (makensis chdirs there), or give absolute paths. The defaults below
@@ -40,7 +43,7 @@ ShowInstDetails show
 ShowUninstDetails show
 
 !ifndef VERSION
-  !define VERSION "10.2.1"
+  !define VERSION "10.2.2"
 !endif
 !define PRODUCT_NAME "Foldmark Studio"
 !define PUBLISHER "Foldmark Studio"
@@ -51,9 +54,13 @@ ShowUninstDetails show
 !ifndef OUTFILE
   !define OUTFILE "${ROOT}/dist/Foldmark-Studio-${VERSION}-Setup.exe"
 !endif
-; Approximate installed size in KB for Add/Remove Programs (exe + docs).
+; Approximate installed size in KB for Add/Remove Programs.
+; The release workflow passes the real figure (-DESTIMATED_SIZE_KB,
+; computed from the built foldmark.exe + docs + uninstaller). This
+; fallback matches the 10.2.2 exe (~3.95 MB) + README/SUPPORT/LICENSE
+; + uninstaller; the old 1500 understated it by more than half.
 !ifndef ESTIMATED_SIZE_KB
-  !define ESTIMATED_SIZE_KB 1500
+  !define ESTIMATED_SIZE_KB 4300
 !endif
 
 Name "${PRODUCT_NAME} ${VERSION}"
@@ -63,7 +70,7 @@ InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_NAME}"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"
 BrandingText "${PRODUCT_NAME} ${VERSION} - local-first, no account, no telemetry"
 
-VIProductVersion "10.2.1.0"
+VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
@@ -153,6 +160,22 @@ Section "${PRODUCT_NAME} (required)" SecMain
     "$INSTDIR\Uninstall.exe"
 SectionEnd
 
+!ifdef OCR_DIR
+; Bundled OCR pack (tesseract eng+urd, hash-verified at runtime by
+; Foldmark itself; see documentation/ocr-pack.md). Optional but
+; default-on: without it, Windows users with no system tesseract
+; get loud ocr_missing instead of image indexing. OCR_DIR is the
+; staging tree from tools/build-ocr-pack-windows.sh (contains ocr\),
+; relative to packaging/windows/ like every other path here:
+;   makensis -DOCR_DIR=../../dist/ocr-pack packaging/windows/foldmark.nsi
+; Builds without -DOCR_DIR simply have no OCR component.
+Section "OCR pack - English + Urdu, offline (tesseract)" SecOcr
+  SetOutPath "$INSTDIR"
+  File /r "${OCR_DIR}/ocr"
+  DetailPrint "OCR pack installed: image and scanned-PDF text is read locally (eng+urd)."
+SectionEnd
+!endif
+
 Section "Add foldmark to my PATH (command line)" SecPath
   ; Per-user PATH only; no admin rights involved.
   ReadRegStr $0 HKCU "Environment" "PATH"
@@ -181,12 +204,19 @@ SectionEnd
 
 LangString DESC_SecMain ${LANG_ENGLISH} \
   "The Foldmark Studio program, Start Menu shortcuts and uninstaller. Installs for your user only - no administrator rights needed."
+!ifdef OCR_DIR
+LangString DESC_SecOcr ${LANG_ENGLISH} \
+  "Local tesseract OCR with English and Urdu data, so images and scanned PDFs are indexed without installing anything else. Hash-verified by Foldmark before use; nothing is uploaded."
+!endif
 LangString DESC_SecPath ${LANG_ENGLISH} \
   "Adds the install folder to your user PATH so 'foldmark' works in any new terminal. Removed again on uninstall."
 LangString DESC_SecDesktop ${LANG_ENGLISH} \
   "Put a Foldmark Studio shortcut on the desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_SecMain)
+!ifdef OCR_DIR
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecOcr} $(DESC_SecOcr)
+!endif
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} $(DESC_SecPath)
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} $(DESC_SecDesktop)
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
@@ -224,6 +254,22 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall ${PRODUCT_NAME}.lnk"
   RMDir "$SMPROGRAMS\${PRODUCT_NAME}"
   Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
+
+  ; OCR pack (present only if the OCR component was installed;
+  ; deleting absent files is a no-op).
+  Delete "$INSTDIR\ocr\tesseract.exe"
+  Delete "$INSTDIR\ocr\ocr-pack.json"
+  Delete "$INSTDIR\ocr\tessdata\eng.traineddata"
+  Delete "$INSTDIR\ocr\tessdata\urd.traineddata"
+  RMDir "$INSTDIR\ocr\tessdata"
+  Delete "$INSTDIR\ocr\licenses\tesseract-LICENSE.txt"
+  Delete "$INSTDIR\ocr\licenses\tessdata-LICENSE.txt"
+  Delete "$INSTDIR\ocr\licenses\leptonica-license.txt"
+  Delete "$INSTDIR\ocr\licenses\zlib-LICENSE.txt"
+  Delete "$INSTDIR\ocr\licenses\libpng-LICENSE.txt"
+  Delete "$INSTDIR\ocr\licenses\libjpeg-turbo-LICENSE.md"
+  RMDir "$INSTDIR\ocr\licenses"
+  RMDir "$INSTDIR\ocr"
 
   Delete "$INSTDIR\foldmark.exe"
   Delete "$INSTDIR\launch-foldmark.cmd"

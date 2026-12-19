@@ -1,9 +1,18 @@
 [package]
 name = "foldmark"
-version = "10.2.1"
+version = "10.2.2"
 edition = "2021"
 license = "MIT"
-description = "Foldmark Studio: CLI, daemon, MCP server"
+description = "Foldmark Studio: local cited token-budgeted context packages for AI chats. CLI, daemon and MCP server; nothing leaves your machine."
+repository = "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+homepage = "https://abdullahhassan5147-ops.github.io/foldmark-studio/"
+readme = "README.md"
+keywords = ["mcp", "local-first", "context", "citations", "cli"]
+categories = ["command-line-utilities", "filesystem", "text-processing"]
+# ui/index.html is a packaged copy of the workspace-root ui/index.html
+# (build.rs prefers the workspace copy when present, falls back to this
+# one from the published .crate). tools/check-consistency.py enforces
+# the two copies are byte-identical.
 
 [dependencies]
-foldmark-core = { path = "../foldmark-core" }
+foldmark-core = { version = "10.2.2", path = "../foldmark-core" }

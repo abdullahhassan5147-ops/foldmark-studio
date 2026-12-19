@@ -8,29 +8,30 @@
 </head>
 <body>
 <main>
-  <h1><span class="fold">Fold</span>mark</h1>
-  <p class="sub">Files in, one cited package out — for ChatGPT, Gemini, Claude,
+  <h1><span class="fold">Fold</span>mark <button id="lang-btn" type="button" class="quiet" aria-pressed="false" aria-label="زبان اردو میں بدلیں">اردو</button></h1>
+  <p class="note" id="lang-note" data-i18n="lang-note" hidden>Key headings are in Urdu; status notes and the package stay in their original language.</p>
+  <p class="sub" data-i18n="sub">Files in, one cited package out — for ChatGPT, Gemini, Claude,
   Muse, or any AI chat. Nothing is inserted or sent anywhere until you preview
   it and approve it below.</p>
   <p class="note" id="tab-note" aria-live="polite">Checking the current tab…</p>
 
-  <h2><span class="n">i.</span> Add files, or clip this page</h2>
+  <h2><span class="n">i.</span> <span data-i18n="add-h">Add files, or clip this page</span></h2>
   <div class="dropzone" id="dropzone">
-    <p><b>Drop text files here</b></p>
+    <p><b data-i18n="drop">Drop text files here</b></p>
     <p class="small">Read in this popup only. PDFs and binaries need the local
     daemon — index the folder in Foldmark instead.</p>
-    <button id="pick" type="button" class="quiet">Choose files</button>
+    <button id="pick" type="button" class="quiet" data-i18n="choose">Choose files</button>
     <input type="file" id="file-input" multiple hidden>
   </div>
   <ul id="sources" class="sources"></ul>
   <div class="row">
-    <button id="clip" type="button" class="quiet">Clip selection / page</button>
-    <button id="clear" type="button" class="quiet">Clear all sources</button>
+    <button id="clip" type="button" class="quiet" data-i18n="clip">Clip selection / page</button>
+    <button id="clear" type="button" class="quiet" data-i18n="clear">Clear all sources</button>
   </div>
   <p class="note" id="clip-note" aria-live="polite"></p>
 
   <fieldset class="source-mode">
-    <legend>Package from</legend>
+    <legend data-i18n="from">Package from</legend>
     <label><input type="radio" name="source-mode" value="local" checked>
       Selected files &amp; clips (in this popup)</label>
     <label><input type="radio" name="source-mode" value="daemon">
@@ -40,10 +41,10 @@
     when you choose it. Without the daemon, local mode still works on text files.</p>
   </fieldset>
 
-  <h2><span class="n">ii.</span> Goal, AI, budget</h2>
-  <label for="goal">Goal</label>
-  <textarea id="goal" placeholder="e.g. Summarise what these files say about token budgets"></textarea>
-  <label for="target">AI you are sending to</label>
+  <h2><span class="n">ii.</span> <span data-i18n="goal-h">Goal, AI, budget</span></h2>
+  <label for="goal" data-i18n="goal">Goal</label>
+  <textarea id="goal" data-i18n-ph="goal-ph" placeholder="e.g. Summarise what these files say about token budgets"></textarea>
+  <label for="target" data-i18n="target">AI you are sending to</label>
   <select id="target">
     <option value="chatgpt">ChatGPT</option>
     <option value="gemini">Gemini</option>
@@ -51,7 +52,7 @@
     <option value="muse">Muse</option>
     <option value="other" selected>Other AI chat</option>
   </select>
-  <label for="budget">Token budget (estimate)</label>
+  <label for="budget" data-i18n="budget">Token budget (estimate)</label>
   <div class="budget-row">
     <input id="budget-range" type="range" min="500" max="64000" step="500" value="8000"
       aria-label="Token budget slider">
@@ -59,21 +60,21 @@
   </div>
   <p class="small" id="budget-note"></p>
 
-  <h2><span class="n">iii.</span> Preview, then approve</h2>
-  <button id="preview" type="button">Preview package</button>
+  <h2><span class="n">iii.</span> <span data-i18n="preview-h">Preview, then approve</span></h2>
+  <button id="preview" type="button" data-i18n="preview">Preview package</button>
   <p class="receipt" id="receipt" aria-live="polite"></p>
-  <label for="preview-text">Package preview — read it before sharing</label>
+  <label for="preview-text" data-i18n="preview-label">Package preview — read it before sharing</label>
   <textarea id="preview-text" readonly rows="10"
     placeholder="Your package will appear here. Nothing has been shared yet."></textarea>
   <label class="approve">
     <input type="checkbox" id="approve" disabled>
-    <span>I reviewed this package and approve inserting it into the current
+    <span data-i18n="approve">I reviewed this package and approve inserting it into the current
     page's chat box. Foldmark will not press Send — that stays yours.</span>
   </label>
   <div class="actions">
     <button id="insert" type="button" disabled>Insert into chat box</button>
-    <button id="copy" type="button" class="quiet" disabled>Copy instead</button>
-    <button id="download" type="button" class="quiet" disabled>Download .md</button>
+    <button id="copy" type="button" class="quiet" disabled data-i18n="copy">Copy instead</button>
+    <button id="download" type="button" class="quiet" disabled data-i18n="download">Download .md</button>
   </div>
   <p class="note" id="pkg-note" aria-live="polite"></p>
 

@@ -1,9 +1,34 @@
 [package]
 name = "foldmark-core"
-version = "10.2.1"
+version = "10.2.2"
 edition = "2021"
 license = "MIT"
 description = "Foldmark core: living local index, hybrid retrieval, Proof Mode receipts, sessions, audit"
+repository = "https://github.com/abdullahhassan5147-ops/foldmark-studio"
+homepage = "https://abdullahhassan5147-ops.github.io/foldmark-studio/"
+readme = "README.md"
+keywords = ["retrieval", "indexing", "tokenizer", "citations", "local-first"]
+categories = ["filesystem", "text-processing", "data-structures"]
+# data/*.z are the raw compressed BPE tables; the build embeds the
+# base64 copies (data/*.z.b64 via include_str!), so shipping both
+# would add ~1.5 MB of dead weight to the .crate. Keep ATTRIBUTION.md.
+exclude = ["data/*.z"]
 
 [dependencies]
-foldmark-embed = { path = "../foldmark-embed" }
+foldmark-embed = { version = "10.2.2", path = "../foldmark-embed" }
+
+# Library ZIP data path (Council step 2): the maintained `zip`
+# crate reads entry data (inflate + CRC) on native targets; the
+# union local+central scan in extract.rs remains the accounting
+# oracle (duplicates/central-only/local-only are invisible to the
+# library alone). Excluded on wasm32: zip 9.9 pulls getrandom
+# wasm_js -> wasm-bindgen imports, and the WASM build is a manual
+# C ABI instantiated with {} imports; wasm keeps the hand reader
+# with identical accounting/CRC and Incomplete labelling.
+[features]
+default = ["library-zip"]
+library-zip = ["dep:zip", "dep:flate2"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"], optional = true }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"], optional = true }

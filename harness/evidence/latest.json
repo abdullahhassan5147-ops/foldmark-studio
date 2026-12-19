@@ -1,0 +1,275 @@
+{
+  "schema": 1,
+  "finished_unix": 1797703384,
+  "binary": {
+    "path": "/home/hatch/workspace/foldmark-101-work/target/release/foldmark",
+    "sha256": "fcbccd3714ef45ea02ac80250445d2172cc68513c2ab0fe80c54bf6a27a7e2e2"
+  },
+  "source_manifest_sha256": "9fbc968729ddf684c5f4e06dd56d14b0da4a8b03889055b5ec31c0395e4da898",
+  "source_files": [
+    {
+      "path": "Cargo.lock",
+      "sha256": "a0a2a0646e546b06aa16d6d37b4ef4ceec1a2d8b9314581033f7ca762f0f1d0a"
+    },
+    {
+      "path": "Cargo.toml",
+      "sha256": "564ff854c4e1579078357cbdee876c5ee27a9a41314090ecc3cd80f5b2a9c2b5"
+    },
+    {
+      "path": "crates/foldmark/Cargo.toml",
+      "sha256": "52d90f86cb61109bc0f317f56d92dbf4740c9bd0c9a2f2022da56154a82ce0c5"
+    },
+    {
+      "path": "crates/foldmark/build.rs",
+      "sha256": "3f5878917b69e30c83840b8c449caf4669109678afa211bff9695a74667baa2d"
+    },
+    {
+      "path": "crates/foldmark/src/main.rs",
+      "sha256": "e256795be89d14fbca429ffc69170a40a821b3148c3ca45a249fe83c35d84db4"
+    },
+    {
+      "path": "crates/foldmark/tests/council_c1c3c4c6.rs",
+      "sha256": "3704369ba0895154fe90ab4e8aa669bd6e41880859f3cd1c8508c5fc317aa440"
+    },
+    {
+      "path": "crates/foldmark/tests/residuals.rs",
+      "sha256": "a6e98927f960622ea6712eed5e4abf77b04373a685381f3dbe36e5a1ece90abd"
+    },
+    {
+      "path": "crates/foldmark/tests/wave2.rs",
+      "sha256": "d610d37c378166bd673aafdec96c64b9879df17c56fe9d7d3f18e603aa65a8bb"
+    },
+    {
+      "path": "crates/foldmark-core/Cargo.toml",
+      "sha256": "c345cd3cf07c141480748c6a0a61624d57aabb2584dc6ea10339f2ecbb4b316e"
+    },
+    {
+      "path": "crates/foldmark-core/src/eval.rs",
+      "sha256": "506a3f49c31755eea72b353fa3b0f4afa4c31b15ca3941dece46cb63a3590e23"
+    },
+    {
+      "path": "crates/foldmark-core/src/extract.rs",
+      "sha256": "70ef46009628156b405a072f0297e7e5e2d0dd14e8fea4f298f5c045d3751882"
+    },
+    {
+      "path": "crates/foldmark-core/src/inflate.rs",
+      "sha256": "1361394b8c61b7f76bd2e5a689455b2368805a63e8ce33b63c4ea76804b823d6"
+    },
+    {
+      "path": "crates/foldmark-core/src/json.rs",
+      "sha256": "537e1303db891a47834b5f0744602ccb9b985881abca0010541b41952fc6bb7b"
+    },
+    {
+      "path": "crates/foldmark-core/src/lib.rs",
+      "sha256": "38d8894bbe6bd667c3178dd643879241edc8df93b83844d647b5c78abbf9c279"
+    },
+    {
+      "path": "crates/foldmark-core/src/loss.rs",
+      "sha256": "72cd405e375977829963c52a352c0e89dfbe81e30dd0366a43a2e358e9b42a72"
+    },
+    {
+      "path": "crates/foldmark-core/src/media.rs",
+      "sha256": "4b491653ce3f2413be2f49ecc41321800696f5471f5c502784195831ddc1bc8f"
+    },
+    {
+      "path": "crates/foldmark-core/src/modes.rs",
+      "sha256": "af1a7c4ce9515d46c8459cf2c4d8293159d5eb6dc586f9191287a5a639e5a86c"
+    },
+    {
+      "path": "crates/foldmark-core/src/protect.rs",
+      "sha256": "fc0595480ea058e9a5fd539400755bcf143d331d93ac4aa0d4cde791781937df"
+    },
+    {
+      "path": "crates/foldmark-core/src/sha256.rs",
+      "sha256": "43e65048f7a9a11e5b04936adbf08e0adfd915e1fed67cf3ad3f35445c425c6b"
+    },
+    {
+      "path": "crates/foldmark-core/src/support.rs",
+      "sha256": "5efedfaa13f49b56b67cc8e8d15d449bf84d7095d10a26e4aae5d537872a98c9"
+    },
+    {
+      "path": "crates/foldmark-core/src/tokens.rs",
+      "sha256": "652cf8885ba377d7db6ab2b89c0d7fefcc7faedd9482ba6deafdca9524171cb0"
+    },
+    {
+      "path": "crates/foldmark-core/src/vault.rs",
+      "sha256": "c32dec61dd5065f0a6d0a2d70fed66b97b194fbd311e67ea919b4bfb8afff28b"
+    },
+    {
+      "path": "crates/foldmark-embed/Cargo.toml",
+      "sha256": "740ffcdd085896940e5212fcf4891b43e84e520d229473641750a1ebe92c5d8a"
+    },
+    {
+      "path": "crates/foldmark-embed/src/bert.rs",
+      "sha256": "0ec943416ceeb9b5052273b93ec00b2c061ff456037ba8d7342ad31db6bdd052"
+    },
+    {
+      "path": "crates/foldmark-embed/src/lib.rs",
+      "sha256": "f49197613e8934065a054c317e48bb3878e0d747c4305db4c1bb87a6eaff38e1"
+    },
+    {
+      "path": "crates/foldmark-embed/src/sha256.rs",
+      "sha256": "7a2bcb2511dce64704e5584934b480158a6303880555593cc01ce46ff82c0cd4"
+    },
+    {
+      "path": "crates/foldmark-wasm/Cargo.toml",
+      "sha256": "46ec0464b3564aaa19bc080d3c0a91ff529dcbf7a6acf85bcebaea02b8075fa4"
+    },
+    {
+      "path": "crates/foldmark-wasm/src/lib.rs",
+      "sha256": "09f45e34810f5f47533958acf6787caeeafd39c1be58b61c1dd71e2d617cf4b1"
+    },
+    {
+      "path": "harness/fixtures/001-panic-multibyte/input.txt",
+      "sha256": "360699d4be0c1e29231c79bf9ae7acb9f6c5081a4c47df95acbcdad832fdc340"
+    },
+    {
+      "path": "harness/fixtures/002-env-mask/input.txt",
+      "sha256": "9d966c343e27f06511c24b6578a3dd8960781537d40e2f2b4aa0107917b3a2eb"
+    },
+    {
+      "path": "harness/fixtures/004-parity-cli-mcp/input.txt",
+      "sha256": "a74c3e6740cc8418b483860d05cd3a67768ad885335c01137d3102bd8e7d7fa4"
+    },
+    {
+      "path": "harness/fixtures/005-invariant-budget/input.txt",
+      "sha256": "57f7bf0d43cccd8f69e9972fa06d0063af1fa4d0a831ddf42748c1ce9ea07b19"
+    },
+    {
+      "path": "harness/harness.py",
+      "sha256": "a7caa2ade076ab40257acb19631fe407a0c902603c1e47c02096191df8f6ef20"
+    },
+    {
+      "path": "harness/modules/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "harness/modules/benchmark_regression.py",
+      "sha256": "37dbc3f72b2a7e3aa54b15ce639a520d243993412344e77993777c56f7721a37"
+    },
+    {
+      "path": "harness/modules/budget_oracle.py",
+      "sha256": "2e46e9d6d16c4f1d41d87ede68bf3a0a3dfdcf95d074285f0adc3434eb2e554e"
+    },
+    {
+      "path": "harness/modules/clean_install.py",
+      "sha256": "79c5c6bc7ea34372e7976eecaa975c333dae975b1c3d838bd9e3c7be365c0eb5"
+    },
+    {
+      "path": "harness/modules/coverage.py",
+      "sha256": "66675e6538bad7c89858f7d8ba6efbee9731bb52b27e85170cc4f10eefd3024c"
+    },
+    {
+      "path": "harness/modules/crash_recovery.py",
+      "sha256": "acba5541d40ac761040d81f2f2290e69b877145294374c227f8caf1db78d3d6d"
+    },
+    {
+      "path": "harness/modules/deps_audit.py",
+      "sha256": "15f4e5e3aae9ef9ef55b2c9639836e6ee332f21c0887711980855e3403a00be0"
+    },
+    {
+      "path": "harness/modules/determinism.py",
+      "sha256": "8b28a0b8abc32ab02f6528af088bd8cae83cdfb99e4c006e7e055e7977dc4c12"
+    },
+    {
+      "path": "harness/modules/distribution_pins.py",
+      "sha256": "b12d680458c68cba7806be3e822fcf50aae4061bc730484ed8d81ba1c0916985"
+    },
+    {
+      "path": "harness/modules/docs_claim.py",
+      "sha256": "74b6eb1ff7256bf36244c29bb7e6150b58589c3ec0f5f23c4cf84515384992dc"
+    },
+    {
+      "path": "harness/modules/fuzz_property.py",
+      "sha256": "21481882ca511bdd106678b5043adc35c1d7fb03ef537971467686b111832b51"
+    },
+    {
+      "path": "harness/modules/masking_corpus.py",
+      "sha256": "5e45f6c9b339569602f10318bf935dc8e356392564287b4aa2dc935ca8b97a22"
+    },
+    {
+      "path": "harness/modules/migration.py",
+      "sha256": "f05e4150caf99f43e7201a5cdad558b260430159bff51487c34bfcacf466f1ed"
+    },
+    {
+      "path": "harness/modules/mutation.py",
+      "sha256": "f35850fb20d49eb6cd524f39600b5cce76f8f3dd9f1b89f43d03214cb5c0a970"
+    },
+    {
+      "path": "harness/modules/ocr_corpus.py",
+      "sha256": "0e4b81989f83bf7c488d99b6f80385ef201825b4cfc8db318992681354f071c3"
+    },
+    {
+      "path": "harness/modules/platform_parity.py",
+      "sha256": "7cb12db36d327983e3c4b1dbffa5db1b95d8108e2708584b0fcef559429439d1"
+    },
+    {
+      "path": "harness/modules/resource_caps.py",
+      "sha256": "60dd834187a331809c6a387b6e4a4897cbcc1398b830cfe9f32c0c5ea8bfeea5"
+    },
+    {
+      "path": "harness/modules/ui_a11y.py",
+      "sha256": "cfa46d6cd76fba5ecae49be15ee5f65360651fbdc7596dbdfd87e6c7b6660608"
+    },
+    {
+      "path": "harness/modules/wasm_parity.mjs",
+      "sha256": "36604bcc46eea7aa50d1c9109f5fdc4b57a727b545b705d7bdab8b3791b224fb"
+    },
+    {
+      "path": "harness/registry.json",
+      "sha256": "0605575773d4f440ef6ceb2427bdc6779f35e5c357ea4d02da615ecd973dfdf1"
+    }
+  ],
+  "git": {
+    "head": "5a2c2792bd6a6b35e77e8da4ad5c82db46960dff",
+    "dirty": false,
+    "dirty_files": [],
+    "dirty_excludes": "generated harness evidence/packet"
+  },
+  "fixtures": [
+    {
+      "id": "001-panic-multibyte",
+      "kind": "convert",
+      "rc": 0,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "id": "002-env-mask",
+      "kind": "convert",
+      "rc": 0,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "id": "003-corrupt-search",
+      "kind": "corrupt-search",
+      "rc": 1,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "id": "004-parity-cli-mcp",
+      "kind": "parity-cli-mcp",
+      "rc": 0,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "id": "005-invariant-budget",
+      "kind": "invariant-budget",
+      "rc": 0,
+      "pass": true,
+      "problems": []
+    }
+  ],
+  "support_hook": {
+    "rc": 0,
+    "output_head": "Support queue is empty (/tmp/foldmark-harness-7111/support-home/support-queue.jsonl)."
+  },
+  "graph_nodes": 22,
+  "summary": {
+    "pass": 5,
+    "total": 5
+  }
+}

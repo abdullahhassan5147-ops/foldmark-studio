@@ -6,8 +6,10 @@
 - **No account, no cloud, no telemetry.** Nothing phones home.
 - **Masking before packaging.** Secrets and conservative PII patterns
   (keys, tokens, passwords, bearer tokens, emails, card numbers,
-  CNIC-shaped ids) are masked in the text that enters the index, so they
-  cannot leak into a package. Masking is pattern-based, not a guarantee —
+  CNIC-shaped ids) are masked in the text that enters the index and on
+  title/path/source/citation surfaces. Masking is best-effort and
+  pattern-based, not a guarantee — known shapes are covered, novel or
+  obfuscated-beyond-bounded-spans secrets can pass —
   treat packages as you would any excerpt of your files.
 - **Per-folder rules.** `.foldmarkignore` patterns exclude files from
   indexing entirely.

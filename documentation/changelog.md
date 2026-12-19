@@ -1,5 +1,11 @@
 # Changelog
 
+## 10.2.2 — 2026-12-19 (narrowed hardening; prerelease until exact-asset smoke)
+
+Masking/completeness hardening, BUD02 margin-wins with numeric
+raise-budget hint. Android and npm remain 10.2.1, not labelled
+10.2.2. See documentation/release-10.2.2.md.
+
 ## 10.2.1 — 2026-12-19 (Latest; [release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1))
 
 Convert completeness fix, from a real Latitude 7480 test of 10.2.0

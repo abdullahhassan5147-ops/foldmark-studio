@@ -297,7 +297,9 @@ fn numeric_claims_scan(text: &str) -> Vec<(usize, usize, String)> {
         let _ = bpos;
         if norm.len() > 160 {
             let total = norm.len();
-            norm.truncate(120);
+            let mut cut = 120.min(norm.len());
+            while cut > 0 && !norm.is_char_boundary(cut) { cut -= 1; }
+            norm.truncate(cut);
             norm.push_str(&format!("[{total} chars]"));
         }
         out.push((byte_at(start), byte_at(end), norm));

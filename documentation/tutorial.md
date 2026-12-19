@@ -8,7 +8,9 @@ sessions, privacy controls, and support. Every command and flag shown here
 checked against the 10.2.0 binary; command output below shows 10.2.0.
 Downloads point at 10.2.1, the Latest release, published 2026-12-19
 ([v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)).
-10.2.1 is the convert-completeness fix; behaviour changes are listed in
+10.2.1 is the convert-completeness fix (also: a nonexistent index path
+is now a loud error, and `--out` with `--json` writes the file);
+behaviour changes are listed in
 release-10.2.1.md, and its version strings print 10.2.1. Where the binary behaves in a
 way that might surprise you, the tutorial says so plainly.
 
@@ -168,9 +170,9 @@ Two things worth knowing now rather than later:
   about 30 characters is counted as `skipped` — there is not enough in it
   to cite. Folders like `.git`, `node_modules`, and `target` are always
   skipped, as is anything matching your [`.foldmarkignore`](#10-privacy-masking-audit-and-foldmarkignore).
-- **A path that does not exist is not an error.** `foldmark index` on a
-  missing folder reports `0 new/changed` and leaves the existing index
-  untouched. Check the spelling if the numbers do not move.
+- **A path that does not exist is a loud error (since 10.2.1).**
+  `foldmark index` on a missing folder exits with an error instead of
+  silently indexing nothing. Check the spelling and re-run.
 
 See what you have:
 
@@ -557,8 +559,10 @@ s-8c7802ef3e  created 1797615098  1 chunks sent  1 goals
   home.
 - **Masking before packaging.** Secrets and conservative personal-data
   patterns (keys, tokens, passwords, bearer tokens, emails, card numbers,
-  CNIC-shaped ids) are masked in the text that enters the index, so they
-  cannot leak into a package. Masking is pattern-based, not a guarantee —
+  CNIC-shaped ids) are masked in the text that enters the index and on
+  title/path/source/citation surfaces. Masking is best-effort and
+  pattern-based, not a guarantee — known shapes are covered, novel or
+  obfuscated-beyond-bounded-spans secrets can pass —
   treat packages as you would any excerpt of your files, and read one
   before you paste it anywhere.
 - **`.foldmarkignore` — keep things out entirely.** Put this file inside a
@@ -689,8 +693,8 @@ Check, in order: is the file under ~30 characters of extractable text
 (skipped as too small)? Does it match a `.foldmarkignore` pattern, or live
 in an always-skipped folder (`.git`, `node_modules`, `target`, …)? Is it a
 scanned PDF with no text layer (needs the optional local OCR,
-`FOLDMARK_OCR (auto-detected; =0 disables)`, desktop only)? Did the path exist — a missing path
-indexes nothing and is not an error, so re-check the spelling.
+`FOLDMARK_OCR (auto-detected; =0 disables)`, desktop only)? Did the path exist — since 10.2.1 a missing path is a loud error
+(exit 1), so re-check the spelling if indexing failed.
 
 **My files changed. Do I re-index?**
 With `foldmark serve` running, no: the watcher re-indexes what changed,

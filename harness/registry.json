@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "fixtures": [
+    {"id": "001-panic-multibyte", "kind": "convert",
+     "input": "fixtures/001-panic-multibyte/input.txt",
+     "expect": {"rc": 0, "stdout_contains": ["hello world"],
+                "stderr_not_contains": ["panicked", "char boundary"]}},
+    {"id": "002-env-mask", "kind": "convert",
+     "input": "fixtures/002-env-mask/input.txt",
+     "expect": {"rc": 0, "stdout_not_contains": ["valx1y2z3", "4242.4242"],
+                "stdout_contains": ["[MASKED]"]}},
+    {"id": "003-corrupt-search", "kind": "corrupt-search",
+     "expect": {"rc_nonzero": true,
+                "stdout_contains": ["\"status\":\"incomplete\"", "load_error"]}},
+    {"id": "004-parity-cli-mcp", "kind": "parity-cli-mcp",
+     "input": "fixtures/004-parity-cli-mcp/input.txt",
+     "expect": {"stdout_not_contains": ["valx1y2z3"]}},
+    {"id": "005-invariant-budget", "kind": "invariant-budget",
+     "input": "fixtures/005-invariant-budget/input.txt",
+     "expect": {"invalid_rc": 2, "budget": 200}}
+  ]
+}

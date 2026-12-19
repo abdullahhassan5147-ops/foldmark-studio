@@ -1,0 +1,179 @@
+{
+  "generated_unix": 1797703384,
+  "source_manifest_sha256": "9fbc968729ddf684c5f4e06dd56d14b0da4a8b03889055b5ec31c0395e4da898",
+  "nodes": [
+    {
+      "path": "crates/foldmark/build.rs",
+      "lines": 161,
+      "functions": 4,
+      "tests": 0,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark/src/main.rs",
+      "lines": 3546,
+      "functions": 103,
+      "tests": 7,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark/tests/council_c1c3c4c6.rs",
+      "lines": 205,
+      "functions": 12,
+      "tests": 4,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark/tests/residuals.rs",
+      "lines": 230,
+      "functions": 12,
+      "tests": 7,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark/tests/wave2.rs",
+      "lines": 147,
+      "functions": 8,
+      "tests": 4,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/eval.rs",
+      "lines": 470,
+      "functions": 4,
+      "tests": 1,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/extract.rs",
+      "lines": 9088,
+      "functions": 254,
+      "tests": 53,
+      "uses_crate": [
+        "inflate"
+      ]
+    },
+    {
+      "path": "crates/foldmark-core/src/inflate.rs",
+      "lines": 246,
+      "functions": 13,
+      "tests": 3,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/json.rs",
+      "lines": 295,
+      "functions": 24,
+      "tests": 3,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/lib.rs",
+      "lines": 6686,
+      "functions": 176,
+      "tests": 48,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/loss.rs",
+      "lines": 492,
+      "functions": 31,
+      "tests": 5,
+      "uses_crate": [
+        "json"
+      ]
+    },
+    {
+      "path": "crates/foldmark-core/src/media.rs",
+      "lines": 242,
+      "functions": 8,
+      "tests": 3,
+      "uses_crate": [
+        "extract",
+        "tokens"
+      ]
+    },
+    {
+      "path": "crates/foldmark-core/src/modes.rs",
+      "lines": 3043,
+      "functions": 75,
+      "tests": 16,
+      "uses_crate": [
+        "extract",
+        "loss",
+        "protect",
+        "tokens"
+      ]
+    },
+    {
+      "path": "crates/foldmark-core/src/protect.rs",
+      "lines": 1039,
+      "functions": 26,
+      "tests": 6,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/sha256.rs",
+      "lines": 5,
+      "functions": 0,
+      "tests": 0,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/support.rs",
+      "lines": 177,
+      "functions": 11,
+      "tests": 1,
+      "uses_crate": [
+        "extract",
+        "json",
+        "now_secs"
+      ]
+    },
+    {
+      "path": "crates/foldmark-core/src/tokens.rs",
+      "lines": 1200,
+      "functions": 40,
+      "tests": 5,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-core/src/vault.rs",
+      "lines": 640,
+      "functions": 25,
+      "tests": 5,
+      "uses_crate": [
+        "json",
+        "sha256"
+      ]
+    },
+    {
+      "path": "crates/foldmark-embed/src/bert.rs",
+      "lines": 535,
+      "functions": 19,
+      "tests": 2,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-embed/src/lib.rs",
+      "lines": 903,
+      "functions": 41,
+      "tests": 5,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-embed/src/sha256.rs",
+      "lines": 116,
+      "functions": 5,
+      "tests": 1,
+      "uses_crate": []
+    },
+    {
+      "path": "crates/foldmark-wasm/src/lib.rs",
+      "lines": 297,
+      "functions": 14,
+      "tests": 0,
+      "uses_crate": []
+    }
+  ]
+}

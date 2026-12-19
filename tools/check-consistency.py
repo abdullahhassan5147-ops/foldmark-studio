@@ -21,7 +21,7 @@ try:
     C = json.loads(read("contracts.json") or "{}")
 except json.JSONDecodeError as e:
     print(f"FAIL contracts.json: invalid JSON: {e}"); sys.exit(1)
-VERSION = C.get("version",""); VCODE = C.get("version_code")
+VERSION = C.get("version",""); VCODE = C.get("version_code"); AVERSION = C.get("android_version", VERSION); NVERSION = C.get("published_npm_version", AVERSION)
 if not re.fullmatch(r"\d+\.\d+\.\d+", VERSION or ""):
     fails.append(f"contracts.json: bad version {VERSION!r}")
 print(f"contract VERSION = {VERSION} (versionCode {VCODE})")
@@ -32,6 +32,12 @@ if not m or m.group(1) != VERSION:
 for crate in ["foldmark-core","foldmark-embed","foldmark-wasm","foldmark"]:
     check(f"crates/{crate}/Cargo.toml", [f'version = "{VERSION}"'],
           ["10.1 core","10.1 pack","Studio 10.1:"])
+# Packaged UI copy (crates.io) must stay byte-identical to canonical UI.
+_ui_root = ROOT / "ui/index.html"; _ui_pkg = ROOT / "crates/foldmark/ui/index.html"
+if not _ui_pkg.is_file():
+    fails.append("crates/foldmark/ui/index.html: MISSING FILE (crates.io package copy)")
+elif _ui_root.is_file() and _ui_root.read_bytes() != _ui_pkg.read_bytes():
+    fails.append("crates/foldmark/ui/index.html: differs from ui/index.html; run: cp ui/index.html crates/foldmark/ui/index.html")
 tokens = read("crates/foldmark-core/src/tokens.rs")
 if "ModelProfile::GptCl100k | ModelProfile::GptO200k => 0.0" not in tokens:
     fails.append("tokens.rs: GPT exact profiles must have 0 margin")
@@ -49,25 +55,26 @@ for fname, pack in C.get("packs",{}).items():
     if str(pack["bytes"]) not in bert.replace("_",""):
         fails.append(f"bert.rs: pack pin {fname} byte size missing")
 check("README.md",[f"Foldmark Studio {VERSION}",f"v{VERSION}",
-  f"Foldmark-Studio-{VERSION}-Setup.exe",f"foldmark-studio-{VERSION}.apk",
+  f"Foldmark-Studio-{VERSION}-Setup.exe",f"foldmark-studio-{AVERSION}.apk",
   f"foldmark {VERSION}"],
   ["under 1 MB","Smart/Pro packs","answer quality are measured"])
 check("docs/index.html",[f"Foldmark-Studio-{VERSION}-Setup.exe",
-  f"foldmark-studio-{VERSION}.apk"],
+  f"foldmark-studio-{AVERSION}.apk"],
   ["Placeholder, stated plainly","Extension skeleton",
    "every AI on your machine asks Foldmark first","checked every few hours</strong>"])
 check("docs/demo.html",[f"releases/tag/v{VERSION}"])
-check("mobile/index.html",[f"Foldmark Studio {VERSION}",'id="profile"',
+check("mobile/index.html",[f"Foldmark Studio {AVERSION}",'id="profile"',
   'data-margin="0"','id="choose"'],
   [">10.0<","Studio 10.0</title>",'tabindex="0">Choose files'])
-check("android/build-apk.sh",[f"foldmark-studio-{VERSION}.apk",
-  f"--version-name {VERSION}",f"--version-code {VCODE}",
-  "FOLDMARK_DEBUG_KEYSTORE_DIR",rf"10\.1\.0/{VERSION}"],
+check("android/build-apk.sh",[f"foldmark-studio-{AVERSION}.apk",
+  f"--version-name {AVERSION}",f"--version-code {VCODE}",
+  "FOLDMARK_DEBUG_KEYSTORE_DIR",rf"10\.1\.0/{AVERSION}"],
   ['KEYSTORE="$WORK/debug.keystore"','dump permissions "$APK" || true'])
-check("android/README.md",[f"**{VERSION}**",f"versionCode {VCODE}",
+check("android/README.md",[f"**{AVERSION}**",f"versionCode {VCODE}",
   ".foldmark/foldmark-debug.keystore"])
 check("packaging/windows/foldmark.nsi",
-  [f'!define VERSION "{VERSION}"',f'VIProductVersion "{VERSION}.0"'])
+  [f'!define VERSION "{VERSION}"','VIProductVersion "${VERSION}.0"'],
+  ["ESTIMATED_SIZE_KB 1500",f'VIProductVersion "{VERSION}.0"'])
 check("packaging/budget-gate.sh",[f'VERSION="{VERSION}"',"FM_BUDGET_ALLOW_MISSING"],
   ["Missing artifacts are reported as SKIP, not silently passed"])
 for wf in ["packaging/release-workflow.yml",".github/workflows/release.yml"]:
@@ -112,6 +119,8 @@ for path in ["integrations/vscode/README.md","integrations/vscode/extension.js",
       "10.1 surfaces","10.0 surfaces","10.1 APK","9.0 adds",
       "bookmarklet 9.0","bookmarklet%209.0","Studio 9.0","Studio 9.1",
       "checked every few hours and answered"])
+check("documentation/changelog.md",[f"## {VERSION}"])
+check(f"documentation/release-{VERSION}.md",[VERSION])
 check("ROADMAP.md",["Processing Intelligence (shipped"],
   ["## 10.2 — Browser integration and seamless AI integration (next"])
 check("documentation/plan-10.2.md",["carried to 10.3"])
@@ -128,7 +137,125 @@ for path in ["README.md","docs/index.html","docs/demo.html","ui/index.html",
       'value="anthropic"',"Extension skeleton"])
 check("ui/index.html",['value="gpt-o200k"','value="generic"',
   "timeout: 600000","/api/cancel"],[])
+# --- Surfaces gate (adversarial audit 2026-12-19 items 1,8,9,10,12) ---
+# 1: publish-order guard exists, curl --fail on the release tag, wired
+# into the release workflow after release creation (static check only;
+# the guard itself needs the network and runs post-release).
+check("tools/check-publish-order.sh",
+  ["curl --fail","releases/tag/v","Foldmark-Studio-"])
+check("packaging/release-workflow.yml",
+  ["tools/check-publish-order.sh","ESTIMATED_SIZE_KB=$(( EXE_KB + 512 ))"])
+# 8: Urdu RTL on mobile + extension; no orphan tier strings in docs.
+for path in ["mobile/index.html","integrations/browser/popup.html"]:
+    check(path,['id="lang-btn"','data-i18n="lang-note"'],[])
+check("mobile/index.html",['document.documentElement.dir = ur ? "rtl" : "ltr"'],[])
+check("integrations/browser/popup.js",
+  ['document.documentElement.dir = ur ? "rtl" : "ltr"'],[])
+for path in ["docs/index.html","docs/demo.html"]:
+    check(path,[],['"tier-legend"','"tier-core-desc"',
+                   '"tier-smart-desc"','"tier-pro-desc"'])
+# 9: store readiness -- icons wired, real gecko id, lazy VSCode activation.
+check("integrations/browser/manifest.json",
+  ['"icons"','icons/icon-128.png','"default_icon"',
+   "foldmark-studio@abdullahhassan5147-ops.github.io"],
+  ["example.invalid"])
+check("integrations/vscode/package.json",
+  ['"icon": "icon.png"',"onCommand:foldmark.buildContext",
+   "onWalkthrough:foldmark.gettingStarted"],["onStartupFinished"])
+# Store-manifest blockers fixed 2026-12-19 must not regress: Chrome caps
+# description at 132; AMO needs data_collection_permissions + Firefox
+# >=140 for it + background.scripts (Firefox runs no service worker);
+# VS Code description stays <=200 and must not claim "not on Marketplace".
+try:
+    _bm = json.loads(read("integrations/browser/manifest.json") or "{}")
+    if len(_bm.get("description","")) > 132:
+        fails.append("browser manifest description >132 chars (Chrome cap)")
+    _gecko = _bm.get("browser_specific_settings",{}).get("gecko",{})
+    if _gecko.get("data_collection_permissions",{}).get("required") != ["none"]:
+        fails.append("browser manifest: gecko data_collection_permissions != [none]")
+    if float(_gecko.get("strict_min_version","0")) < 140.0:
+        fails.append("browser manifest: strict_min_version <140 (data-collection consent)")
+    if "background.js" not in _bm.get("background",{}).get("scripts",[]):
+        fails.append("browser manifest: background.scripts missing (Firefox event page)")
+    _vp = json.loads(read("integrations/vscode/package.json") or "{}")
+    if len(_vp.get("description","")) > 200:
+        fails.append("vscode package.json description >200 chars")
+    if "Not on the Marketplace" in _vp.get("description",""):
+        fails.append("vscode description claims unpublished (false once listed)")
+except (json.JSONDecodeError, ValueError) as e:
+    fails.append(f"store manifest parse: {e}")
+check("integrations/obsidian-plugin/main.js",
+  ['addIcon("foldmark"','addRibbonIcon("foldmark"'],[])
+for path in ["integrations/browser/icons/icon-16.png",
+             "integrations/browser/icons/icon-32.png",
+             "integrations/browser/icons/icon-48.png",
+             "integrations/browser/icons/icon-128.png",
+             "integrations/vscode/icon.png",
+             "integrations/obsidian-plugin/icon.png",
+             "integrations/obsidian-plugin/icon.svg"]:
+    if not (ROOT/path).is_file() or (ROOT/path).stat().st_size == 0:
+        fails.append(f"{path}: icon MISSING/EMPTY (run tools/make-icons.py)")
+# 10: launcher health-checks instead of duplicate daemon + blind sleep.
+check("packaging/windows/launch-foldmark.cmd",
+  ["curl.exe --fail",":healthy"],[])
+# 12: docs size figure labelled approximate; empty-index exit codes noted.
+check("docs/index.html",
+  ["exact size varies by platform/build","exits <code>3</code>"],
+  ["~3.9 MB binary"])
+# --- Proofread blockers (2026-12-19): workflow sync, stale docs ---
+# The two release workflows must be byte-identical: packaging/ is the
+# reviewed copy, .github/ is what actually runs. Drift once left the
+# publish-order guard and the real EstimatedSize out of the live
+# workflow while the gate only checked the packaging copy.
+_wf_github = (ROOT/".github/workflows/release.yml").read_bytes() \
+    if (ROOT/".github/workflows/release.yml").is_file() else None
+_wf_packaging = (ROOT/"packaging/release-workflow.yml").read_bytes() \
+    if (ROOT/"packaging/release-workflow.yml").is_file() else None
+if _wf_github is None or _wf_packaging is None:
+    fails.append("release workflow missing (.github/workflows/release.yml "
+                 "or packaging/release-workflow.yml)")
+elif _wf_github != _wf_packaging:
+    fails.append(".github/workflows/release.yml != "
+                 "packaging/release-workflow.yml (sync them; diff the two files)")
+for wf in ["packaging/release-workflow.yml", ".github/workflows/release.yml"]:
+    check(wf, ["tools/check-publish-order.sh",
+               "ESTIMATED_SIZE_KB=$(( EXE_KB + 512 ))",
+               "makensis -DESTIMATED_SIZE_KB=$ESTIMATED_SIZE_KB"], [])
+# The empty-index goal --json exit code was aligned to 3; docs must
+# not keep presenting it as a known inconsistency.
+for path in ["docs/index.html", "docs/demo.html", "README.md",
+             "documentation/cli.md", "documentation/tutorial.md"]:
+    check(path, [], ["Known inconsistency", "known inconsistency"])
+# README test count must equal the actual #[test] count in the tree
+# (it once said 85 when the tree had 108). Counted, never hand-copied.
+_counts = {}
+for _crate, _label in [("foldmark-core", "core"), ("foldmark-embed", "embed"),
+                       ("foldmark", "binary"), ("foldmark-wasm", "wasm")]:
+    _n = 0
+    for _rs in sorted((ROOT/"crates"/_crate/"src").rglob("*.rs")):
+        _n += _rs.read_text(errors="ignore").count("#[test]")
+    _counts[_label] = _n
+_total_tests = sum(_counts.values())
+print(f"#[test] functions = {_total_tests} {_counts}")
+check("README.md",
+      [f"{_total_tests} `#[test]` functions "
+       f"({_counts['core']} core + {_counts['embed']} embed "
+       f"+ {_counts['binary']} binary;"],
+      [])
+# Current-facing binary size is ~4.2 MB (10.2.1); the 10.1-era
+# ~3.8/~3.9/~4 MB figures must not come back on these surfaces.
+# (Labelled historical notes elsewhere are records, not claims.)
+for path in ["README.md", "docs/index.html"]:
+    check(path, ["~4.2 MB"], ["~3.8 MB", "~3.9 MB", "~4 MB binary"])
 if fails:
     print("\n".join("FAIL "+f for f in fails))
     print(f"consistency: {len(fails)} failure(s)"); sys.exit(1)
 print("consistency: all surfaces agree with contracts.json")
+
+# Android/npm must not be labelled with desktop VERSION when split.
+if AVERSION != VERSION:
+    for _p in ["README.md","docs/index.html","packaging/release-workflow.yml",".github/workflows/release.yml","packaging/budget-gate.sh"]:
+        check(_p,[],[f"foldmark-studio-{VERSION}.apk"])
+    check("npm/package.json",[f'"version": "{NVERSION}"'],[f'"version": "{VERSION}"'])
+    check("server.json",[f'"version": "{NVERSION}"'],[f'"version": "{VERSION}"'])
+    check("npm/bin/hashes.json",[NVERSION],[f"/v{VERSION}/"])
