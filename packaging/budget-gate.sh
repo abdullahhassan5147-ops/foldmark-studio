@@ -192,13 +192,148 @@ else
 fi
 
 # Packs must never be bundled inside Core artifacts.
-for _art in "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$DIST/foldmark.exe" "$APK"; do
-  if [ -f "$_art" ] && grep -a -q "foldmark-minilm-l6-v2.fmpack\|foldmark-multilingual-l12.fmpack" "$_art"; then
-    note "FAIL  pack-not-bundled — pack filename found inside $_art"
-    FAIL=1
-  fi
-done
-note "PASS  pack-not-bundled (checked present core artifacts)"
+#
+# A pack FILENAME inside foldmark.exe is a reference, not bundled data:
+# the binary legitimately names the packs for discovery
+# (dir.join("foldmark-minilm-l6-v2.fmpack")), install prompts, and the
+# UI install instructions. Grepping for the filename therefore false-
+# positives on every correct build. Bundled data is proved instead by
+# pack PAYLOAD bytes, which a reference cannot contain:
+#   1. the exact pack-manifest header block (manifest text as written
+#      by tools/make-*-pack.py; the exe holds the individual key/value
+#      strings, never this contiguous block), and
+#   2. when the pinned pack assets are present in dist (required for a
+#      release, hash-verified above), 2 KiB slices of the actual pack
+#      files every 1 MiB across each pack (any contiguous bundled
+#      chunk over ~1 MiB therefore contains a needle).
+# Containers are checked at entry level too: APK (zip) and tarball
+# entries are listed and decompressed before scanning, and any
+# *.fmpack entry fails outright. For the NSIS installer, whose payload
+# is compressed, the payload file list in
+# packaging/windows/foldmark.nsi must not name a pack, and if 7z is
+# available its entry list is checked too. Together with the 20 MiB
+# Core ceiling (packs are 23.3/42.6 MB), a bundled pack cannot pass
+# silently. No waiver: this check ignores FM_BUDGET_WAIVE by design.
+if python3 - "$DIST" "$VERSION" "$ROOT" <<'PYEOF'
+import pathlib, subprocess, sys, tarfile, zipfile
+
+dist, version, root = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
+artifacts = [
+    dist / f"Foldmark-Studio-{version}-Setup.exe",
+    dist / "foldmark.exe",
+    dist / f"foldmark-studio-{version}.apk",
+    dist / f"foldmark-studio-{version}-linux-x86_64.tar.gz",
+    dist / f"foldmark-studio-{version}-macos-arm64.tar.gz",
+    dist / f"foldmark-studio-{version}-macos-x86_64.tar.gz",
+]
+# Exact manifest blocks from tools/make-minilm-pack.py /
+# make-multilingual-pack.py. Contiguous pack data, not a reference.
+needles = [
+    (b"foldmark-pack-manifest = 1\n"
+     b"model_id = all-minilm-l6-v2-int8\n"
+     b"file = foldmark-minilm-l6-v2.fmpack\n"
+     b"license = Apache-2.0\n"
+     b"dim = 384\n"
+     b"source_model_sha256 = 53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db\n"),
+    (b"foldmark-pack-manifest = 2\n"
+     b"model_id = paraphrase-multilingual-minilm-l12-v2-pruned-int8\n"
+     b"file = foldmark-multilingual-l12.fmpack\n"
+     b"license = Apache-2.0\n"
+     b"dim = 384\n"
+     b"layers = 12\n"
+     b"tokenizer = sentencepiece-unigram\n"),
+]
+for pack_name in ("foldmark-minilm-l6-v2.fmpack",
+                  "foldmark-multilingual-l12.fmpack"):
+    pack = dist / pack_name
+    if pack.is_file():
+        data = pack.read_bytes()
+        for off in range(0, len(data) - 2048, 1024 * 1024):
+            needles.append(data[off:off + 2048])
+        needles.append(data[-2048:])
+
+def scan(label, blob):
+    for needle in needles:
+        at = blob.find(needle)
+        if at >= 0:
+            print(f"FAIL  pack-not-bundled — pack payload ({len(needle)} bytes "
+                  f"at offset {at}) found in {label}")
+            return False
+    return True
+
+ok = True
+checked = 0
+for art in artifacts:
+    if not art.is_file():
+        continue  # missing artifacts already FAIL above (or dev SKIP)
+    checked += 1
+    if not scan(str(art), art.read_bytes()):
+        ok = False
+    if zipfile.is_zipfile(art):  # APK: entries, decompressed
+        with zipfile.ZipFile(art) as z:
+            for info in z.infolist():
+                if info.filename.lower().endswith(".fmpack"):
+                    print(f"FAIL  pack-not-bundled — pack entry "
+                          f"{info.filename} inside {art}")
+                    ok = False
+                elif info.file_size > 128 * 1024 * 1024:
+                    print(f"FAIL  pack-not-bundled — entry {info.filename} "
+                          f"in {art} too large to verify "
+                          f"({info.file_size} bytes decompressed)")
+                    ok = False
+                elif not scan(f"{art}!{info.filename}", z.read(info)):
+                    ok = False
+    elif tarfile.is_tarfile(art):  # tarballs: entries, decompressed
+        with tarfile.open(art) as tf:
+            for member in tf.getmembers():
+                if member.name.lower().endswith(".fmpack"):
+                    print(f"FAIL  pack-not-bundled — pack entry "
+                          f"{member.name} inside {art}")
+                    ok = False
+                elif member.isfile() and member.size > 128 * 1024 * 1024:
+                    print(f"FAIL  pack-not-bundled — entry {member.name} "
+                          f"in {art} too large to verify "
+                          f"({member.size} bytes decompressed)")
+                    ok = False
+                elif member.isfile():
+                    extracted = tf.extractfile(member)
+                    if extracted is not None and not scan(
+                            f"{art}!{member.name}", extracted.read()):
+                        ok = False
+
+# NSIS payload list must not name a pack (installer payload is
+# compressed, so raw scanning alone cannot see its file list).
+nsi = root / "packaging" / "windows" / "foldmark.nsi"
+if nsi.is_file():
+    for line in nsi.read_text(errors="ignore").splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith("file") and ".fmpack" in stripped.lower():
+            print(f"FAIL  pack-not-bundled — NSIS payload includes a pack: {stripped}")
+            ok = False
+
+# If 7z can list the installer, its entry names must not include a pack.
+installer = artifacts[0]
+seven = next((c for c in ("7z", "7zz") if subprocess.run(
+    ["which", c], capture_output=True).returncode == 0), None)
+if installer.is_file() and seven:
+    listing = subprocess.run([seven, "l", "-slt", str(installer)],
+                             capture_output=True, text=True)
+    if listing.returncode == 0 and ".fmpack" in listing.stdout.lower():
+        print(f"FAIL  pack-not-bundled — pack entry listed inside {installer}")
+        ok = False
+
+if ok and checked:
+    print(f"PASS  pack-not-bundled — no pack payload in {checked} core "
+          f"artifact(s); filename references are not bundled data")
+elif ok:
+    print("SKIP  pack-not-bundled — no core artifacts present to check")
+sys.exit(0 if ok else 1)
+PYEOF
+then
+  :
+else
+  FAIL=1
+fi
 
 # No tier picker in shipped surfaces (packs are a ledger list, 10.0).
 check_absent tier-picker 'name="fm-tier"' "$ROOT/ui" "$ROOT/docs" "$ROOT/mobile"
