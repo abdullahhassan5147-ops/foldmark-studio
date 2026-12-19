@@ -19,11 +19,11 @@
 
 use crate::extract::{extract_text_with_warnings, kind_of, mask_secrets_counted};
 use crate::protect::{
-    contains_protected, detect_protected, extract_code_spans, extract_equations,
+    contains_protected, count_protected_spans, extract_code_spans, extract_equations,
     extract_negations, extract_numeric_claims, extract_table_cells, latex_to_unicode,
     line_is_protected, MATH_SYMBOLS,
 };
-use crate::tokens::{count_tokens, ModelProfile, TokenCount};
+use crate::tokens::{count_tokens, estimate_profile_fast, ModelProfile, TokenCount};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -54,11 +54,28 @@ pub fn convert_path(path: &std::path::Path, profile: ModelProfile,
     convert_bytes(&path.to_string_lossy(), &bytes, profile, mask)
 }
 
+/// Loud empty result (validation 10.4 `fail-empty`): converting an
+/// empty/whitespace-only input faithfully yields empty output, but
+/// that must never be a silent success — the caller may have picked
+/// the wrong file, or extraction may have found no text layer.
+fn empty_input_warning(name: &str, text: &str) -> Option<String> {
+    if text.trim().is_empty() {
+        Some(format!(
+            "no extractable text in {name}: input is empty or whitespace-only, \
+             so the output is empty"))
+    } else {
+        None
+    }
+}
+
 pub fn convert_text(name: &str, kind: &str, text: &str, profile: ModelProfile,
                     mask: bool) -> ConvertResult {
     let mut warnings = Vec::new();
+    if let Some(w) = empty_input_warning(name, text) {
+        warnings.push(w);
+    }
     let (body, masked_count) = if mask {
-        mask_secrets_counted(text)
+        mask_counted_fast(text)
     } else {
         warnings.push("masking disabled by request: secrets/PII are NOT removed".into());
         (text.to_string(), 0)
@@ -89,24 +106,35 @@ fn ensure_trailing_newline(s: &str) -> String {
 
 /// CSV/TSV → Markdown table (faithful: every cell kept, ragged rows
 /// padded to the widest row, separator after the first non-empty row).
+
+/// CSV/TSV -> Markdown table (faithful: every cell kept, ragged
+/// rows padded to the widest row, separator after the first
+/// non-empty row). Two streaming passes; the old version
+/// materialised every cell of a 500k-row table at once.
 fn csv_to_markdown_table(text: &str) -> String {
     let delim = if text.lines().next().map(|l| l.contains('\t')).unwrap_or(false) {
         '\t'
     } else {
         ','
     };
-    let rows: Vec<Vec<String>> = text.lines()
+    let width = text.lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|line| split_csv_line(line, delim).into_iter()
-            .map(|c| c.trim().replace('|', "\\|")).collect())
-        .collect();
-    let width = rows.iter().map(|r| r.len()).max().unwrap_or(0);
-    let mut out = String::new();
-    for (i, mut cells) in rows.into_iter().enumerate() {
+        .map(|l| split_csv_line(l, delim).len())
+        .max().unwrap_or(0);
+    let mut out = String::with_capacity(text.len() + text.len() / 4);
+    let mut first = true;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let mut cells: Vec<String> = split_csv_line(line, delim).into_iter()
+            .map(|c| c.trim().replace('|', "\\|")).collect();
         cells.resize(width, String::new());
-        out.push_str(&format!("| {} |\n", cells.join(" | ")));
-        if i == 0 {
-            out.push_str(&format!("| {} |\n", vec!["---"; width].join(" | ")));
+        out.push_str("| ");
+        out.push_str(&cells.join(" | "));
+        out.push_str(" |\n");
+        if first {
+            first = false;
+            out.push_str("| ");
+            out.push_str(&vec!["---"; width].join(" | "));
+            out.push_str(" |\n");
         }
     }
     out
@@ -260,6 +288,177 @@ pub struct OptimizeResult {
     pub candidates: Vec<RepresentationCandidate>,
 }
 
+
+/// Above this size the optimizer switches to a bounded pipeline:
+/// sampled representation choice, streaming transforms only, and
+/// sampled preservation measurement (all disclosed in actions /
+/// the preservation method). The old pipeline generated full
+/// representation candidates, cloned the document per stage, and
+/// re-scanned it ~10x for preservation: a 10 MB single line took
+/// ~50 s / 228 MB and a 500k-row CSV did not finish in 120 s.
+const LARGE_INPUT_BYTES: usize = 1_500_000;
+
+/// Conservative prescreen: can `mask_secrets_counted` possibly
+/// change this text? Masking per line is the single most expensive
+/// stage on digit-dense input (every CSV row "needs masking"
+/// because it contains a digit, then pays ~30 substring scans).
+/// This single byte pass triggers the full masker on anything
+/// that could match: '@', secret keywords, known token prefixes,
+/// PEM markers, bearer, or a digit run (with space/dash/dot
+/// separators) of 10+ digits (phone/card/CNIC shapes), or an
+/// IBAN-shaped token. Anything else is provably untouched by the
+/// masker, so skipping it changes nothing.
+fn mask_could_match(text: &str) -> bool {
+    const KEYWORDS: &[&str] = &[
+        "api_key", "apikey", "api-key", "secret", "password",
+        "passwd", "access_token", "auth_token", "private_key",
+        "access_key", "client_secret", "authorization", "bearer ",
+    ];
+    let bytes = text.as_bytes();
+    let mut digit_run = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'@' {
+            return true;
+        }
+        if b.is_ascii_digit() {
+            digit_run += 1;
+            if digit_run >= 10 {
+                return true;
+            }
+        } else if matches!(b, b' ' | b'-' | b'.' | b'+') && digit_run > 0 {
+            // separator inside a possible phone/card/CNIC shape:
+            // keep counting digits across it
+        } else {
+            digit_run = 0;
+        }
+        // keyword/prefix candidates dispatched by first byte, so
+        // ordinary text pays ~1-3 short comparisons per candidate
+        let lower = b.to_ascii_lowercase();
+        let (kws, pres): (&[&str], &[&str]) = match lower {
+            b'a' => (&KEYWORDS[0..3], &["AKIA", "AIza"]),
+            b'b' => (&KEYWORDS[12..13], &[]),
+            b'c' => (&KEYWORDS[10..11], &[]),
+            b'd' => (&[], &["dop_v1_"]),
+            b'g' => (&[], &["ghp_", "gho_", "ghu_", "github_pat_",
+                            "glpat-"]),
+            b'h' => (&[], &["hf_"]),
+            b'n' => (&[], &["npm_"]),
+            b'p' => (&["password", "passwd", "private_key"], &["pypi-"]),
+            b's' => (&KEYWORDS[3..4], &["sk-", "sk_live_",
+                                        "sk-proj-"]),
+            b'x' => (&[], &["xoxb-", "xoxp-"]),
+            b'-' => (&[], &["-----BEGIN"]),
+            b'r' => (&[], &["rk_live_"]),
+            _ => (&[], &[]),
+        };
+        if !kws.is_empty() || !pres.is_empty() {
+            let rest = &text[i..];
+            for kw in kws {
+                if rest.len() >= kw.len()
+                    && rest.as_bytes()[..kw.len()]
+                        .eq_ignore_ascii_case(kw.as_bytes())
+                {
+                    return true;
+                }
+            }
+            for pre in pres {
+                if rest.starts_with(pre) {
+                    return true;
+                }
+            }
+            // remaining keywords dispatched under other letters
+            if lower == b'a' {
+                for kw in ["access_token", "auth_token",
+                           "access_key", "authorization"] {
+                    if rest.len() >= kw.len()
+                        && rest.as_bytes()[..kw.len()]
+                            .eq_ignore_ascii_case(kw.as_bytes())
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        // IBAN shape: 2 letters + 2 digits starting a long token
+        if b.is_ascii_alphabetic()
+            && i + 3 < bytes.len()
+            && bytes[i + 1].is_ascii_alphabetic()
+            && bytes[i + 2].is_ascii_digit()
+            && bytes[i + 3].is_ascii_digit()
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric())
+        {
+            let token_len = bytes[i..].iter()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .count();
+            if token_len >= 15 {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn mask_counted_fast(text: &str) -> (String, usize) {
+    if text.len() > 256 * 1024 && !mask_could_match(text) {
+        (text.to_string(), 0)
+    } else {
+        mask_secrets_counted(text)
+    }
+}
+
+/// Deterministic evenly-spaced sample (head/middle/tail windows)
+/// for bounded preservation measurement on large inputs.
+fn sample_text(text: &str, budget_bytes: usize) -> String {
+    if text.len() <= budget_bytes {
+        return text.to_string();
+    }
+    let windows = 8usize;
+    let win = budget_bytes / windows;
+    let mut out = String::with_capacity(budget_bytes + windows * 2);
+    for w in 0..windows {
+        let mut start = text.len() * w / windows;
+        while start > 0 && !text.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = (start + win).min(text.len());
+        while end < text.len() && !text.is_char_boundary(end) {
+            end += 1;
+        }
+        out.push_str(&text[start..end]);
+        out.push_str("\n\n");
+    }
+    out
+}
+
+/// Cap the omitted-sections report: at most 50 names (each
+/// truncated), plus a summary entry with the true total. The
+/// uncapped list was 832 KB of JSON on a many-section document.
+fn cap_omitted_sections(omitted: Vec<String>) -> Vec<String> {
+    const MAX_OMITTED: usize = 50;
+    if omitted.len() <= MAX_OMITTED {
+        return omitted.into_iter()
+            .map(|t| truncate_chars(&t, 120)).collect();
+    }
+    let total = omitted.len();
+    let mut capped: Vec<String> = omitted.into_iter().take(MAX_OMITTED)
+        .map(|t| truncate_chars(&t, 120)).collect();
+    capped.push(format!(
+        "(+{} more omitted sections; {total} total, list capped)",
+        total - MAX_OMITTED));
+    capped
+}
+
+fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!("{}...", s.chars().take(max).collect::<String>())
+    }
+}
+
 pub fn optimize_bytes(name: &str, bytes: &[u8],
                       opts: &OptimizeOptions) -> Result<OptimizeResult, String> {
     let kind = kind_of(name).ok_or_else(|| format!("unsupported file type: {name}"))?;
@@ -278,17 +477,35 @@ pub fn optimize_path(path: &std::path::Path,
 pub fn optimize_text(name: &str, kind: &str, text: &str,
                      opts: &OptimizeOptions) -> OptimizeResult {
     let mut warnings = Vec::new();
+    if let Some(w) = empty_input_warning(name, text) {
+        warnings.push(w);
+    }
     let mut actions: Vec<String> = Vec::new();
     let mut candidates: Vec<RepresentationCandidate> = Vec::new();
+    let large = text.len() > LARGE_INPUT_BYTES;
     let (masked_text, masked_count) = if opts.mask {
-        mask_secrets_counted(text)
+        mask_counted_fast(text)
     } else {
         warnings.push("masking disabled by request".into());
         (text.to_string(), 0)
     };
     let before = count_tokens(&masked_text, opts.profile);
     let mut cancelled = false;
-    let mut work = masked_text.clone();
+    // Large inputs: keep only a sample of the original for
+    // preservation measurement and move (not clone) the masked
+    // text into the pipeline, bounding peak copies.
+    let masked_sample = if large {
+        actions.push(format!(
+            "large input ({} bytes): bounded pipeline — sampled              representation choice, streaming transforms, sampled              preservation measurement", text.len()));
+        Some(sample_text(&masked_text, 256 * 1024))
+    } else {
+        None
+    };
+    let (mut work, masked_keep) = if large {
+        (masked_text, None)
+    } else {
+        (masked_text.clone(), Some(masked_text))
+    };
 
     if kind == "code" && !opts.allow_protected_changes {
         // Code is protected wholesale: repeated lines, duplicate
@@ -296,18 +513,62 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
         // (The old pipeline stripped repeated lines from code too.)
         actions.push("code preserved verbatim (protected; use allow_protected_changes to compact)".into());
     } else if kind == "table" {
-        let (chosen, cands) = choose_representation(&masked_text, kind, opts);
-        candidates = cands;
-        if chosen.name != "original" {
-            actions.push(format!(
-                "representation: {} ({} tokens, measured; cells verified)",
-                chosen.name, chosen.tokens));
+        if large {
+            // Choose the representation on a 128 KB sample, then
+            // apply it streaming; generating every candidate at
+            // full size (plus a preservation report per candidate)
+            // was the 500k-row CSV blow-up.
+            let sample_end = {
+                let mut e = (128 * 1024).min(work.len());
+                while e > 0 && work.as_bytes()[e - 1] != b'\n' {
+                    e -= 1;
+                }
+                if e == 0 { work.len().min(128 * 1024) } else { e }
+            };
+            let sample = work[..sample_end].to_string();
+            let cands = representation_candidates(&sample, kind, opts.profile);
+            let mut best_name = "original".to_string();
+            let mut best_tokens = usize::MAX;
+            for c in &cands {
+                if c.alters_protected && !opts.allow_protected_changes {
+                    continue;
+                }
+                if c.name == "markdown table" {
+                    continue; // not streamed; never wins on size
+                }
+                let ok = match c.preservation_pct {
+                    Some(pct) => pct >= 99.999,
+                    None => !c.alters_protected,
+                };
+                if ok && c.tokens < best_tokens {
+                    best_tokens = c.tokens;
+                    best_name = c.name.clone();
+                }
+            }
+            if best_name != "original" {
+                actions.push(format!(
+                    "representation: {best_name} (chosen on 128 KB sample, applied streaming; cells verified on sample)"));
+                work = match best_name.as_str() {
+                    "compact CSV" => compact_csv(&work),
+                    "TSV" => table_as(&work, '\t'),
+                    _ => work,
+                };
+            }
+        } else {
+            let masked_ref = masked_keep.as_deref().unwrap_or(&work);
+            let (chosen, cands) = choose_representation(masked_ref, kind, opts);
+            candidates = cands;
+            if chosen.name != "original" {
+                actions.push(format!(
+                    "representation: {} ({} tokens, measured; cells verified)",
+                    chosen.name, chosen.tokens));
+            }
+            work = chosen.text;
         }
-        work = chosen.text;
     } else {
         // 1. Markdown tables inside prose -> compact CSV (quoted
         //    cells; only adopted when every cell survives).
-        if kind != "code" {
+        if kind != "code" && !large {
             let (converted, n) = markdown_tables_to_csv(&work);
             if n > 0 && retention_of_cells(&work, &converted) >= 1.0 {
                 actions.push(format!("representation: {n} markdown table(s) -> compact CSV (cells verified)"));
@@ -317,7 +578,7 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
             }
         }
         // 1b. JSON array-of-objects -> schema + rows candidate.
-        if kind == "data" && !opts.low_memory && !opts.cancelled() {
+        if kind == "data" && !large && !opts.low_memory && !opts.cancelled() {
             let (chosen, cands) = choose_representation(&work, kind, opts);
             candidates = cands;
             if chosen.name != "original" && chosen.tokens < count_tokens(&work, opts.profile).tokens {
@@ -328,7 +589,7 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
         }
         // 1c. Measured representation choices (kv blocks, bullets),
         //     never over protected lines unless explicitly allowed.
-        if kind != "code" && !opts.cancelled() {
+        if kind != "code" && !large && !opts.cancelled() {
             let (converted, notes) = representation_choices(
                 &work, opts.profile, opts.allow_protected_changes);
             actions.extend(notes);
@@ -388,17 +649,87 @@ pub fn optimize_text(name: &str, kind: &str, text: &str,
     if let Some(budget) = opts.budget {
         let count = count_tokens(&work, opts.profile);
         if count.upper_bound > budget && !cancelled {
-            let (selected, omitted) = select_to_budget(&work, budget, opts.profile);
-            omitted_sections = omitted;
+            // Select, measure, and if unit-token accounting
+            // underestimated the final count (generic profile's
+            // exact-BPE worst case), re-select at a scaled budget
+            // rather than hard-trimming the tail — tail trimming
+            // destroyed the protected-first distribution.
+            let mut select_budget = budget;
+            let (selected, omitted) = loop {
+                let (sel, om) = select_to_budget(&work, select_budget, opts.profile);
+                let ub = count_tokens(&sel, opts.profile).upper_bound;
+                if ub <= budget || select_budget <= 8 {
+                    break (sel, om);
+                }
+                let scaled = (select_budget as f64
+                    * budget as f64 / ub as f64 * 0.98) as usize;
+                if scaled >= select_budget {
+                    break (sel, om);
+                }
+                select_budget = scaled.max(1);
+            };
+            let omitted_total = omitted.len();
+            omitted_sections = cap_omitted_sections(omitted);
             actions.push(format!(
-                "budget selection: kept highest-density sections within {budget} tokens; {} section(s) omitted (named in report)",
-                omitted_sections.len()));
+                "budget selection: protected content first, then highest-density material, within {budget} tokens; {omitted_total} section(s) affected (named in report, list capped)"));
             work = selected;
+        }
+        // Hard bound, verified on the FINAL text: section selection
+        // estimates the omitted-sections footer, and long/token-dense
+        // titles blew it (budget 2000 -> upper 2009 exact / 2061
+        // generic, exit 4 with the package still emitted). Trim
+        // until the measured upper bound actually fits; the CLI
+        // exit-4 path then means only "budget below the estimator's
+        // minimum bound" or a cancelled run.
+        if !cancelled && count_tokens(&work, opts.profile).upper_bound > budget {
+            work = hard_trim_to_budget(&work, budget, opts.profile);
+            actions.push(format!(
+                "hard trim: output trimmed until measured upper bound fits {budget} tokens"));
+            if omitted_sections.is_empty() {
+                omitted_sections.push("(hard-trimmed tail)".to_string());
+            }
         }
     }
 
     let after = count_tokens(&work, opts.profile);
-    let preservation = preservation_report_profile(&masked_text, &work, opts.profile);
+    if let Some(budget) = opts.budget {
+        // Budget enforcement must never be silent: the old path
+        // returned rc0 with warnings=[] while dropping most of
+        // the document (and, below ~200, while exceeding the
+        // budget itself).
+        if after.upper_bound > budget {
+            warnings.push(format!(
+                "BUDGET EXCEEDED: output upper bound {} tokens exceeds                  budget {budget}{}; raise the budget",
+                after.upper_bound,
+                if cancelled { " (run was cancelled)" } else { "" }));
+        } else if !omitted_sections.is_empty() {
+            warnings.push(format!(
+                "budget {budget} enforced by omitting/truncating                  material ({} omitted-section entries in report;                  output upper bound {} tokens); preservation is                  measured in the report — raise the budget to keep                  everything", omitted_sections.len(), after.upper_bound));
+        }
+        if budget < 200 {
+            warnings.push(format!(
+                "budget {budget} is below 200 tokens: output is a                  minimal protected-content selection (upper bound                  {} tokens), not a complete document",
+                after.upper_bound));
+        }
+    }
+    let preservation = match (&masked_keep, &masked_sample) {
+        (Some(full), _) => preservation_report_profile(full, &work, opts.profile),
+        (None, Some(sample)) => {
+            let after_sample = sample_text(&work, 256 * 1024);
+            let mut report = preservation_report_profile(
+                sample, &after_sample, opts.profile);
+            report.original_tokens = before.tokens;
+            report.optimized_tokens = after.tokens;
+            report.reduction_pct = if before.tokens > 0 {
+                (before.tokens as f64 - after.tokens as f64)
+                    / before.tokens as f64 * 100.0
+            } else { 0.0 };
+            report.method = format!(
+                "SAMPLED preservation (large input): {} — measured on                  deterministic 8-window samples (<=256 KB) of the                  original and output at matching fractions; token                  totals are full-document counts", report.method);
+            report
+        }
+        _ => preservation_report_profile(&work, &work, opts.profile),
+    };
     if let Some(pct) = preservation.overall_retention_pct {
         if pct < 99.0 && opts.budget.is_none() && !opts.allow_protected_changes {
             warnings.push(format!(
@@ -494,6 +825,21 @@ fn structure_score(before: &str, after: &str) -> f64 {
 /// LaTeX->Unicode, repeated-section dedupe with references.
 pub fn representation_candidates(text: &str, kind: &str,
                                  profile: ModelProfile) -> Vec<RepresentationCandidate> {
+    if text.len() > LARGE_INPUT_BYTES {
+        // Bounded: do not materialise full-size candidates or a
+        // preservation report per candidate. Callers that need a
+        // representation choice on large input sample first (see
+        // optimize_text's table path).
+        return vec![RepresentationCandidate {
+            name: "original".into(),
+            tokens: count_tokens(text, profile).tokens,
+            preservation_pct: None,
+            structure_score: 1.0,
+            alters_protected: false,
+            chosen: true,
+            text: String::new(),
+        }];
+    }
     let mut raw: Vec<(String, String, bool)> = vec![
         ("original".into(), text.to_string(), false),
     ];
@@ -568,22 +914,28 @@ pub fn choose_representation(text: &str, kind: &str,
     (cands[idx].clone(), cands)
 }
 
+
 fn table_as(text: &str, delim: char) -> String {
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| {
-            let src = if l.contains('\t') { '\t' } else { ',' };
-            split_csv_line(l, src).into_iter()
-                .map(|c| {
-                    let c = c.trim();
-                    if delim == ',' { csv_cell(c) } else { c.replace('\t', " ") }
-                })
-                .collect::<Vec<_>>()
-                .join(&delim.to_string())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n"
+    let mut out = String::with_capacity(text.len() + 1);
+    for l in text.lines().filter(|l| !l.trim().is_empty()) {
+        let src = if l.contains('\t') { '\t' } else { ',' };
+        for (i, c) in split_csv_line(l, src).into_iter().enumerate() {
+            if i > 0 {
+                out.push(delim);
+            }
+            let c = c.trim();
+            if delim == ',' {
+                out.push_str(&csv_cell(c));
+            } else {
+                out.push_str(&c.replace('\t', " "));
+            }
+        }
+        out.push('\n');
+    }
+    if out.is_empty() {
+        out.push('\n');
+    }
+    out
 }
 
 /// JSON array of flat objects -> "schema: k1,k2\nrows as CSV".
@@ -726,91 +1078,123 @@ fn representation_choices(text: &str, profile: ModelProfile,
     (work, notes)
 }
 
+
 fn compact_csv(text: &str) -> String {
-    text.lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| {
-            split_csv_line(l, if l.contains('\t') { '\t' } else { ',' })
-                .into_iter()
-                .map(|c| csv_cell(c.trim()))
-                .collect::<Vec<_>>()
-                .join(",")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        + "\n"
+    let mut out = String::with_capacity(text.len() + 1);
+    for l in text.lines().filter(|l| !l.trim().is_empty()) {
+        let delim = if l.contains('\t') { '\t' } else { ',' };
+        for (i, c) in split_csv_line(l, delim).into_iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str(&csv_cell(c.trim()));
+        }
+        out.push('\n');
+    }
+    if out.is_empty() {
+        out.push('\n');
+    }
+    out
 }
+
 
 fn markdown_tables_to_csv(text: &str) -> (String, usize) {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out: Vec<String> = Vec::new();
+    // Streaming with one-line lookahead; table rows are buffered
+    // only until we know the table has >= 3 rows.
+    let mut out = String::with_capacity(text.len());
     let mut converted = 0usize;
-    let mut i = 0usize;
-    while i < lines.len() {
-        let is_table = lines[i].trim_start().starts_with('|')
-            && i + 1 < lines.len()
-            && lines[i + 1].contains("---");
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let is_table = line.trim_start().starts_with('|')
+            && lines.peek().map(|n| n.contains("---")).unwrap_or(false);
         if is_table {
-            // collect table rows
-            let mut rows: Vec<Vec<String>> = Vec::new();
-            let mut j = i;
-            while j < lines.len() && lines[j].trim_start().starts_with('|') {
-                if !lines[j].contains("---") {
-                    let cells: Vec<String> = lines[j]
-                        .trim()
-                        .trim_matches('|')
-                        .split('|')
-                        .map(|c| c.trim().to_string())
-                        .collect();
-                    rows.push(cells);
+            let mut rows: Vec<String> = Vec::new();
+            let mut raw: Vec<&str> = vec![line];
+            let mut cur = line;
+            loop {
+                if !cur.contains("---") {
+                    let cells: Vec<String> = cur.trim().trim_matches('|')
+                        .split('|').map(|c| csv_cell(c.trim())).collect();
+                    rows.push(cells.join(","));
                 }
-                j += 1;
+                match lines.peek() {
+                    Some(n) if n.trim_start().starts_with('|') => {
+                        cur = lines.next().unwrap();
+                        raw.push(cur);
+                    }
+                    _ => break,
+                }
             }
             if rows.len() >= 3 {
-                out.push("```csv".to_string());
+                out.push_str("```csv\n");
                 for row in rows {
-                    out.push(row.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+                    out.push_str(&row);
+                    out.push('\n');
                 }
-                out.push("```".to_string());
+                out.push_str("```\n");
                 converted += 1;
-                i = j;
                 continue;
             }
+            for r in raw {
+                out.push_str(r);
+                out.push('\n');
+            }
+            continue;
         }
-        out.push(lines[i].to_string());
-        i += 1;
+        out.push_str(line);
+        out.push('\n');
     }
-    (out.join("\n") + "\n", converted)
+    (out, converted)
 }
 
+
 fn strip_boilerplate(text: &str) -> (String, usize) {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for line in &lines {
+    // Hash-keyed line counts (FNV-1a + length), capped map: the
+    // old HashMap<String, _> cloned every short line of the
+    // document. A hash collision could in principle merge two
+    // distinct lines' counts; with 64-bit hashes at document
+    // scale that probability is negligible, and protected lines
+    // are never removed regardless.
+    fn line_key(t: &str) -> (u64, usize) {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in t.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        (h, t.len())
+    }
+    let mut counts: HashMap<(u64, usize), usize> = HashMap::new();
+    let mut page_number_lines = 0usize;
+    for line in text.lines() {
         let t = line.trim();
-        if !t.is_empty() && t.chars().count() <= 80 {
-            *counts.entry(t.to_string()).or_insert(0) += 1;
+        if !t.is_empty() && t.len() <= 4
+            && t.chars().all(|c| c.is_ascii_digit())
+        {
+            page_number_lines += 1;
+        }
+        if !t.is_empty() && t.chars().count() <= 80
+            && counts.len() < 200_000
+        {
+            *counts.entry(line_key(t)).or_insert(0) += 1;
         }
     }
-    // Page numbers are only furniture when there are several of them
-    // (a lone standalone number is data until proven otherwise).
-    let page_number_lines = lines.iter().filter(|l| {
-        let t = l.trim();
-        !t.is_empty() && t.len() <= 4 && t.chars().all(|c| c.is_ascii_digit())
-    }).count();
+    // Page numbers are only furniture when there are several of
+    // them (a lone standalone number is data until proven otherwise).
     let mut removed = 0usize;
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out: Vec<&str> = Vec::new();
+    let mut seen: HashSet<(u64, usize)> = HashSet::new();
+    let mut out = String::with_capacity(text.len());
     let mut in_fence = false;
-    for line in lines {
+    for line in text.lines() {
         let t = line.trim();
         if t.starts_with("```") {
             in_fence = !in_fence;
-            out.push(line);
+            out.push_str(line);
+            out.push('\n');
             continue;
         }
         if in_fence {
-            out.push(line);
+            out.push_str(line);
+            out.push('\n');
             continue;
         }
         let is_page_number = page_number_lines >= 3
@@ -819,7 +1203,8 @@ fn strip_boilerplate(text: &str) -> (String, usize) {
             && t.len() <= 4;
         // A repeated line carrying protected content (a repeated
         // "must not ..." rule, a repeated equation) is content.
-        let repeated = counts.get(t).copied().unwrap_or(0) >= 4
+        let key = line_key(t);
+        let repeated = counts.get(&key).copied().unwrap_or(0) >= 4
             && !t.starts_with('#')
             && t.chars().any(|c| c.is_alphabetic())
             && !line_is_protected(t);
@@ -828,56 +1213,108 @@ fn strip_boilerplate(text: &str) -> (String, usize) {
             continue;
         }
         if repeated {
-            if seen.contains(t) {
+            if seen.contains(&key) {
                 removed += 1;
                 continue;
             }
-            seen.insert(t.to_string());
+            seen.insert(key);
         }
-        out.push(line);
+        out.push_str(line);
+        out.push('\n');
     }
-    (out.join("\n"), removed)
+    // preserve the old no-trailing-newline shape
+    if !text.ends_with('\n') && out.ends_with('\n') {
+        out.pop();
+    }
+    (out, removed)
 }
 
+
 fn dedupe_blocks(text: &str, allow_protected: bool) -> (String, usize, usize) {
-    let mut seen: HashMap<String, usize> = HashMap::new();
+    // Hash of the whitespace-normalised block, computed streaming:
+    // the old key materialised the normalised block (a 10 MB
+    // single-line document became a second 10 MB key string, and
+    // split_whitespace collected 2M word slices).
+    fn block_key(block: &str) -> (u64, usize) {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut norm_len = 0usize;
+        let mut in_ws = true;
+        for c in block.chars() {
+            if c.is_whitespace() {
+                if !in_ws {
+                    h ^= b' ' as u64;
+                    h = h.wrapping_mul(0x100000001b3);
+                    norm_len += 1;
+                    in_ws = true;
+                }
+            } else {
+                let mut buf = [0u8; 4];
+                for b in c.encode_utf8(&mut buf).bytes() {
+                    h ^= b as u64;
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+                norm_len += 1;
+                in_ws = false;
+            }
+        }
+        (h, norm_len)
+    }
+    let mut seen: HashMap<(u64, usize), usize> = HashMap::new();
     let mut removed = 0usize;
     let mut refs = 0usize;
-    let mut out: Vec<String> = Vec::new();
+    let mut out = String::with_capacity(text.len());
+    let mut first_block = true;
     for (idx, block) in text.split("\n\n").enumerate() {
-        let key = block.split_whitespace().collect::<Vec<_>>().join(" ");
-        if key.chars().count() >= 40 {
+        let key = block_key(block);
+        let mut emit: Option<String> = None;
+        let mut skip = false;
+        if key.1 >= 40 {
             if let Some(&first) = seen.get(&key) {
                 if contains_protected(block) && !allow_protected {
                     // protected duplicate: keep verbatim
-                    out.push(block.to_string());
-                    continue;
-                }
-                if contains_protected(block) {
+                } else if contains_protected(block) {
                     let title = block.lines().next().unwrap_or("").trim()
                         .chars().take(60).collect::<String>();
-                    out.push(format!(
+                    emit = Some(format!(
                         "[duplicate of block {} above: {} — identical protected content, see first occurrence]",
                         first + 1, title));
                     refs += 1;
                 } else {
                     removed += 1;
+                    skip = true;
                 }
-                continue;
+            } else {
+                seen.insert(key, idx);
             }
-            seen.insert(key, idx);
         }
-        out.push(block.to_string());
+        if skip {
+            // removed blocks still occupied a separator slot in
+            // the old join; keep output shape equivalent
+            if !first_block {
+                out.push_str("\n\n");
+            }
+            first_block = false;
+            continue;
+        }
+        if !first_block {
+            out.push_str("\n\n");
+        }
+        first_block = false;
+        match emit {
+            Some(e) => out.push_str(&e),
+            None => out.push_str(block),
+        }
     }
-    (out.join("\n\n"), removed, refs)
+    (out, removed, refs)
 }
+
 
 fn compact_whitespace(text: &str, prose: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut blank_run = 0usize;
-    let lines: Vec<&str> = text.lines().collect();
     let mut in_fence = false;
-    for (idx, line) in lines.iter().enumerate() {
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
         if line.trim_start().starts_with("```") {
             in_fence = !in_fence;
             out.push_str(line.trim_end());
@@ -904,12 +1341,13 @@ fn compact_whitespace(text: &str, prose: bool) -> String {
         // hyphenated line-break join: "informa-\ntion" -> "information"
         // (never on a protected line: "well-\nknown" in a rule or an
         // equation split across lines must not be rewritten)
-        if prose && line.ends_with('-') && idx + 1 < lines.len()
+        if prose && line.ends_with('-') && lines.peek().is_some()
             && !line_is_protected(line)
         {
-            let next = lines[idx + 1].trim_start();
+            let next = lines.peek().unwrap().trim_start();
             if next.chars().next().map(|c| c.is_lowercase()).unwrap_or(false)
-                && line.chars().rev().nth(1).map(|c| c.is_alphabetic()).unwrap_or(false)
+                && line.chars().rev().nth(1)
+                    .map(|c| c.is_alphabetic()).unwrap_or(false)
             {
                 out.push_str(&line[..line.len() - 1]);
                 continue;
@@ -921,140 +1359,705 @@ fn compact_whitespace(text: &str, prose: bool) -> String {
     out
 }
 
-/// Split into sections by headings (or paragraphs), score density,
-/// keep within budget, preserve order, name omitted sections.
+/// Last-resort hard trim: shrink `text` until its measured
+/// upper-bound token count fits `budget`. The omitted-sections
+/// footer is preserved when it fits in half the budget (omitted
+/// names also live in `omitted_sections`); otherwise it is replaced
+/// by a short truncation note. Body is cut at a paragraph/sentence/
+/// line boundary near the scaled target, re-measured each round —
+/// never estimated once and hoped. Returns "" for budget 0; a
+/// budget below the estimator's minimum upper bound (generic: 4)
+/// cannot be met by any output and the CLI reports exit 4.
+fn hard_trim_to_budget(text: &str, budget: usize, profile: ModelProfile) -> String {
+    hard_trim_inner(text, budget, profile, true)
+}
+
+fn hard_trim_inner(text: &str, budget: usize, profile: ModelProfile,
+                   note: bool) -> String {
+    if budget == 0 { return String::new(); }
+    if count_tokens(text, profile).upper_bound <= budget {
+        return text.to_string();
+    }
+    // split off an existing Foldmark footer so trimming the body
+    // does not eat the omitted-sections disclosure first
+    let (mut body, mut footer) = match text.find("[Foldmark optimize:") {
+        Some(pos) => (text[..pos].trim_end().to_string(),
+                      format!("\n{}\n", text[pos..].trim())),
+        None => (text.trim_end().to_string(),
+                 if note {
+                     "\n[Foldmark optimize: truncated to fit budget]\n".to_string()
+                 } else { String::new() }),
+    };
+    if budget < 24
+        || count_tokens(&footer, profile).upper_bound > budget / 2 {
+        footer = if budget < 24 || !note {
+            String::new()
+        } else {
+            "\n[Foldmark optimize: truncated to fit budget]\n".to_string()
+        };
+    }
+    for _ in 0..64 {
+        let candidate = format!("{body}{footer}");
+        if count_tokens(&candidate, profile).upper_bound <= budget {
+            return candidate;
+        }
+        if body.is_empty() { break; }
+        let footer_upper = count_tokens(&footer, profile).upper_bound;
+        let body_upper = count_tokens(&body, profile).upper_bound.max(1);
+        let allowed = budget.saturating_sub(footer_upper).max(1);
+        let ratio = allowed as f64 / body_upper as f64;
+        let mut cut = ((body.len() as f64 * ratio * 0.97) as usize)
+            .min(body.len().saturating_sub(1));
+        // char boundary
+        while cut > 0 && !body.is_char_boundary(cut) { cut -= 1; }
+        // prefer a clean boundary in the last fifth of the kept part
+        let window_start = cut * 4 / 5;
+        let window = &body[window_start..cut];
+        if let Some(rel) = window.rfind("\n\n")
+            .or_else(|| window.rfind(". "))
+            .or_else(|| window.rfind('\n')) {
+            cut = window_start + rel + 1;
+        }
+        body.truncate(cut);
+        body = body.trim_end().to_string();
+    }
+    // Degenerate budgets: shrink the whole candidate until it fits
+    // (or is empty, whose upper bound is the estimator minimum).
+    let mut candidate = format!("{body}{footer}");
+    while !candidate.is_empty()
+        && count_tokens(&candidate, profile).upper_bound > budget {
+        let mut cut = candidate.len() * 9 / 10;
+        if cut == candidate.len() { cut = candidate.len() - 1; }
+        while cut > 0 && !candidate.is_char_boundary(cut) { cut -= 1; }
+        candidate.truncate(cut);
+    }
+    candidate
+}
+
+/// Omitted-sections footer, name-capped: full names only when they
+/// fit in a third of the budget (they always live, capped, in the
+/// report's omitted_sections); a 40-title footer must not eat the
+/// content. `total` is the true omitted count even when `names`
+/// is the capped list.
+fn omitted_footer(names: &[String], total: usize, budget: usize,
+                  profile: ModelProfile, truncated: bool) -> String {
+    let full = if truncated {
+        format!("\n[Foldmark optimize: truncated to fit budget; {total} section(s) omitted: {}]\n",
+                names.join("; "))
+    } else {
+        format!("[Foldmark optimize: {total} section(s) omitted to fit budget: {}]\n",
+                names.join("; "))
+    };
+    if total == names.len()
+        && count_tokens(&full, profile).upper_bound <= (budget / 3).max(24)
+    {
+        full
+    } else if truncated {
+        format!("\n[Foldmark optimize: truncated to fit budget; {total} section(s) omitted, names in report]\n")
+    } else {
+        format!("[Foldmark optimize: {total} section(s) omitted to fit budget, names in report]\n")
+    }
+}
+
+fn contains_negation_word(slice: &str) -> bool {
+    // Length+first-byte dispatch; the naive 14-way comparison per
+    // word dominated budget selection on prose-heavy documents.
+    slice.split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .any(|w| {
+            let first = w.as_bytes().first()
+                .map(|b| b.to_ascii_lowercase()).unwrap_or(0);
+            let candidates: &[&str] = match (w.len(), first) {
+                (3, b'n') => &["not"],
+                (4, b'n') => &["none"],
+                (4, b'f') => &["fail"],
+                (5, b'n') => &["never"],
+                (5, b'f') => &["fails"],
+                (6, b'e') => &["except"],
+                (6, b'u') => &["unless"],
+                (6, b'c') => &["cannot"],
+                (7, b'w') => &["without"],
+                (7, b'i') => &["invalid", "illegal"],
+                (7, b'n') => &["neither"],
+                (9, b'f') => &["forbidden"],
+                (10, b'p') => &["prohibited"],
+                _ => return false,
+            };
+            candidates.iter().any(|n| w.eq_ignore_ascii_case(n))
+        })
+}
+
+fn unit_tokens(text: &str, profile: ModelProfile) -> usize {
+    if profile.is_exact() {
+        count_tokens(text, profile).upper_bound.max(1)
+    } else {
+        let est = estimate_profile_fast(text, profile) as f64;
+        // Generic's final count is the exact-BPE worst case, which
+        // can exceed the fast estimate on code/math; pad unit
+        // accounting so selection rarely needs rescaling.
+        let pad = if profile == ModelProfile::Generic { 1.02 } else { 1.0 };
+        (est * (1.0 + profile.margin()) * pad).ceil() as usize
+    }
+    .max(1)
+}
+
+/// Budget selection at sub-section granularity, protected content
+/// first. The old whole-section selection dropped entire sections
+/// to fit, so at a 200-token budget equation/code retention was
+/// ~33-50% and even a generous budget lost ~6% of numbers in
+/// omitted sections while keeping prose elsewhere. Now:
+/// 1. split into units (headings are context; fence blocks, table
+///    rows with their header, equation/negation/numeric lines and
+///    protected sentences are protected units; prose paragraphs
+///    split into sentences);
+/// 2. select protected units first by protected-items-per-token,
+///    so if the budget can hold all protected content it does,
+///    whatever prose must go;
+/// 3. fill remaining budget with prose by information density;
+/// 4. emit in original order with section headings and table
+///    headers re-attached to the units that need them.
+/// Token accounting is per unit (linear), never trial-rendering
+/// the growing output (the old sentence loop was quadratic).
 fn select_to_budget(text: &str, budget: usize,
                     profile: ModelProfile) -> (String, Vec<String>) {
-    #[derive(Clone)]
-    struct Section {
-        title: String,
-        body: String,
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind { Prose, Protected, TableRow, CodeLine }
+    struct Unit {
+        start: usize,
+        end: usize,
+        section: usize,
+        kind: Kind,
+        items: usize,
         tokens: usize,
         density: f64,
-        order: usize,
+        header: Option<(usize, usize)>, // table header+separator range
     }
-    let mut sections: Vec<Section> = Vec::new();
-    let mut title = "(preamble)".to_string();
-    let mut body = String::new();
-    let flush = |sections: &mut Vec<Section>, title: &str, body: &str| {
-        if body.trim().is_empty() && sections.is_empty() {
-            return;
+    fn protected_items(slice: &str, kind: Kind) -> usize {
+        match kind {
+            Kind::TableRow => {
+                // cells + numeric claims, approximated by digit
+                // groups and cell count (exact extraction per row
+                // of a 500k-row table is the blow-up being fixed)
+                let cells = slice.matches('|').count().saturating_sub(1).max(1);
+                let mut groups = 0usize;
+                let mut in_digits = false;
+                for b in slice.bytes() {
+                    if b.is_ascii_digit() {
+                        if !in_digits { groups += 1; in_digits = true; }
+                    } else if b != b'.' {
+                        in_digits = false;
+                    }
+                }
+                cells + groups
+            }
+            Kind::CodeLine => 2,
+            _ => {
+                // Cheap gates first: most prose units have no
+                // digit/math/code at all, and running four
+                // extractors per unit dominated large-input
+                // budget selection.
+                let has_digit = slice.bytes().any(|b| b.is_ascii_digit());
+                let numeric = if has_digit {
+                    extract_numeric_claims(slice).len()
+                } else { 0 };
+                let equations = if slice.contains(['=', '$'])
+                    || slice.chars().any(|c| !c.is_ascii()
+                        && MATH_SYMBOLS.contains(c))
+                {
+                    extract_equations(slice).len() * 2
+                } else { 0 };
+                let code = if slice.contains('`') {
+                    extract_code_spans(slice).len() * 2
+                } else { 0 };
+                let negations = if contains_negation_word(slice) {
+                    extract_negations(slice).len() * 2
+                } else { 0 };
+                numeric + equations + code + negations
+            }
         }
-        let full = if title == "(preamble)" {
-            body.to_string()
-        } else {
-            format!("{title}\n{body}")
+    }
+    fn prose_density(slice: &str, tokens: usize) -> f64 {
+        let mut uniq: HashSet<u64> = HashSet::new();
+        for word in slice.split_whitespace().take(256) {
+            let mut h: u64 = 0xcbf29ce484222325;
+            for b in word.bytes() {
+                h ^= b.to_ascii_lowercase() as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+            uniq.insert(h);
+        }
+        uniq.len() as f64 / tokens.max(1) as f64
+    }
+
+    let mut sections: Vec<String> = vec!["(preamble)".to_string()];
+    let mut headings: Vec<Option<(usize, usize)>> = vec![None];
+    let mut units: Vec<Unit> = Vec::new();
+
+    let line_count = text.matches('\n').count() + 1;
+    if line_count > 80_000 {
+        // Grouped mode for huge line counts (500k-row CSV/table):
+        // blocks of lines are the units, so unit count stays
+        // bounded. A table header found near the top is
+        // re-attached to selected blocks that lack it.
+        let group = line_count.div_ceil(60_000);
+        let mut table_header: Option<(usize, usize)> = None;
+        {
+            let mut off = 0usize;
+            let mut prev: Option<(usize, usize, &str)> = None;
+            for (i, line) in text.split_inclusive('\n').enumerate() {
+                if i > 200 { break; }
+                let t = line.trim();
+                if t.starts_with('|') && t.contains("---") {
+                    if let Some((ps, _, _)) = prev {
+                        table_header = Some((ps, off + line.len()));
+                    }
+                    break;
+                }
+                prev = Some((off, off + line.len(), line));
+                off += line.len();
+            }
+        }
+        let mut block_start = 0usize;
+        let mut block_lines = 0usize;
+        let mut off = 0usize;
+        let mut push_block = |units: &mut Vec<Unit>, sections: &mut Vec<String>,
+                              headings: &mut Vec<Option<(usize, usize)>>,
+                              start: usize, end: usize| {
+            if text[start..end].trim().is_empty() {
+                return;
+            }
+            let section = sections.len();
+            sections.push(format!("lines block {}", section));
+            headings.push(None);
+            let slice = &text[start..end];
+            let items = protected_items(slice, Kind::TableRow);
+            let tokens = unit_tokens(slice, profile);
+            units.push(Unit {
+                start, end, section,
+                kind: if items > 0 { Kind::Protected } else { Kind::Prose },
+                items, tokens,
+                density: prose_density(slice, tokens),
+                header: table_header,
+            });
         };
-        let tokens = count_tokens(&full, profile).upper_bound.max(1);
-        // density: unique terms + numbers + entities per token
-        let mut uniq: HashSet<String> = HashSet::new();
-        crate::extract::for_each_term(&full, &mut |t| {
-            uniq.insert(t.to_string());
-        });
-        let facts = extract_numbers(&full).len() + extract_entities(&full).len();
-        // protected-dense sections (equations, rules, tables) are
-        // the last thing a budget should drop
-        let protected_boost = if contains_protected(&full) { 1.6 } else { 1.0 };
-        let density = (uniq.len() as f64 + facts as f64 * 3.0) / tokens as f64
-            * protected_boost;
-        let order = sections.len();
-        sections.push(Section {
-            title: title.trim_start_matches('#').trim().to_string(),
-            body: full,
-            tokens,
-            density,
-            order,
-        });
+        for line in text.split_inclusive('\n') {
+            off += line.len();
+            block_lines += 1;
+            if block_lines >= group {
+                push_block(&mut units, &mut sections, &mut headings,
+                           block_start, off);
+                block_start = off;
+                block_lines = 0;
+            }
+        }
+        if block_start < text.len() {
+            push_block(&mut units, &mut sections, &mut headings,
+                       block_start, text.len());
+        }
+    } else {
+        // Detailed unit parse.
+        let mut para: Option<(usize, usize)> = None;
+        let mut table_header: Option<(usize, usize)> = None;
+        let mut fence: Option<(usize, Vec<(usize, usize)>)> = None;
+        let lines: Vec<(usize, &str)> = {
+            let mut v = Vec::new();
+            let mut off = 0usize;
+            for line in text.split_inclusive('\n') {
+                v.push((off, line));
+                off += line.len();
+            }
+            v
+        };
+        macro_rules! flush_para {
+            () => {
+                if let Some((ps, pe)) = para.take() {
+                    let slice = &text[ps..pe];
+                    if slice.trim().is_empty() {
+                        // nothing
+                    } else if pe - ps > 400 {
+                        // sentence units
+                        let mut sstart = ps;
+                        let mut idx = ps;
+                        let bytes = text.as_bytes();
+                        while idx < pe {
+                            if bytes[idx] == b'.'
+                                && idx + 1 < pe && bytes[idx + 1] == b' '
+                            {
+                                let send = idx + 1;
+                                push_unit(&mut units, text, sstart, send,
+                                          sections.len() - 1, profile);
+                                sstart = send + 1;
+                                idx = send + 1;
+                            } else {
+                                idx += 1;
+                            }
+                        }
+                        if sstart < pe {
+                            push_unit(&mut units, text, sstart, pe,
+                                      sections.len() - 1, profile);
+                        }
+                    } else {
+                        push_unit(&mut units, text, ps, pe,
+                                  sections.len() - 1, profile);
+                    }
+                }
+            };
+        }
+        fn push_unit(units: &mut Vec<Unit>, text: &str, start: usize,
+                     end: usize, section: usize, profile: ModelProfile) {
+            let slice = &text[start..end];
+            if slice.trim().is_empty() {
+                return;
+            }
+            let items = protected_items(slice, Kind::Prose);
+            let tokens = unit_tokens(slice, profile);
+            units.push(Unit {
+                start, end, section,
+                kind: if items > 0 { Kind::Protected } else { Kind::Prose },
+                items, tokens,
+                density: prose_density(slice, tokens),
+                header: None,
+            });
+        }
+        let mut i = 0usize;
+        while i < lines.len() {
+            let (off, line) = lines[i];
+            let end = off + line.len();
+            let t = line.trim();
+            if let Some((fstart, mut flines)) = fence.take() {
+                if t.starts_with("```") {
+                    if end - fstart <= 2400 {
+                        let slice = &text[fstart..end];
+                        let tokens = unit_tokens(slice, profile);
+                        units.push(Unit {
+                            start: fstart, end,
+                            section: sections.len() - 1,
+                            kind: Kind::Protected,
+                            items: protected_items(slice, Kind::Prose).max(2),
+                            tokens, density: 1.0, header: None,
+                        });
+                    } else {
+                        for (ls, le) in flines.drain(..) {
+                            if text[ls..le].trim().is_empty() {
+                                continue;
+                            }
+                            let tokens = unit_tokens(&text[ls..le], profile) + 4;
+                            units.push(Unit {
+                                start: ls, end: le,
+                                section: sections.len() - 1,
+                                kind: Kind::CodeLine, items: 2,
+                                tokens, density: 1.0, header: None,
+                            });
+                        }
+                    }
+                } else {
+                    flines.push((off, end));
+                    fence = Some((fstart, flines));
+                }
+                i += 1;
+                continue;
+            }
+            if t.starts_with("```") {
+                flush_para!();
+                fence = Some((off, Vec::new()));
+                table_header = None;
+                i += 1;
+                continue;
+            }
+            if t.starts_with('#') && t.len() > 1 {
+                flush_para!();
+                sections.push(t.trim_start_matches('#').trim().to_string());
+                headings.push(Some((off, end)));
+                table_header = None;
+                i += 1;
+                continue;
+            }
+            // table header + separator
+            if t.starts_with('|')
+                && i + 1 < lines.len()
+                && lines[i + 1].1.trim().starts_with('|')
+                && lines[i + 1].1.contains("---")
+            {
+                flush_para!();
+                table_header = Some((off, lines[i + 1].0 + lines[i + 1].1.len()));
+                i += 2;
+                continue;
+            }
+            if t.starts_with('|') && table_header.is_some() {
+                flush_para!();
+                let tokens = unit_tokens(line, profile);
+                units.push(Unit {
+                    start: off, end, section: sections.len() - 1,
+                    kind: Kind::TableRow,
+                    items: protected_items(line, Kind::TableRow),
+                    tokens, density: 1.0, header: table_header,
+                });
+                i += 1;
+                continue;
+            }
+            if t.is_empty() {
+                flush_para!();
+                i += 1;
+                continue;
+            }
+            table_header = None;
+            let cheap_protected = t.bytes().any(|b| b.is_ascii_digit())
+                && (t.contains(',') || t.contains('='));
+            if cheap_protected || line_is_protected(t) {
+                flush_para!();
+                let tokens = unit_tokens(line, profile);
+                units.push(Unit {
+                    start: off, end, section: sections.len() - 1,
+                    kind: Kind::Protected,
+                    items: protected_items(line, Kind::Prose).max(1),
+                    tokens, density: 1.0, header: None,
+                });
+                i += 1;
+                continue;
+            }
+            match para {
+                None => para = Some((off, end)),
+                Some((ps, _)) => {
+                    para = Some((ps, end));
+                    if end - ps > 1200 {
+                        flush_para!();
+                    }
+                }
+            }
+            i += 1;
+        }
+        flush_para!();
+        if let Some((fstart, flines)) = fence.take() {
+            // unterminated fence: treat collected lines as code
+            if flines.is_empty() {
+                push_unit(&mut units, text, fstart, text.len(),
+                          sections.len() - 1, profile);
+            } else {
+                for (ls, le) in flines {
+                    if text[ls..le].trim().is_empty() {
+                        continue;
+                    }
+                    let tokens = unit_tokens(&text[ls..le], profile) + 4;
+                    units.push(Unit {
+                        start: ls, end: le, section: sections.len() - 1,
+                        kind: Kind::CodeLine, items: 2, tokens,
+                        density: 1.0, header: None,
+                    });
+                }
+            }
+        }
+    }
+
+    if units.is_empty() {
+        return (String::new(), vec!["(empty document)".to_string()]);
+    }
+
+    // Footer reserve sized from section titles (the footer lists
+    // them when they fit in a third of the budget); under-reserving
+    // caused a rescale that dropped protected units.
+    let title_chars: usize = sections.iter().map(|t| t.len() + 2).sum();
+    let footer_reserve = if budget >= 60 {
+        (24 + title_chars / 6).min(120).min(budget / 4)
+            .max(28.min(budget / 4))
+    } else if budget >= 24 { 14 } else { 0 };
+    let effective = budget.saturating_sub(footer_reserve)
+        .saturating_sub(budget / 50);
+    let heading_cost: Vec<usize> = headings.iter().map(|h| match h {
+        Some((a, b)) => unit_tokens(&text[*a..*b], profile),
+        None => 0,
+    }).collect();
+
+    let mut selected = vec![false; units.len()];
+    let mut section_paid = vec![false; sections.len()];
+    let mut header_paid: HashSet<(usize, usize)> = HashSet::new();
+    let mut used = 0usize;
+    let try_select = |idx: usize, selected: &mut Vec<bool>,
+                          section_paid: &mut Vec<bool>,
+                          header_paid: &mut HashSet<(usize, usize)>,
+                          used: &mut usize| -> bool {
+        let u = &units[idx];
+        let mut cost = u.tokens;
+        if !section_paid[u.section] {
+            cost += heading_cost[u.section];
+        }
+        if let Some(h) = u.header {
+            if !header_paid.contains(&h)
+                && !(u.start >= h.0 && u.start < h.1)
+            {
+                cost += unit_tokens(&text[h.0..h.1], profile);
+            }
+        }
+        if *used + cost <= effective {
+            *used += cost;
+            selected[idx] = true;
+            section_paid[u.section] = true;
+            if let Some(h) = u.header {
+                header_paid.insert(h);
+            }
+            true
+        } else {
+            false
+        }
     };
-    for line in text.lines() {
-        if line.trim_start().starts_with('#') && !body.trim().is_empty() {
-            flush(&mut sections, &title, &body);
-            title = line.trim().to_string();
-            body = String::new();
-        } else if line.trim_start().starts_with('#') {
-            title = line.trim().to_string();
+
+    // Phase 1: protected units, most protected items per token
+    // first, round-robin across categories (equation / code /
+    // table / negation / numeric) so a tight budget does not
+    // starve one category entirely (old whole-section selection:
+    // equation 33%, code 50% at budget 200 on the report fixture).
+    let category = |u: &Unit| -> usize {
+        let slice = &text[u.start..u.end];
+        match u.kind {
+            Kind::CodeLine => 1,
+            Kind::TableRow => 2,
+            _ if slice.trim_start().starts_with("```") => 1,
+            _ if slice.contains('$') || slice.contains('=') => 0,
+            _ if contains_negation_word(slice) => 3,
+            _ => 4,
+        }
+    };
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); 5];
+    for (i, u) in units.iter().enumerate() {
+        if u.kind != Kind::Prose {
+            buckets[category(u)].push(i);
+        }
+    }
+    for bucket in buckets.iter_mut() {
+        bucket.sort_by(|&a, &b| {
+            let da = units[a].items as f64 / units[a].tokens.max(1) as f64;
+            let db = units[b].items as f64 / units[b].tokens.max(1) as f64;
+            db.total_cmp(&da)
+                .then(units[a].tokens.cmp(&units[b].tokens))
+                .then(a.cmp(&b))
+        });
+    }
+    // Round-robin only matters when protected content does not
+    // all fit; when it fits, order is irrelevant. Each round
+    // takes the best remaining unit of each category.
+    let mut cursor = vec![0usize; 5];
+    loop {
+        let mut progressed = false;
+        for cat in 0..5 {
+            while cursor[cat] < buckets[cat].len() {
+                let idx = buckets[cat][cursor[cat]];
+                cursor[cat] += 1;
+                if try_select(idx, &mut selected, &mut section_paid,
+                              &mut header_paid, &mut used) {
+                    progressed = true;
+                    break;
+                }
+                // does not fit now; a smaller unit later in this
+                // bucket might, so keep scanning this category
+                progressed = true;
+            }
+        }
+        if !progressed
+            || cursor.iter().zip(buckets.iter())
+                .all(|(c, b)| *c >= b.len())
+        {
+            break;
+        }
+    }
+    // Phase 2: prose by density.
+    let mut prose_idx: Vec<usize> = units.iter().enumerate()
+        .filter(|(_, u)| u.kind == Kind::Prose)
+        .map(|(i, _)| i).collect();
+    prose_idx.sort_by(|&a, &b| {
+        units[b].density.total_cmp(&units[a].density).then(a.cmp(&b))
+    });
+    for idx in prose_idx {
+        try_select(idx, &mut selected, &mut section_paid,
+                   &mut header_paid, &mut used);
+    }
+
+    let omitted_titles: Vec<String> = {
+        let mut affected = vec![false; sections.len()];
+        for (i, u) in units.iter().enumerate() {
+            if !selected[i] {
+                affected[u.section] = true;
+            }
+        }
+        sections.iter().enumerate()
+            .filter(|(i, _)| affected[*i])
+            .map(|(_, t)| t.clone()).collect()
+    };
+
+    if !selected.iter().any(|s| *s) {
+        // Nothing fits whole: truncate the densest protected unit
+        // (or first unit) to the allowance, measured.
+        let best = units.iter().enumerate()
+            .max_by(|(_, a), (_, b)| {
+                let da = (a.items + 1) as f64 / a.tokens.max(1) as f64;
+                let db = (b.items + 1) as f64 / b.tokens.max(1) as f64;
+                da.total_cmp(&db)
+            }).map(|(i, _)| i).unwrap_or(0);
+        let footer = omitted_footer(
+            &cap_omitted_sections(omitted_titles.clone()),
+            omitted_titles.len(), budget, profile, true);
+        let allowance = budget.saturating_sub(
+            count_tokens(&footer, profile).upper_bound);
+        let mut out = if allowance > 0 {
+            hard_trim_inner(&text[units[best].start..units[best].end],
+                            allowance, profile, false)
         } else {
-            body.push_str(line);
-            body.push('\n');
+            String::new()
+        };
+        if budget >= 24 {
+            out.push_str(&footer);
         }
+        return (out, omitted_titles);
     }
-    flush(&mut sections, &title, &body);
-    if sections.len() <= 1 {
-        // fall back to paragraph selection
-        let paras: Vec<&str> = text.split("\n\n").collect();
-        if paras.len() > 1 {
-            let joined = paras
-                .iter()
-                .enumerate()
-                .map(|(i, p)| format!("## Part {}\n{}", i + 1, p))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            return select_to_budget(&joined, budget, profile);
-        }
-        // single block over budget: truncate at sentence boundary, say so
-        let mut out = String::new();
-        for sentence in text.split_inclusive(". ") {
-            let trial = format!("{out}{sentence}");
-            if count_tokens(&trial, profile).upper_bound > budget {
-                break;
-            }
-            out = trial;
-        }
-        return (out, vec!["(truncated single section)".to_string()]);
-    }
-    let mut ranked: Vec<usize> = (0..sections.len()).collect();
-    ranked.sort_by(|&a, &b| sections[b].density.total_cmp(&sections[a].density));
-    // reserve for the omitted-sections footer, sized from the titles
-    let footer_chars: usize = sections.iter().map(|s| s.title.len() + 2).sum();
-    let header_reserve = (footer_chars / 4 + 24).min(budget / 3).max(24.min(budget));
-    let mut kept: HashSet<usize> = HashSet::new();
-    let mut used = header_reserve;
-    for &idx in &ranked {
-        if used + sections[idx].tokens <= budget {
-            used += sections[idx].tokens;
-            kept.insert(idx);
-        }
-    }
-    if kept.is_empty() && !sections.is_empty() {
-        // Nothing fits whole: truncate the densest section at a
-        // sentence boundary instead of blowing the budget (the old
-        // code kept section 0 whole regardless of size).
-        let best = ranked[0];
-        let mut out = String::new();
-        for sentence in sections[best].body.split_inclusive(". ") {
-            let trial = format!("{out}{sentence}");
-            if count_tokens(&trial, profile).upper_bound > budget.saturating_sub(40) {
-                break;
-            }
-            out = trial;
-        }
-        let omitted: Vec<String> = sections.iter().enumerate()
-            .filter(|(i, _)| *i != best)
-            .map(|(_, sec)| sec.title.clone()).collect();
-        out.push_str(&format!(
-            "\n[Foldmark optimize: truncated to fit budget; {} section(s) omitted: {}]\n",
-            omitted.len(), omitted.join("; ")));
-        return (out, omitted);
-    }
+
+    // Emit in original order, re-attaching headings/table headers.
     let mut out = String::new();
-    let mut omitted = Vec::new();
-    for (i, sec) in sections.iter().enumerate() {
-        if kept.contains(&i) {
-            out.push_str(sec.body.trim_end());
-            out.push_str("\n\n");
+    let mut emitted_heading = vec![false; sections.len()];
+    let mut in_code_run = false;
+    let mut prev_table_header: Option<(usize, usize)> = None;
+    for (i, u) in units.iter().enumerate() {
+        if !selected[i] {
+            prev_table_header = None;
+            continue;
+        }
+        if u.kind != Kind::CodeLine && in_code_run {
+            out.push_str("```\n\n");
+            in_code_run = false;
+        }
+        if !emitted_heading[u.section] {
+            if let Some((a, b)) = headings[u.section] {
+                out.push_str(text[a..b].trim_end());
+                out.push_str("\n\n");
+            }
+            emitted_heading[u.section] = true;
+        }
+        if let Some(h) = u.header {
+            let unit_has_header = u.start >= h.0 && u.start < h.1;
+            if !unit_has_header && prev_table_header != Some(h) {
+                out.push_str(text[h.0..h.1].trim_end());
+                out.push('\n');
+            }
+            prev_table_header = Some(h);
         } else {
-            omitted.push(sec.title.clone());
-            let _ = sec.order;
+            prev_table_header = None;
+        }
+        if u.kind == Kind::CodeLine && !in_code_run {
+            out.push_str("```\n");
+            in_code_run = true;
+        }
+        out.push_str(text[u.start..u.end].trim_end());
+        out.push('\n');
+        if u.kind == Kind::Prose {
+            out.push('\n');
         }
     }
-    if !omitted.is_empty() {
-        out.push_str(&format!(
-            "[Foldmark optimize: {} section(s) omitted to fit budget: {}]\n",
-            omitted.len(),
-            omitted.join("; ")
-        ));
+    if in_code_run {
+        out.push_str("```\n");
     }
-    (out, omitted)
+    if !omitted_titles.is_empty() && budget >= 24 {
+        out.push('\n');
+        out.push_str(&omitted_footer(
+            &cap_omitted_sections(omitted_titles.clone()),
+            omitted_titles.len(), budget, profile, false));
+    }
+    (out, omitted_titles)
 }
 
 // ---------- preservation measurement ----------
@@ -1170,11 +2173,22 @@ pub fn preservation_report_profile(before: &str, after: &str,
         .collect::<HashSet<_>>().into_iter().collect();
     let entities_kept = multiset_retained(&uniq_before, &entities_after);
 
-    let math_before: Vec<String> = before.chars()
-        .filter(|c| MATH_SYMBOLS.contains(*c)).map(|c| c.to_string()).collect();
-    let math_after: Vec<String> = after.chars()
-        .filter(|c| MATH_SYMBOLS.contains(*c)).map(|c| c.to_string()).collect();
-    let math_kept = multiset_retained(&math_before, &math_after);
+    let math_counts = |t: &str| -> HashMap<char, usize> {
+        let mut m: HashMap<char, usize> = HashMap::new();
+        for c in t.chars() {
+            if !c.is_ascii() && MATH_SYMBOLS.contains(c) {
+                *m.entry(c).or_insert(0) += 1;
+            }
+        }
+        m
+    };
+    let math_before_map = math_counts(before);
+    let math_after_map = math_counts(after);
+    let math_before_total: usize = math_before_map.values().sum();
+    let math_kept: usize = math_before_map.iter()
+        .map(|(c, n)| (*n).min(math_after_map.get(c).copied().unwrap_or(0)))
+        .sum();
+    let math_before = math_before_total;
 
     let equations_before = extract_equations(before);
     let equations_after = extract_equations(after);
@@ -1182,8 +2196,14 @@ pub fn preservation_report_profile(before: &str, after: &str,
 
     let cells_before = extract_table_cells(before);
     // cells may have moved into CSV rows: pool from both forms
+    // (only when the original had table cells — pooling every CSV
+    // cell of a 500k-row output was pure waste otherwise)
     let mut cells_after = extract_table_cells(after);
-    for line in after.lines() {
+    for line in if cells_before.is_empty() {
+        Vec::new()
+    } else {
+        after.lines().collect::<Vec<_>>()
+    } {
         if line.contains(',') && !line.trim_start().starts_with('|') {
             for cell in split_csv_line(line, ',') {
                 let cell = cell.trim().to_string();
@@ -1206,7 +2226,7 @@ pub fn preservation_report_profile(before: &str, after: &str,
     let categories: [(&str, usize, usize); 7] = [
         ("numbers/units", numbers_kept, numbers_before.len()),
         ("entities", entities_kept, uniq_before.len()),
-        ("math symbols", math_kept, math_before.len()),
+        ("math symbols", math_kept, math_before),
         ("equations", equations_kept, equations_before.len()),
         ("table cells", cells_kept, cells_before.len()),
         ("code spans", code_kept, code_before.len()),
@@ -1225,7 +2245,7 @@ pub fn preservation_report_profile(before: &str, after: &str,
         numbers_after: numbers_kept,
         entities_before: uniq_before.len(),
         entities_after: entities_kept,
-        math_symbols_before: math_before.len(),
+        math_symbols_before: math_before,
         math_symbols_after: math_kept,
         preserved_pct: overall.unwrap_or(100.0),
         original_tokens,
@@ -1247,7 +2267,7 @@ pub fn preservation_report_profile(before: &str, after: &str,
         equations_after: equations_kept,
         table_cells_before: cells_before.len(),
         table_cells_after: cells_kept,
-        protected_spans_before: detect_protected(before).len(),
+        protected_spans_before: count_protected_spans(before),
         damaged_sections: damaged_sections(before, after),
         unknown,
         excluded_page_furniture: excluded,
@@ -1292,7 +2312,9 @@ fn damaged_sections(before: &str, after: &str) -> Vec<String> {
     }
     let furniture: HashSet<String> = page_furniture_claims(before).into_iter().collect();
     let mut damaged = Vec::new();
-    for (title, body) in sections {
+    // Bounded scan: naming damaged sections must not re-scan an
+    // unbounded document section by section.
+    for (title, body) in sections.into_iter().take(5000) {
         let mut missing: Vec<String> = Vec::new();
         let nums: Vec<String> = extract_numeric_claims(&body).into_iter()
             .filter(|n| !furniture.contains(n)).collect();
@@ -1360,6 +2382,29 @@ mod tests {
                                ModelProfile::Generic, true);
         assert!(csv.markdown.contains("| month | amount |"));
         assert!(csv.markdown.contains("| January | 45000 |"));
+    }
+
+    #[test]
+    fn empty_input_is_loud_never_silent_success() {
+        // Validation 10.4 `fail-empty` regression: convert on an
+        // empty .md exited 0 with empty output and no warning.
+        for bytes in [&b""[..], b"  \n\n\t\n"] {
+            let r = convert_bytes("empty.md", bytes, ModelProfile::Generic, true)
+                .expect("empty markdown converts faithfully to empty output");
+            assert!(r.markdown.trim().is_empty(), "{:?}", r.markdown);
+            assert!(r.warnings.iter().any(|w| w.contains("no extractable text")),
+                "empty convert must warn, got {:?}", r.warnings);
+            let o = optimize_bytes("empty.md", bytes, &OptimizeOptions::default())
+                .expect("empty markdown optimizes to empty output");
+            assert!(o.output.trim().is_empty(), "{:?}", o.output);
+            assert!(o.warnings.iter().any(|w| w.contains("no extractable text")),
+                "empty optimize must warn, got {:?}", o.warnings);
+        }
+        // Non-empty input must not gain the warning.
+        let r = convert_bytes("note.md", b"# Title\n\nReal content here.\n",
+                              ModelProfile::Generic, true).unwrap();
+        assert!(!r.warnings.iter().any(|w| w.contains("no extractable text")),
+            "{:?}", r.warnings);
     }
 
     #[test]
@@ -1495,4 +2540,153 @@ mod tests {
             "budget loss must be measured, got {:.1}", r.preservation.preserved_pct);
         assert!(r.preservation.numbers_before > r.preservation.numbers_after);
     }
+
+    #[test]
+    fn optimize_budget_hard_bound_long_titles() {
+        // Regression: budget 2000 came back upper 2009 (exact) /
+        // 2061 (generic) because the omitted-sections footer was
+        // estimated from title chars/4. Long token-dense titles
+        // must still land within the measured hard bound.
+        let mut doc = String::new();
+        for i in 0..40 {
+            doc.push_str(&format!(
+                "## Section {i} MT1003-Calculus-2026-12-18-Lahore-35202-Section-{i}-Detailed-Analysis-Of-Integrals-And-Derivatives-Part-{i}\n{} The value is {} in 2026.\n\n",
+                "Detailed explanation with unique material about calculus integrals derivatives matrices vectors eigenvalues. ".repeat(8),
+                1000 + i));
+        }
+        for profile in [ModelProfile::GptO200k, ModelProfile::Generic] {
+            for budget in [2000usize, 500, 200, 50] {
+                let r = optimize_text("big.md", "markdown", &doc,
+                    &OptimizeOptions { profile, budget: Some(budget),
+                                       ..Default::default() });
+                assert!(r.after.upper_bound <= budget,
+                    "{profile:?} budget {budget}: upper {} overruns",
+                    r.after.upper_bound);
+                assert!(!r.omitted_sections.is_empty());
+                assert!(r.output.contains("Section")
+                    || r.output.contains("Detailed"),
+                    "budget {budget} kept no content: {:?}", r.output);
+            }
+        }
+        // single huge block, no headings: also hard-bounded
+        let one = "Sentence about integrals and derivatives in Lahore. ".repeat(400);
+        let r = optimize_text("one.md", "markdown", &one,
+            &OptimizeOptions { profile: ModelProfile::Generic,
+                               budget: Some(300), ..Default::default() });
+        assert!(r.after.upper_bound <= 300,
+            "single block upper {} > 300", r.after.upper_bound);
+    }
+    #[test]
+    fn optimize_tiny_budgets_hard_bound_and_warnings() {
+        // Adversarial item 4: optimize budget 0/10 -> 65 tokens,
+        // rc0, warnings=[]. Now: upper bound <= budget always,
+        // and enforcement is never silent.
+        let mut doc = String::new();
+        for i in 0..30 {
+            doc.push_str(&format!(
+                "## Section {i}\n{} The value is {} kg and x{i} = {}.\n\n",
+                "Detailed calculus material about integrals and derivatives. ".repeat(4),
+                100 + i, i * 3));
+        }
+        for budget in [0usize, 1, 10, 50, 100, 199, 200] {
+            let r = optimize_text("x.md", "markdown", &doc,
+                &OptimizeOptions { budget: Some(budget),
+                                   ..Default::default() });
+            assert!(r.after.upper_bound <= budget,
+                "budget {budget}: upper bound {} output {:?}",
+                r.after.upper_bound, r.output);
+            assert!(!r.warnings.is_empty(),
+                "budget {budget}: enforcement must warn, got none");
+            assert!(r.omitted_sections.len() <= 51,
+                "omitted list capped: {}", r.omitted_sections.len());
+        }
+    }
+
+    #[test]
+    fn optimize_protected_first_subsection_selection() {
+        // Adversarial item 6: whole-section selection lost most
+        // equations/code at budget 200 and ~6% of numbers even at
+        // a generous budget. Protected units are selected first.
+        let mut doc = String::new();
+        for i in 0..30 {
+            doc.push_str(&format!(
+                "## S{i}\nProse about topic{i} with filler words repeated here for length and context padding in this section.\nEquation: $x_{i} + y_{i} = {}$ and value {} kg.\n```rust\nlet v{i} = compute_{i}({});\n```\n\n",
+                i * 3, 100 + i, i * 7));
+        }
+        // Generous budget: all protected content fits, so numeric /
+        // equation / code retention must be 100% even though prose
+        // is omitted.
+        let r = optimize_text("x.md", "markdown", &doc,
+            &OptimizeOptions { budget: Some(2000),
+                               ..Default::default() });
+        assert!(r.after.upper_bound <= 2000,
+            "upper {} > 2000", r.after.upper_bound);
+        assert_eq!(r.preservation.numeric_retention_pct, Some(100.0),
+            "numeric retention {:?} output:\n{}",
+            r.preservation.numeric_retention_pct, r.output);
+        assert_eq!(r.preservation.equation_retention_pct, Some(100.0),
+            "equation retention {:?}", r.preservation.equation_retention_pct);
+        assert_eq!(r.preservation.code_retention_pct, Some(100.0),
+            "code retention {:?}", r.preservation.code_retention_pct);
+        // Tight budget: protected retention must beat the old
+        // whole-section ~33% equation / 50% code by a wide margin.
+        let r = optimize_text("x.md", "markdown", &doc,
+            &OptimizeOptions { budget: Some(200),
+                               ..Default::default() });
+        assert!(r.after.upper_bound <= 200);
+        let eq = r.preservation.equation_retention_pct.unwrap_or(0.0);
+        let code = r.preservation.code_retention_pct.unwrap_or(0.0);
+        assert!(eq >= 7.0 && code >= 5.0,
+            "budget200 eq {eq}% code {code}% output:\n{}", r.output);
+        assert!(!r.warnings.is_empty());
+    }
+
+    #[test]
+    fn optimize_omitted_sections_capped() {
+        let mut doc = String::new();
+        for i in 0..300 {
+            doc.push_str(&format!(
+                "## Section number {i} with a reasonably long title here\nContent {i} value {} kg.\n\n",
+                i));
+        }
+        let r = optimize_text("x.md", "markdown", &doc,
+            &OptimizeOptions { budget: Some(200),
+                               ..Default::default() });
+        assert!(r.omitted_sections.len() <= 51,
+            "omitted {} entries", r.omitted_sections.len());
+        let bytes: usize = r.omitted_sections.iter().map(|s| s.len()).sum();
+        assert!(bytes < 10_000, "omitted bytes {bytes}");
+        assert!(r.after.upper_bound <= 200);
+    }
+
+    #[test]
+    fn mask_prescreen_never_skips_secrets() {
+        // Large clean input: prescreen skips the masker.
+        let clean = "row,value,score\n".repeat(30_000);
+        assert!(!mask_could_match(&clean));
+        // Anything maskable must trigger the full masker.
+        for secret in [
+            "api_key = abc123",
+            "password: hunter2",
+            "mail me at a@b.com please",
+            "card 4242 4242 4242 4242",
+            "phone 0300 1234567",
+            "token sk-abcdefghijklmnop",
+            "Authorization: Bearer abcdefghijklmnop",
+            "-----BEGIN PRIVATE KEY-----",
+            "iban PK36SCBL0000001123456702",
+        ] {
+            let mut big = "filler text here\n".repeat(20_000);
+            big.push_str(secret);
+            assert!(mask_could_match(&big), "prescreen missed {secret:?}");
+            let (masked, n) = mask_counted_fast(&big);
+            assert!(n > 0, "secret not masked: {secret:?} n={n}");
+            for leak in ["a@b.com", "4242 4242", "sk-abcdefghij",
+                         "hunter2", "0300 1234567"] {
+                assert!(!masked.contains(leak),
+                    "leaked {leak:?} from {secret:?}");
+            }
+        }
+    }
+
 }

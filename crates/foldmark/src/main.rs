@@ -16,7 +16,7 @@ use foldmark_core::tokens::ModelProfile;
 use foldmark_core::{
     audit_append, audit_count, audit_read, data_dir, doctor, embed, eval, git_context, media, modes,
     now_secs, support, tokens, vault, AuditEntry, GoalOptions, GoalResult, Index,
-    IndexOptions, SessionStore, VERSION,
+    IndexOptions, IndexStats, SessionStore, VERSION,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -179,6 +179,37 @@ pack, core BM25 + concept retrieval runs and receipts label the engine
 honestly.");
 }
 
+/// Save the index only when something actually changed. Rewriting
+/// + fsyncing the whole index file on every incremental no-op (and
+/// formerly on every search/goal) was the dominant per-CLI wall
+/// cost on large indexes: internal incremental work is tens of ms,
+/// the resave was seconds. A migration/recovery/new index
+/// (`loaded_from != "FM9"`) is always persisted as FM9.
+fn index_needs_save(idx: &Index, stats: &IndexStats, embeddings_changed: bool) -> bool {
+    stats.changed || embeddings_changed || idx.loaded_from != "FM9"
+}
+
+fn save_index_if_needed(idx: &mut Index, stats: &IndexStats, embeddings_changed: bool) {
+    if index_needs_save(idx, stats, embeddings_changed) {
+        match idx.save() {
+            // The on-disk form is FM9 now; a long-lived daemon must
+            // not re-save on every later no-op index just because
+            // it originally loaded a migration source.
+            Ok(_) => idx.loaded_from = "FM9".into(),
+            Err(e) => eprintln!("Warning: could not save index: {e}"),
+        }
+    }
+}
+
+/// Exit code for `foldmark goal`: 3 when the index is empty (same
+/// as search, in both text and --json modes — previously goal
+/// --json on an empty index exited 0), else 4 when the package
+/// could not meet its budget, else 0. Empty takes precedence: no
+/// package was produced from evidence at all.
+fn goal_exit_code(index_empty: bool, over_budget: bool) -> i32 {
+    if index_empty { 3 } else if over_budget { 4 } else { 0 }
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
 }
@@ -186,6 +217,20 @@ fn flag_all(args: &[String], name: &str) -> Vec<String> {
     args.windows(2).filter(|w| w[0] == name).map(|w| w[1].clone()).collect()
 }
 fn has_flag(args: &[String], name: &str) -> bool { args.iter().any(|a| a == name) }
+
+/// Fail loudly on BOTH channels: human message on stderr, and —
+/// when --json was requested — a JSON error object on stdout, so
+/// machine consumers never get empty stdout + exit 1 (corrupt
+/// pdf/docx convert did exactly that; index already did this).
+fn exit_with_error(args: &[String], message: &str, code: i32) -> ! {
+    if has_flag(args, "--json") {
+        println!("{}", Value::obj(vec![
+            ("error", Value::s(message.to_string())),
+        ]).to_string_compact());
+    }
+    eprintln!("{message}");
+    std::process::exit(code);
+}
 
 fn cli_index(args: &[String]) {
     let Some(path) = args.get(1) else {
@@ -209,8 +254,8 @@ fn cli_index(args: &[String]) {
         eprintln!("Index failed: {e}");
         std::process::exit(1);
     }
-    ensure_embeddings(&mut idx);
-    if let Err(e) = idx.save() { eprintln!("Warning: could not save index: {e}"); }
+    let embeddings_changed = ensure_embeddings(&mut idx);
+    save_index_if_needed(&mut idx, &stats, embeddings_changed);
     if has_flag(args, "--json") {
         println!("{}", Value::obj(vec![
             ("indexed", Value::n(stats.indexed as f64)),
@@ -300,28 +345,65 @@ fn load_pack() -> Option<&'static embed::bert::BertPack> {
 
 fn pack_installed() -> bool { load_pack().is_some() }
 
+/// Chunk ids present in the embedding store, as a set. The store's
+/// own `get` is a linear scan, so checking coverage chunk-by-chunk
+/// with it was O(chunks x entries) string compares — quadratic on
+/// exactly the large indexes that can least afford it.
+fn embedding_ids(idx: &Index) -> std::collections::HashSet<&str> {
+    idx.embeddings.as_ref()
+        .map(|s| s.entries.iter().map(|(id, _)| id.as_str()).collect())
+        .unwrap_or_default()
+}
+
+/// True when the store already carries a vector for every chunk
+/// under `model_id` (when given). Pure check, no pack load.
+fn embeddings_cover(idx: &Index, model_id: Option<&str>) -> bool {
+    let Some(store) = &idx.embeddings else { return false };
+    if let Some(model) = model_id {
+        if store.model_id != model { return false; }
+    }
+    if store.entries.len() < idx.chunks.len() { return false; }
+    let ids = embedding_ids(idx);
+    idx.chunks.iter().all(|c| ids.contains(c.id.as_str()))
+}
+
+/// Model id implied by the installed pack's filename, without
+/// loading (reading + SHA-verifying + parsing) the pack itself.
+/// None for an explicit FOLDMARK_PACK path we cannot classify.
+fn installed_pack_model() -> Option<&'static str> {
+    match pack_file_path().file_name().and_then(|n| n.to_str()) {
+        Some("foldmark-minilm-l6-v2.fmpack") => Some(embed::bert::MINILM_MODEL_ID),
+        Some("foldmark-multilingual-l12.fmpack") => Some(embed::bert::ML_MODEL_ID),
+        _ => None,
+    }
+}
+
 /// Embed chunks that lack dense vectors (only when the pack is
 /// installed). Bounded so a huge corpus cannot hang indexing; the
 /// bound is reported, never silent. Returns true if the store changed.
+/// Called from index/vault-import paths only: search and goal are
+/// read-only and must never embed or resave (dense vectors are
+/// built at index time, as `pack install` already tells the user).
 fn ensure_embeddings(idx: &mut Index) -> bool {
-    // Fast path: store already covers every chunk — do not load the
-    // 23 MB pack just to confirm nothing is missing (9.1 playtest:
-    // pack load dominated search latency).
-    let Some(pack) = load_pack() else { return false };
-    if let Some(store) = &idx.embeddings {
-        if store.model_id == pack.model_id
-            && idx.chunks.iter().all(|c| store.get(&c.id).is_some())
-        {
-            return false;
-        }
+    // Fast paths that must not load the 23-42 MB pack (read + full
+    // SHA-256 verify + parse) just to confirm nothing is missing:
+    // no pack file installed, or the store already covers every
+    // chunk under the installed pack's model.
+    if !pack_file_path().exists() { return false; }
+    if let Some(model) = installed_pack_model() {
+        if embeddings_cover(idx, Some(model)) { return false; }
     }
+    let Some(pack) = load_pack() else { return false };
+    if embeddings_cover(idx, Some(&pack.model_id)) { return false; }
     let mut store = idx.embeddings.take().unwrap_or_else(||
         embed::EmbeddingStore::new(&pack.model_id, pack.dim()));
     if store.model_id != pack.model_id || store.dim != pack.dim() {
         store = embed::EmbeddingStore::new(&pack.model_id, pack.dim());
     }
+    let have: std::collections::HashSet<&str> = store.entries.iter()
+        .map(|(id, _)| id.as_str()).collect();
     let todo: Vec<(String, String)> = idx.chunks.iter()
-        .filter(|c| store.get(&c.id).is_none())
+        .filter(|c| !have.contains(c.id.as_str()))
         .take(5000)
         .map(|c| (c.id.clone(), c.text.chars().take(2000).collect()))
         .collect();
@@ -439,11 +521,19 @@ fn cli_goal(args: &[String]) {
             std::process::exit(2);
         })
     });
-    let mut idx = Index::load();
-    if ensure_embeddings(&mut idx) { let _ = idx.save(); }
-    if idx.chunks.is_empty() {
+    // Read-only: goal never embeds or resaves the index (that made
+    // every CLI goal pay a full index rewrite + fsync, and could
+    // embed up to 5000 chunks inline). Dense vectors are built by
+    // `foldmark index`; a stale/absent store simply means core
+    // retrieval, labelled honestly in the receipt.
+    let idx = Index::load();
+    let index_empty = idx.chunks.is_empty();
+    if index_empty {
         eprintln!("Index is empty. Index a folder first: foldmark index <folder>");
         if !has_flag(args, "--json") { std::process::exit(3); }
+        // --json still prints the (empty) result below, then exits
+        // 3 like search does — empty-index rc must not depend on
+        // output format.
     }
     let (result, sid) = run_goal_profile(&idx, goal, budget, &model,
         flag_all(args, "--pin"), flag_all(args, "--exclude"), session_id, "cli", profile);
@@ -482,10 +572,11 @@ fn cli_goal(args: &[String]) {
         eprintln!("Session: {id} ({} new chunks; reuse with --session {id} for deltas)",
             result.delta_chunks);
     }
-    // Documented exit 4 (budget impossible): output is still printed
-    // above, but a package over its hard bound is never exit 0.
-    if over_budget {
-        std::process::exit(4);
+    // Documented exits: 3 index empty, 4 budget impossible. Output
+    // is still printed above, but neither is ever exit 0.
+    let code = goal_exit_code(index_empty, over_budget);
+    if code != 0 {
+        std::process::exit(code);
     }
 }
 
@@ -495,14 +586,16 @@ fn cli_search(args: &[String]) {
         std::process::exit(2);
     };
     let limit: usize = flag(args, "--limit").and_then(|v| v.parse().ok()).unwrap_or(10);
-    let mut idx = Index::load();
-    if ensure_embeddings(&mut idx) { let _ = idx.save(); }
+    // Read-only, like goal: search never embeds or resaves.
+    let idx = Index::load();
     let started = Instant::now();
     let dq = dense_query_for(&idx, query);
     let hits = idx.search_hits_dense(query, limit, dq.as_deref());
     let elapsed = started.elapsed();
     if has_flag(args, "--json") {
-        println!("{}", search_json(&idx, query, limit).to_string_compact());
+        // Reuse the hits just computed: search_json used to re-run
+        // the whole search (and re-embed the dense query) itself.
+        println!("{}", search_json(&idx, &hits).to_string_compact());
         if idx.chunks.is_empty() { std::process::exit(3); }
         return;
     }
@@ -531,6 +624,7 @@ fn cli_status(args: &[String]) {
     if has_flag(args, "--json") {
         let watcher = WatcherState { mode: "cli".into(), last_scan_ms: 0, changed_files: 0, cached_status: None };
         println!("{}", status_json(&idx, Instant::now(), &watcher).to_string_compact());
+        if idx.load_error.is_some() { std::process::exit(1); }
         return;
     }
     let store = SessionStore::load();
@@ -546,6 +640,10 @@ fn cli_status(args: &[String]) {
     let pack = embed::pack_status();
     println!("Smart pack: runtime bundled {}, download performed {}, installed {}",
         pack.runtime_bundled, pack.download_performed, if pack_installed() { 1 } else { 0 });
+    if let Some(e) = &idx.load_error {
+        eprintln!("ERROR: corrupt index: {e}");
+        std::process::exit(1);
+    }
 }
 
 fn cli_audit(args: &[String]) {
@@ -592,19 +690,20 @@ fn cli_sessions(args: &[String]) {
 }
 
 fn cli_bench(args: &[String]) {
-    let Some(path) = args.get(1) else {
-        eprintln!("Usage: foldmark bench <folder>");
-        std::process::exit(2);
+    let Some(path) = args.get(1).filter(|a| !a.starts_with("--")) else {
+        exit_with_error(args, "Usage: foldmark bench <folder> [--json]", 2);
     };
     let root = Path::new(path);
+    if !root.exists() {
+        exit_with_error(args, &format!("Bench failed: path does not exist: {path}"), 1);
+    }
+    let json = has_flag(args, "--json");
     let mut idx = Index::new();
     let stats = idx.index_path(root);
-    println!("Foldmark {VERSION} bench — {}", root.display());
-    println!("Index (cold):      {} files, {} chunks, ~{} tokens in {} ms",
-        stats.indexed, stats.chunks, stats.tokens, stats.ms);
+    if let Some(e) = &stats.error {
+        exit_with_error(args, &format!("Bench failed: {e}"), 1);
+    }
     let again = idx.index_path(root);
-    println!("Index (incremental): {} unchanged reused, {} reprocessed in {} ms",
-        again.unchanged, again.indexed, again.ms);
 
     let queries = ["congestion control", "database normalization", "token budget",
                    "evidence citations", "privacy masking", "indexing performance"];
@@ -617,9 +716,8 @@ fn cli_bench(args: &[String]) {
             search_total += t.elapsed();
         }
     }
-    println!("Search:            {:.3} ms/query ({} queries)",
-        search_total.as_secs_f64() * 1000.0 / (rounds * queries.len()) as f64,
-        rounds * queries.len());
+    let search_ms = search_total.as_secs_f64() * 1000.0
+        / (rounds * queries.len()) as f64;
 
     let mut goal_total = Duration::ZERO;
     let goal_rounds = 50;
@@ -628,8 +726,7 @@ fn cli_bench(args: &[String]) {
         let _ = idx.goal("explain the main ideas with evidence", 8000, "bench", &[], &[]);
         goal_total += t.elapsed();
     }
-    println!("Goal package:      {:.3} ms/package ({} packages, 8000-token budget)",
-        goal_total.as_secs_f64() * 1000.0 / goal_rounds as f64, goal_rounds);
+    let goal_ms = goal_total.as_secs_f64() * 1000.0 / goal_rounds as f64;
 
     // persistence round-trip in a temp home
     let tmp = std::env::temp_dir().join(format!("foldmark9-bench-{}", std::process::id()));
@@ -642,27 +739,100 @@ fn cli_bench(args: &[String]) {
     let load_ms = t.elapsed().as_secs_f64() * 1000.0;
     std::env::remove_var("FOLDMARK_HOME");
     let index_bytes = std::fs::metadata(tmp.join("index.fm9")).map(|m| m.len()).unwrap_or(0);
-    println!("Persist:           save {:.1} ms, load {:.1} ms ({} docs, index file {} KB)",
-        save_ms, load_ms, loaded.documents.len(), index_bytes / 1024);
     // 10.0: token-table + pack load latency (cold-ish: first count
     // in this process loads exactly one BPE table, lazily).
+    let mut token_rows: Vec<(&str, usize, f64)> = Vec::new();
     for (label, profile) in [("gpt-o200k", ModelProfile::GptO200k),
                              ("gpt-cl100k", ModelProfile::GptCl100k)] {
         let t = Instant::now();
         let n = tokens::count_tokens("Foldmark bench token counting sample text.", profile);
-        println!("Tokens {label}:    {} tokens, first count {:.1} ms (includes lazy BPE table load if cold)",
-            n.tokens, t.elapsed().as_secs_f64() * 1000.0);
+        token_rows.push((label, n.tokens, t.elapsed().as_secs_f64() * 1000.0));
     }
     let t = Instant::now();
-    match load_pack() {
-        Some(pack) => println!("Pack:              {} ({} layers) load+check {:.1} ms",
-            pack.model_id, pack.layers, t.elapsed().as_secs_f64() * 1000.0),
+    let pack_row = load_pack().map(|pack| {
+        (pack.model_id.clone(), pack.layers,
+         t.elapsed().as_secs_f64() * 1000.0)
+    });
+    let binary_bytes = std::env::current_exe().ok()
+        .and_then(|exe| std::fs::metadata(&exe).ok())
+        .map(|meta| meta.len());
+
+    if json {
+        // Real JSON, one object on stdout, nothing else: bench
+        // --json used to print the human report verbatim.
+        println!("{}", Value::obj(vec![
+            ("version", Value::s(VERSION)),
+            ("root", Value::s(root.display().to_string())),
+            ("index_cold", Value::obj(vec![
+                ("files", Value::n(stats.indexed as f64)),
+                ("chunks", Value::n(stats.chunks as f64)),
+                ("tokens", Value::n(stats.tokens as f64)),
+                ("ms", Value::n(stats.ms as f64)),
+            ])),
+            ("index_incremental", Value::obj(vec![
+                ("unchanged", Value::n(again.unchanged as f64)),
+                ("reprocessed", Value::n(again.indexed as f64)),
+                ("ms", Value::n(again.ms as f64)),
+            ])),
+            ("search", Value::obj(vec![
+                ("ms_per_query", Value::n(search_ms)),
+                ("queries", Value::n((rounds * queries.len()) as f64)),
+            ])),
+            ("goal", Value::obj(vec![
+                ("ms_per_package", Value::n(goal_ms)),
+                ("packages", Value::n(goal_rounds as f64)),
+                ("budget_tokens", Value::n(8000.0)),
+            ])),
+            ("persist", Value::obj(vec![
+                ("save_ms", Value::n(save_ms)),
+                ("load_ms", Value::n(load_ms)),
+                ("documents", Value::n(loaded.documents.len() as f64)),
+                ("index_bytes", Value::n(index_bytes as f64)),
+            ])),
+            ("tokens", Value::Arr(token_rows.iter().map(|(label, n, ms)| {
+                Value::obj(vec![
+                    ("profile", Value::s(*label)),
+                    ("tokens", Value::n(*n as f64)),
+                    ("first_count_ms", Value::n(*ms)),
+                ])
+            }).collect())),
+            ("pack", match &pack_row {
+                Some((model_id, layers, ms)) => Value::obj(vec![
+                    ("installed", Value::Bool(true)),
+                    ("model_id", Value::s(model_id.clone())),
+                    ("layers", Value::n(*layers as f64)),
+                    ("load_ms", Value::n(*ms)),
+                ]),
+                None => Value::obj(vec![("installed", Value::Bool(false))]),
+            }),
+            ("binary_bytes", binary_bytes
+                .map(|b| Value::n(b as f64)).unwrap_or(Value::Null)),
+        ]).to_string_compact());
+        return;
+    }
+    println!("Foldmark {VERSION} bench — {}", root.display());
+    println!("Index (cold):      {} files, {} chunks, ~{} tokens in {} ms",
+        stats.indexed, stats.chunks, stats.tokens, stats.ms);
+    println!("Index (incremental): {} unchanged reused, {} reprocessed in {} ms",
+        again.unchanged, again.indexed, again.ms);
+    println!("Search:            {:.3} ms/query ({} queries)",
+        search_ms, rounds * queries.len());
+    println!("Goal package:      {:.3} ms/package ({} packages, 8000-token budget)",
+        goal_ms, goal_rounds);
+    println!("Persist:           save {:.1} ms, load {:.1} ms ({} docs, index file {} KB)",
+        save_ms, load_ms, loaded.documents.len(), index_bytes / 1024);
+    for (label, n, ms) in &token_rows {
+        println!("Tokens {label}:    {} tokens, first count {:.1} ms (includes lazy BPE table load if cold)",
+            n, ms);
+    }
+    match &pack_row {
+        Some((model_id, layers, ms)) => println!(
+            "Pack:              {} ({} layers) load+check {:.1} ms",
+            model_id, layers, ms),
         None => println!("Pack:              none installed (core retrieval)"),
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Ok(meta) = std::fs::metadata(&exe) {
-            println!("Binary:            {} KB", meta.len() / 1024);
-        }
+    if let Some(bytes) = binary_bytes {
+        println!("Binary:            {} KB", bytes / 1024);
     }
 }
 
@@ -890,8 +1060,7 @@ fn cli_doctor(args: &[String]) {
 
 fn read_input_file(args: &[String], usage: &str) -> (String, Vec<u8>) {
     let Some(path) = args.get(1) else {
-        eprintln!("{usage}");
-        std::process::exit(2);
+        exit_with_error(args, usage, 2);
     };
     if path == "-" {
         let mut buf = Vec::new();
@@ -901,8 +1070,8 @@ fn read_input_file(args: &[String], usage: &str) -> (String, Vec<u8>) {
     match std::fs::read(path) {
         Ok(bytes) => (path.clone(), bytes),
         Err(e) => {
-            eprintln!("Could not read {path}: {e}");
-            std::process::exit(if e.kind() == std::io::ErrorKind::PermissionDenied { 6 } else { 1 });
+            let code = if e.kind() == std::io::ErrorKind::PermissionDenied { 6 } else { 1 };
+            exit_with_error(args, &format!("Could not read {path}: {e}"), code);
         }
     }
 }
@@ -912,8 +1081,7 @@ fn write_output(args: &[String], text: &str, summary: String) {
         match std::fs::write(&out, text) {
             Ok(()) => println!("Wrote {out} ({summary})"),
             Err(e) => {
-                eprintln!("Could not write {out}: {e}");
-                std::process::exit(1);
+                exit_with_error(args, &format!("Could not write {out}: {e}"), 1);
             }
         }
     } else {
@@ -930,8 +1098,7 @@ fn cli_convert(args: &[String]) {
         Ok(r) => {
             if let Some(out) = flag(args, "--out") {
                 if let Err(e) = std::fs::write(&out, &r.markdown) {
-                    eprintln!("Could not write {out}: {e}");
-                    std::process::exit(1);
+                    exit_with_error(args, &format!("Could not write {out}: {e}"), 1);
                 }
                 eprintln!("Wrote {out}");
             }
@@ -957,8 +1124,7 @@ fn cli_convert(args: &[String]) {
                 if r.tokens.exact { ", exact" } else { ", estimate" }, r.masked_count));
         }
         Err(e) => {
-            eprintln!("Convert failed: {e}");
-            std::process::exit(1);
+            exit_with_error(args, &format!("Convert failed: {e}"), 1);
         }
     }
 }
@@ -1012,8 +1178,7 @@ fn cli_optimize(args: &[String]) {
         Ok(r) => {
             if let Some(out) = flag(args, "--out") {
                 if let Err(e) = std::fs::write(&out, &r.output) {
-                    eprintln!("Could not write {out}: {e}");
-                    std::process::exit(1);
+                    exit_with_error(args, &format!("Could not write {out}: {e}"), 1);
                 }
                 eprintln!("Wrote {out}");
             }
@@ -1065,8 +1230,7 @@ fn cli_optimize(args: &[String]) {
             }
         }
         Err(e) => {
-            eprintln!("Optimize failed: {e}");
-            std::process::exit(1);
+            exit_with_error(args, &format!("Optimize failed: {e}"), 1);
         }
     }
 }
@@ -1245,6 +1409,7 @@ fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
         ("sessions", Value::n(sessions_cached() as f64)),
         ("audit_entries", Value::n(audit_entries_cached() as f64)),
         ("loaded_from", Value::s(if idx.loaded_from.is_empty() { "new".to_string() } else { idx.loaded_from.clone() })),
+        ("load_error", match &idx.load_error { Some(e) => Value::s(e.clone()), None => Value::Null }),
         ("engine", Value::s(idx.engine_label(pack_present_light().is_some()))),
         ("pack", pack_json_light()),
         ("watcher", Value::obj(vec![
@@ -1269,9 +1434,10 @@ fn documents_json(idx: &Index) -> Value {
     Value::obj(vec![("documents", Value::Arr(docs))])
 }
 
-fn search_json(idx: &Index, query: &str, limit: usize) -> Value {
-    let dq = dense_query_for(idx, query);
-    let hits: Vec<Value> = idx.search_hits_dense(query, limit, dq.as_deref()).iter().map(|hit| {
+/// Serialise already-computed hits. Callers run the search once;
+/// this must not re-search or re-embed the query.
+fn search_json(idx: &Index, hits: &[foldmark_core::Hit]) -> Value {
+    let hits: Vec<Value> = hits.iter().map(|hit| {
         let chunk = &idx.chunks[hit.chunk_index];
         let doc = idx.doc_of(chunk);
         Value::obj(vec![
@@ -1527,7 +1693,7 @@ fn serve(args: &[String]) {
         let stats = idx.index_path(Path::new(&root));
         println!("Indexed {root}: {} documents, {} chunks ({} ms)",
             stats.documents, stats.chunks, stats.ms);
-        let _ = idx.save();
+        save_index_if_needed(&mut idx, &stats, false);
     }
     let shared = Arc::new(Mutex::new(idx));
     let watcher = Arc::new(Mutex::new(WatcherState {
@@ -1596,10 +1762,12 @@ fn serve(args: &[String]) {
                     std::thread::sleep(Duration::from_millis(350));
                     {
                         let mut idx = shared.lock().unwrap();
+                        let mut agg = IndexStats::default();
                         for root in &changed_roots {
-                            idx.index_path(Path::new(root));
+                            let s = idx.index_path(Path::new(root));
+                            agg.changed |= s.changed;
                         }
-                        let _ = idx.save();
+                        save_index_if_needed(&mut idx, &agg, false);
                     }
                     // Baseline = pre-reindex snapshot: edits made
                     // during reindex diff on the next scan (B2).
@@ -1841,7 +2009,9 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             let q = query.get("q").cloned().unwrap_or_default();
             let limit: usize = query.get("limit").and_then(|v| v.parse().ok()).unwrap_or(12);
             let idx = shared.lock().unwrap();
-            json_ok(search_json(&idx, &q, limit))
+            let dq = dense_query_for(&idx, &q);
+            let hits = idx.search_hits_dense(&q, limit, dq.as_deref());
+            json_ok(search_json(&idx, &hits))
         }
         ("GET", "/api/pack") => json_ok(pack_json()),
         ("GET", "/api/doctor") => {
@@ -1889,7 +2059,7 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 low_memory: false,
                 cancel: Some(cancel_flag(&INDEX_CANCEL)),
             });
-            let _ = idx.save();
+            save_index_if_needed(&mut idx, &stats, false);
             json_ok(Value::obj(vec![
                 ("indexed", Value::n(stats.indexed as f64)),
                 ("skipped", Value::n(stats.skipped as f64)),
@@ -2181,7 +2351,9 @@ fn mcp() {
                     "foldmark_search" => {
                         let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
                         let limit = args.get("limit").and_then(|v| v.as_f64()).unwrap_or(10.0) as usize;
-                        mcp_text(&search_json(&idx, query, limit).to_string_compact(), false)
+                        let dq = dense_query_for(&idx, query);
+                        let hits = idx.search_hits_dense(query, limit, dq.as_deref());
+                        mcp_text(&search_json(&idx, &hits).to_string_compact(), false)
                     }
                     "foldmark_index" => {
                         let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
@@ -2189,7 +2361,7 @@ fn mcp() {
                         if let Some(e) = &stats.error {
                             mcp_text(&format!("Index failed: {e}"), true)
                         } else {
-                        let _ = idx.save();
+                        save_index_if_needed(&mut idx, &stats, false);
                         mcp_text(&(format!(
                             "Indexed {} new/changed, {} unchanged, {} skipped, {} removed. Now {} documents, {} chunks, ~{} tokens ({} ms).",
                             stats.indexed, stats.unchanged, stats.skipped, stats.removed,
@@ -2588,6 +2760,64 @@ fn cli_image(args: &[String]) {
     }
     if let Some(ocr) = &plan.ocr_text {
         println!("\nOCR text (local tesseract):\n{ocr}");
+    }
+}
+
+#[cfg(test)]
+mod index_perf_tests {
+    use super::{embeddings_cover, goal_exit_code, index_needs_save};
+    use foldmark_core::{embed, Index, IndexStats};
+
+    #[test]
+    fn goal_exit_code_empty_is_3_regardless_of_format() {
+        // Empty index: 3 (same as search) even though --json still
+        // prints a result; over-budget alone is 4; empty wins.
+        assert_eq!(goal_exit_code(true, false), 3);
+        assert_eq!(goal_exit_code(true, true), 3);
+        assert_eq!(goal_exit_code(false, true), 4);
+        assert_eq!(goal_exit_code(false, false), 0);
+    }
+
+    #[test]
+    fn save_only_when_state_changed() {
+        let mut idx = Index::new();
+        idx.loaded_from = "FM9".into();
+        let noop = IndexStats::default();
+        assert!(!index_needs_save(&idx, &noop, false),
+            "incremental no-op must not rewrite the index file");
+        let changed = IndexStats { changed: true, ..Default::default() };
+        assert!(index_needs_save(&idx, &changed, false));
+        assert!(index_needs_save(&idx, &noop, true),
+            "new embeddings must be persisted");
+        idx.loaded_from = "FM8 (read-only migration)".into();
+        assert!(index_needs_save(&idx, &noop, false),
+            "migration source must be persisted as FM9 once");
+    }
+
+    #[test]
+    fn embeddings_cover_requires_every_chunk_and_model() {
+        let mut idx = Index::new();
+        idx.add_text_document("notes.md", "markdown",
+            "# Congestion\nTCP congestion control uses slow start and \
+             congestion avoidance to probe bottleneck bandwidth while \
+             keeping queues short and latency low for other flows.\n");
+        assert!(!idx.chunks.is_empty());
+        assert!(!embeddings_cover(&idx, Some("model-a")),
+            "no store covers nothing");
+        let mut store = embed::EmbeddingStore::new("model-a", 4);
+        for c in &idx.chunks {
+            store.upsert(&c.id, &[1.0, 0.0, 0.0, 0.0]).unwrap();
+        }
+        idx.embeddings = Some(store);
+        assert!(embeddings_cover(&idx, Some("model-a")));
+        assert!(!embeddings_cover(&idx, Some("model-b")),
+            "vectors from another model do not cover");
+        // A chunk added after embedding is not covered.
+        idx.add_text_document("more.md", "markdown",
+            "# Pacing\nPacket pacing spreads transmissions evenly over \
+             time to avoid bursts that overflow bottleneck queues and \
+             inflate latency for competing flows sharing the link.\n");
+        assert!(!embeddings_cover(&idx, Some("model-a")));
     }
 }
 

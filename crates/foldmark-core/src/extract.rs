@@ -518,7 +518,7 @@ fn parse_pdf_objects(bytes: &[u8]) -> HashMap<u32, PdfObject> {
                     None
                 } else if dict.contains("FlateDecode") {
                     crate::inflate::unzlib_capped(
-                        raw, (64 * 1024 * 1024).min(remaining)).ok()
+                        raw, MAX_ZIP_ENTRY_BYTES.min(remaining)).ok()
                 } else if dict.contains("/Filter") {
                     None // DCT/JBIG2/etc: not text, never guess
                 } else if raw.len() <= remaining {
@@ -2139,8 +2139,11 @@ pub fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 // ---------- ZIP-based formats (Office, OpenDocument, EPUB) ----------
 
-/// List (name, method, compressed range) by scanning local file headers.
-pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
+/// List (name, method, data start, compressed size, declared
+/// uncompressed size) by scanning local file headers. Declared size
+/// is 0 when the header defers to a data descriptor/central dir;
+/// when present it lets zip_read refuse a bomb WITHOUT inflating.
+pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize, usize)> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i + 30 <= bytes.len() {
@@ -2150,6 +2153,7 @@ pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
         }
         let method = u16::from_le_bytes([bytes[i + 8], bytes[i + 9]]);
         let comp_size = u32::from_le_bytes([bytes[i + 18], bytes[i + 19], bytes[i + 20], bytes[i + 21]]) as usize;
+        let uncomp_size = u32::from_le_bytes([bytes[i + 22], bytes[i + 23], bytes[i + 24], bytes[i + 25]]) as usize;
         let name_len = u16::from_le_bytes([bytes[i + 26], bytes[i + 27]]) as usize;
         let extra_len = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
         let name_start = i + 30;
@@ -2159,7 +2163,7 @@ pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
         if out.len() > 20_000 { break; }
         if comp_size > 0
             && data_start.checked_add(comp_size).map(|e| e <= bytes.len()).unwrap_or(false) {
-            out.push((name, method, data_start, comp_size));
+            out.push((name, method, data_start, comp_size, uncomp_size));
             i = data_start + comp_size;
         } else {
             // sizes in data descriptor / central directory: search next header
@@ -2168,7 +2172,7 @@ pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
             match find_bytes(&bytes[data_start..], b"PK\x03\x04") {
                 Some(rel) => {
                     let span = rel.saturating_sub(16);
-                    if span > 0 { out.push((name, method, data_start, span)); }
+                    if span > 0 { out.push((name, method, data_start, span, uncomp_size)); }
                     i = data_start + rel;
                 }
                 None => break,
@@ -2179,23 +2183,44 @@ pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
 }
 
 /// Per-entry decompressed ceiling (zip-bomb guard).
-const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+const MAX_ZIP_ENTRY_BYTES: usize = 32 * 1024 * 1024;
 /// Aggregate decompressed ceiling across ALL entries/streams of one
 /// document. Per-entry caps alone are not a bound: 100 entries x
-/// 64 MiB retained is a RAM-exhaustion attack on an 8 GB machine.
-const MAX_AGGREGATE_DECOMPRESSED_BYTES: usize = 128 * 1024 * 1024;
+/// 32 MiB retained is a RAM-exhaustion attack on an 8 GB machine.
+/// 32 MiB of extracted XML/text is already >8M tokens of AI context
+/// and extraction copies it several times (XML -> text -> masked ->
+/// JSON), so anything larger is refused loudly, never truncated
+/// silently and never emitted as a 50 MB "successful" convert.
+const MAX_AGGREGATE_DECOMPRESSED_BYTES: usize = 32 * 1024 * 1024;
 
 /// Shared decompression budget for one document extraction.
-struct DecompressBudget { remaining: usize }
+/// `exceeded` records WHY an entry was refused for size, so callers
+/// can fail with an explicit decompression-limit error instead of
+/// the misleading "no extractable text" / silent partial output.
+struct DecompressBudget { remaining: usize, exceeded: Option<String> }
 impl DecompressBudget {
-    fn new() -> Self { DecompressBudget { remaining: MAX_AGGREGATE_DECOMPRESSED_BYTES } }
+    fn new() -> Self {
+        DecompressBudget { remaining: MAX_AGGREGATE_DECOMPRESSED_BYTES, exceeded: None }
+    }
     #[cfg(test)]
-    fn with_cap(cap: usize) -> Self { DecompressBudget { remaining: cap } }
+    fn with_cap(cap: usize) -> Self {
+        DecompressBudget { remaining: cap, exceeded: None }
+    }
     fn cap(&self) -> usize { MAX_ZIP_ENTRY_BYTES.min(self.remaining) }
     fn charge(&mut self, n: usize) -> bool {
-        if n > self.remaining { return false; }
+        if n > self.remaining {
+            self.exceeded = Some(format!(
+                "aggregate decompressed size exceeds the {} MiB cap",
+                MAX_AGGREGATE_DECOMPRESSED_BYTES / (1024 * 1024)));
+            return false;
+        }
         self.remaining -= n;
         true
+    }
+    fn limit_error(&self, what: &str) -> Option<String> {
+        self.exceeded.as_ref().map(|why| format!(
+            "{what}: decompression limit exceeded ({why}); refusing \
+             possible zip-bomb instead of truncating silently"))
     }
 }
 
@@ -2205,9 +2230,9 @@ pub fn zip_entry(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
 
 fn zip_entry_budgeted(bytes: &[u8], wanted: &str,
                       budget: &mut DecompressBudget) -> Option<Vec<u8>> {
-    for (name, method, start, size) in zip_entries(bytes) {
+    for (name, method, start, size, uncomp) in zip_entries(bytes) {
         if name == wanted {
-            return zip_read(bytes, method, start, size, budget);
+            return zip_read(bytes, method, start, size, uncomp, budget);
         }
     }
     // central-directory fallback for entries local scan missed
@@ -2215,14 +2240,44 @@ fn zip_entry_budgeted(bytes: &[u8], wanted: &str,
 }
 
 fn zip_read(bytes: &[u8], method: u16, start: usize, size: usize,
+            declared_uncomp: usize,
             budget: &mut DecompressBudget) -> Option<Vec<u8>> {
     let end = start.checked_add(size)?;
     let raw = bytes.get(start..end)?;
     let cap = budget.cap();
-    if cap == 0 { return None; }
+    // Declared-size precheck: refuse before spending CPU/RAM
+    // inflating a bomb up to the cap. A lying header still hits
+    // inflate_capped + charge() below, so this is speed, not trust.
+    if declared_uncomp > cap {
+        budget.exceeded = Some(format!(
+            "entry declares {declared_uncomp} decompressed bytes, beyond              the remaining decompression budget of {cap} bytes"));
+        return None;
+    }
+    if cap == 0 {
+        budget.exceeded = Some(format!(
+            "aggregate decompressed size exceeds the {} MiB cap",
+            MAX_AGGREGATE_DECOMPRESSED_BYTES / (1024 * 1024)));
+        return None;
+    }
     let out = match method {
         0 if size <= cap => raw.to_vec(),
-        8 => inflate_capped(raw, cap).ok()?,
+        0 => {
+            budget.exceeded = Some(format!(
+                "stored entry of {size} bytes exceeds the remaining \
+                 decompression budget of {cap} bytes"));
+            return None;
+        }
+        8 => match inflate_capped(raw, cap) {
+            Ok(out) => out,
+            Err(e) => {
+                if e.contains("output too large") {
+                    budget.exceeded = Some(format!(
+                        "entry decompresses beyond the remaining \
+                         decompression budget of {cap} bytes"));
+                }
+                return None;
+            }
+        },
         _ => return None,
     };
     if !budget.charge(out.len()) { return None; }
@@ -2242,6 +2297,7 @@ fn zip_entry_central(bytes: &[u8], wanted: &str, budget: &mut DecompressBudget) 
     while i + 46 <= bytes.len() && &bytes[i..i + 4] == b"PK\x01\x02" {
         let method = u16::from_le_bytes([bytes[i + 10], bytes[i + 11]]);
         let comp_size = u32::from_le_bytes([bytes[i + 20], bytes[i + 21], bytes[i + 22], bytes[i + 23]]) as usize;
+        let uncomp_size = u32::from_le_bytes([bytes[i + 24], bytes[i + 25], bytes[i + 26], bytes[i + 27]]) as usize;
         let name_len = u16::from_le_bytes([bytes[i + 28], bytes[i + 29]]) as usize;
         let extra_len = u16::from_le_bytes([bytes[i + 30], bytes[i + 31]]) as usize;
         let comment_len = u16::from_le_bytes([bytes[i + 32], bytes[i + 33]]) as usize;
@@ -2254,7 +2310,7 @@ fn zip_entry_central(bytes: &[u8], wanted: &str, budget: &mut DecompressBudget) 
             let ln = u16::from_le_bytes([bytes[local_off + 26], bytes[local_off + 27]]) as usize;
             let le = u16::from_le_bytes([bytes[local_off + 28], bytes[local_off + 29]]) as usize;
             let start = local_off.checked_add(30 + ln + le)?;
-            return zip_read(bytes, method, start, comp_size, budget);
+            return zip_read(bytes, method, start, comp_size, uncomp_size, budget);
         }
         i = i.checked_add(46 + name_len + extra_len + comment_len)?;
     }
@@ -2295,6 +2351,41 @@ pub fn xml_text(xml: &str) -> String {
     out.lines().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n")
 }
 
+/// Natural (numeric-aware) ordering: slide2 < slide10, sheet2 <
+/// sheet10, chapter2 < chapter10. Plain lexical sort put slide10
+/// before slide2. Digit runs compare by value (leading zeros
+/// ignored, then by run length); everything else bytewise.
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let (mut i2, mut j2) = (i, j);
+            while i2 < a.len() && a[i2].is_ascii_digit() { i2 += 1; }
+            while j2 < b.len() && b[j2].is_ascii_digit() { j2 += 1; }
+            let da = &a[i..i2];
+            let db = &b[j..j2];
+            let ta = &da[da.iter().position(|c| *c != b'0').unwrap_or(da.len())..];
+            let tb = &db[db.iter().position(|c| *c != b'0').unwrap_or(db.len())..];
+            // more significant digits = larger number; equal length
+            // compares lexicographically = numerically
+            match ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb)) {
+                Ordering::Equal => {}
+                ord => return ord,
+            }
+            i = i2;
+            j = j2;
+        } else {
+            match a[i].cmp(&b[j]) {
+                Ordering::Equal => { i += 1; j += 1; }
+                ord => return ord,
+            }
+        }
+    }
+    (a.len() - i).cmp(&(b.len() - j)).then_with(|| a.cmp(b))
+}
+
 fn extract_office(bytes: &[u8], candidates: &[&str]) -> Result<String, String> {
     let mut budget = DecompressBudget::new();
     for cand in candidates {
@@ -2302,29 +2393,44 @@ fn extract_office(bytes: &[u8], candidates: &[&str]) -> Result<String, String> {
             let text = xml_text(&lossy(&data));
             if text.trim().len() >= 20 { return Ok(text); }
         }
+        if let Some(e) = budget.limit_error("document") { return Err(e); }
     }
     Err("document: no extractable text".into())
 }
 
 fn extract_slides(bytes: &[u8]) -> Result<String, String> {
     let mut names: Vec<String> = zip_entries(bytes).into_iter()
-        .map(|(n, _, _, _)| n)
+        .map(|(n, _, _, _, _)| n)
         .filter(|n| (n.starts_with("ppt/slides/slide") && n.ends_with(".xml")) || n == "content.xml")
         .collect();
-    names.sort();
+    names.sort_by(|a, b| natural_cmp(a, b));
     names.dedup();
     let mut out = String::new();
     let mut budget = DecompressBudget::new();
     for (idx, name) in names.iter().enumerate() {
-        if out.len() >= MAX_ZIP_ENTRY_BYTES { break; }
         if let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) {
             let text = xml_text(&lossy(&data));
-            if !text.trim().is_empty() && out.len() + text.len() <= MAX_ZIP_ENTRY_BYTES {
-                out.push_str(&format!("\n## Slide {}\n", idx + 1));
+            if !text.trim().is_empty() {
+                if out.len() + text.len() > MAX_AGGREGATE_DECOMPRESSED_BYTES {
+                    return Err(format!(
+                        "slides: extracted text exceeds the {} MiB aggregate cap; \
+                         refusing possible zip-bomb instead of truncating silently",
+                        MAX_AGGREGATE_DECOMPRESSED_BYTES / (1024 * 1024)));
+                }
+                // label with the slide's own number when the entry
+                // name carries one (slide10.xml -> Slide 10), so a
+                // missing slide never renumbers the rest
+                let num: usize = name
+                    .trim_end_matches(".xml")
+                    .chars().rev().take_while(|c| c.is_ascii_digit())
+                    .collect::<String>().chars().rev().collect::<String>()
+                    .parse().unwrap_or(idx + 1);
+                out.push_str(&format!("\n## Slide {}\n", num));
                 out.push_str(text.trim());
                 out.push('\n');
             }
         }
+        if let Some(e) = budget.limit_error("slides") { return Err(e); }
     }
     if out.trim().len() < 20 { return Err("slides: no extractable text".into()); }
     Ok(out)
@@ -2337,6 +2443,7 @@ fn extract_spreadsheet(bytes: &[u8]) -> Result<String, String> {
         let text = xml_text(&lossy(&content));
         if text.trim().len() >= 20 { return Ok(text); }
     }
+    if let Some(e) = budget.limit_error("spreadsheet") { return Err(e); }
     let shared: Vec<String> = zip_entry_budgeted(bytes, "xl/sharedStrings.xml", &mut budget)
         .map(|d| {
             let xml = lossy(&d);
@@ -2346,18 +2453,21 @@ fn extract_spreadsheet(bytes: &[u8]) -> Result<String, String> {
                 xml_text(&part[..end]).replace('\n', " ").trim().to_string()
             }).collect()
         }).unwrap_or_default();
+    if let Some(e) = budget.limit_error("spreadsheet") { return Err(e); }
 
     let mut sheet_names: Vec<String> = zip_entries(bytes).into_iter()
-        .map(|(n, _, _, _)| n)
+        .map(|(n, _, _, _, _)| n)
         .filter(|n| n.starts_with("xl/worksheets/sheet") && n.ends_with(".xml"))
         .collect();
-    sheet_names.sort();
+    sheet_names.sort_by(|a, b| natural_cmp(a, b));
     sheet_names.dedup();
 
     let mut out = String::new();
     for (idx, name) in sheet_names.iter().enumerate() {
-        if out.len() >= MAX_ZIP_ENTRY_BYTES { break; }
-        let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) else { continue };
+        let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) else {
+            if let Some(e) = budget.limit_error("spreadsheet") { return Err(e); }
+            continue;
+        };
         let xml = lossy(&data);
         out.push_str(&format!("\n## Sheet {}\n", idx + 1));
         for row in xml.split("<row").skip(1) {
@@ -2404,22 +2514,28 @@ fn between<'a>(s: &'a str, open: &str, close: &str) -> Option<&'a str> {
 
 fn extract_epub(bytes: &[u8]) -> Result<String, String> {
     let mut names: Vec<String> = zip_entries(bytes).into_iter()
-        .map(|(n, _, _, _)| n)
+        .map(|(n, _, _, _, _)| n)
         .filter(|n| n.ends_with(".xhtml") || n.ends_with(".html") || n.ends_with(".htm"))
         .collect();
-    names.sort();
+    names.sort_by(|a, b| natural_cmp(a, b));
     names.dedup();
     let mut out = String::new();
     let mut budget = DecompressBudget::new();
     for name in &names {
-        if out.len() >= MAX_ZIP_ENTRY_BYTES { break; }
         if let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) {
             let text = strip_html(&lossy(&data));
-            // check BEFORE adding: no full-entry overshoot
-            if out.len() + text.len() > MAX_ZIP_ENTRY_BYTES { break; }
+            // check BEFORE adding: no full-entry overshoot, and
+            // refuse loudly instead of silently dropping chapters
+            if out.len() + text.len() > MAX_AGGREGATE_DECOMPRESSED_BYTES {
+                return Err(format!(
+                    "ebook: extracted text exceeds the {} MiB aggregate cap; \
+                     refusing possible zip-bomb instead of truncating silently",
+                    MAX_AGGREGATE_DECOMPRESSED_BYTES / (1024 * 1024)));
+            }
             out.push_str(&text);
             out.push('\n');
         }
+        if let Some(e) = budget.limit_error("ebook") { return Err(e); }
     }
     if out.trim().len() < 20 { return Err("ebook: no extractable text".into()); }
     Ok(out)
@@ -3378,15 +3494,25 @@ fn line_needs_masking(line: &str) -> bool {
 
 fn mask_line(line: &str) -> (String, usize) {
     let lower = line.to_ascii_lowercase();
-    // Longest keys first so client_secret wins over secret. A key must
-    // be a whole token: "secretary:" and "passwords" are not secrets,
-    // and only the VALUE is masked — the rest of the line survives.
+    // Find the EARLIEST valid keyword assignment on the line, not
+    // the first key in list order. The old scan returned as soon as
+    // any key matched and left everything before that value
+    // unmasked: "mail a@b.com cnic 35202-... api_key = x" leaked the
+    // email/CNIC/phone, and "password = x api_key = y" leaked the
+    // password. Now the head is masked too (PII / token prefixes /
+    // Bearer) and the tail recurses for further secrets.
+    // A key must be a whole token: "secretary:" and "passwords" are
+    // not secrets, and only the VALUE is masked.
+    // (value_start, value_end) of the earliest assignment; ties go
+    // to the longest key so client_secret wins over secret.
+    let mut best: Option<(usize, usize, usize)> = None; // (key_pos, keep, vend_abs)
     for key in ["client_secret", "access_token", "auth_token", "private_key",
                 "access_key", "authorization", "api_key", "api-key", "apikey",
                 "password", "passwd", "secret"] {
         let mut from = 0usize;
         while let Some(rel) = lower[from..].find(key) {
             let pos = from + rel;
+            if best.map(|(bp, _, _)| pos > bp).unwrap_or(false) { break; }
             let before_ok = pos == 0
                 || !(lower.as_bytes()[pos - 1].is_ascii_alphanumeric()
                      || lower.as_bytes()[pos - 1] == b'_');
@@ -3423,14 +3549,12 @@ fn mask_line(line: &str) -> (String, usize) {
                         }
                         if vend_rel >= 1 {
                             let keep = vstart + lead + q;
-                            let tail = &line[keep + vend_rel..];
-                            // Recurse on the tail so a second secret on
-                            // the same line is masked and counted too.
-                            let (tail_masked, tail_n) = if line_needs_masking(tail) {
-                                mask_line(tail)
-                            } else { (tail.to_string(), 0) };
-                            return (format!("{}[MASKED]{}", &line[..keep], tail_masked),
-                                    1 + tail_n);
+                            let cand = (pos, keep, keep + vend_rel);
+                            if best.map(|(bp, bk, _)| pos < bp
+                                || (pos == bp && keep > bk)).unwrap_or(true) {
+                                best = Some(cand);
+                            }
+                            break; // earliest occurrence of this key
                         }
                     }
                 }
@@ -3438,14 +3562,41 @@ fn mask_line(line: &str) -> (String, usize) {
             from = pos + key.len();
         }
     }
+    if let Some((_, keep, vend)) = best {
+        let (head_masked, head_n) = mask_line_no_keyword(&line[..keep]);
+        let tail = &line[vend..];
+        let (tail_masked, tail_n) = if line_needs_masking(tail) {
+            mask_line(tail)
+        } else { (tail.to_string(), 0) };
+        return (format!("{head_masked}[MASKED]{tail_masked}"),
+                head_n + 1 + tail_n);
+    }
+    mask_line_no_keyword(line)
+}
+
+/// Mask a span with no keyword assignment: Bearer tokens, known
+/// token prefixes, then PII. Head/tail around a Bearer token are
+/// masked too (the old early return leaked PII beside it).
+fn mask_line_no_keyword(line: &str) -> (String, usize) {
+    let lower = line.to_ascii_lowercase();
     if let Some(pos) = lower.find("bearer ") {
         let vstart = pos + 7;
         let end = line[vstart..].find(char::is_whitespace)
             .map(|e| vstart + e).unwrap_or(line.len());
         if end - vstart >= 8 {
-            return (format!("{}[MASKED]{}", &line[..vstart], &line[end..]), 1);
+            let (head, head_n) = mask_prefixes_and_pii(&line[..vstart]);
+            let tail = &line[end..];
+            let (tail_masked, tail_n) = if line_needs_masking(tail) {
+                mask_line(tail)
+            } else { (tail.to_string(), 0) };
+            return (format!("{head}[MASKED]{tail_masked}"),
+                    head_n + 1 + tail_n);
         }
     }
+    mask_prefixes_and_pii(line)
+}
+
+fn mask_prefixes_and_pii(line: &str) -> (String, usize) {
     let mut result = line.to_string();
     let mut count = 0usize;
     for prefix in ["sk-proj-", "sk_live_", "rk_live_", "github_pat_", "ghp_",
@@ -3476,14 +3627,18 @@ fn mask_pii(line: &str) -> (String, usize) {
     // Multi-token shapes first (spaced IBAN / CNIC / phone), which a
     // per-token pass cannot see.
     let (line_owned, mut count) = mask_spaced_pii(line);
+    // Emails as substrings, not whole whitespace tokens: the token
+    // pass leaked "email":"a@b.com" (JSON), a@b.com,35202-... (CSV)
+    // and a@b.com|... (tables) because the core token never equalled
+    // the address. Expand around each '@' over address characters.
+    let (line_owned, email_n) = mask_emails(&line_owned);
+    count += email_n;
     let line = &line_owned;
     let mut out = String::with_capacity(line.len());
     for token in line.split_inclusive(char::is_whitespace) {
         let trimmed = token.trim();
         let core = trimmed.trim_matches(|c| matches!(c, '"' | '\'' | '(' | ')' | ',' | ';' | '<' | '>'));
-        let masked = if is_email(core) {
-            "[EMAIL]".to_string()
-        } else if is_card_like(core) || is_cnic_like(core) || is_cnic_plain(core)
+        let masked = if is_card_like(core) || is_cnic_like(core) || is_cnic_plain(core)
             || is_iban_like(core) || is_phone_like(core) {
             "[MASKED]".to_string()
         } else {
@@ -3504,6 +3659,52 @@ fn mask_pii(line: &str) -> (String, usize) {
     (out, count)
 }
 
+/// Replace every email-shaped substring with [EMAIL], wherever it
+/// sits (JSON values, CSV cells, markdown links, mailto:).
+fn mask_emails(line: &str) -> (String, usize) {
+    if !line.contains('@') { return (line.to_string(), 0); }
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'@' {
+            // expand left over user-part chars already copied to out
+            let mut start = out.len();
+            while start > 0 {
+                let c = out.as_bytes()[start - 1];
+                if c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'%' | b'+' | b'-') {
+                    start -= 1;
+                } else { break; }
+            }
+            // expand right over domain chars, then trim trailing
+            // sentence punctuation ('.'/'-' are not domain-final)
+            let mut end = i + 1;
+            while end < bytes.len()
+                && (bytes[end].is_ascii_alphanumeric()
+                    || matches!(bytes[end], b'.' | b'-' | b'_')) {
+                end += 1;
+            }
+            let mut dom_end = end;
+            while dom_end > i + 1
+                && matches!(bytes[dom_end - 1], b'.' | b'-' | b'_') {
+                dom_end -= 1;
+            }
+            let candidate = format!("{}@{}", &out[start..], &line[i + 1..dom_end]);
+            if start < out.len() && is_email(&candidate) {
+                out.truncate(start);
+                out.push_str("[EMAIL]");
+                count += 1;
+                i = dom_end;
+                continue;
+            }
+        }
+        let ch_len = line[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        out.push_str(&line[i..i + ch_len]);
+        i += ch_len;
+    }
+    (out, count)
+}
 
 /// Scan a line for spaced/dashed PII shapes and replace each span with
 /// [MASKED]: IBAN in groups of 4, CNIC 5-7-1 with '-' or ' ', Pakistani
@@ -3591,14 +3792,14 @@ fn digit_run(s: &str, start: usize, count: usize) -> bool {
         .unwrap_or(false)
 }
 
-/// CNIC: 5 digits, sep, 7 digits, sep, 1 digit (sep '-' or ' ', same both).
+/// CNIC: 5 digits, sep, 7 digits, sep, 1 digit (sep '-', ' ' or '.', same both).
 fn match_cnic_span(s: &str) -> Option<usize> {
     let b = s.as_bytes();
     if b.len() < 15 || !digit_run(s, 0, 5) {
         return None;
     }
     let sep = b[5];
-    if sep != b'-' && sep != b' ' {
+    if sep != b'-' && sep != b' ' && sep != b'.' {
         return None;
     }
     if !digit_run(s, 6, 7) || b.get(13) != Some(&sep) || !digit_run(s, 14, 1) {
@@ -3611,38 +3812,74 @@ fn match_cnic_span(s: &str) -> Option<usize> {
     Some(15)
 }
 
-/// Pakistani mobile: (+92|0092|0) 3XX sep? XXXXXXX, sep '-' or ' ' or none.
+/// Pakistani phone: mobile (+92|0092|0) 3XX sep? XXXXXXX, plus
+/// landline forms under +92/0092 (9-10 subscriber digits in groups)
+/// and local 0-prefixed 11-digit numbers. Sep '-', ' ', '.' or none;
+/// "(0300) 1234567" and "+92 (300) 1234567" included.
 fn match_phone_span(s: &str) -> Option<usize> {
     let b = s.as_bytes();
-    let mut i;
-    if s.starts_with("+92") {
-        i = 3;
-    } else if s.starts_with("0092") {
-        i = 4;
-    } else if s.starts_with('0') {
-        i = 1;
+    // optional '(' before the trunk/country prefix: "(0300) ..."
+    let base = if b.first() == Some(&b'(') { 1usize } else { 0 };
+    let rest = &s[base..];
+    let (mut i, intl) = if rest.starts_with("+92") {
+        (base + 3, true)
+    } else if rest.starts_with("0092") {
+        (base + 4, true)
+    } else if rest.starts_with('0') {
+        (base + 1, false)
     } else {
         return None;
-    }
-    if b.get(i) == Some(&b' ') || b.get(i) == Some(&b'-') {
+    };
+    if matches!(b.get(i), Some(b' ') | Some(b'-') | Some(b'.')) {
         i += 1;
     }
-    // subscriber part must start with 3 (mobile ranges)
-    if b.get(i) != Some(&b'3') || !digit_run(s, i, 3) {
-        return None;
+    let paren = b.get(i) == Some(&b'(');
+    if paren { i += 1; }
+    // mobile: subscriber part starts with 3
+    if b.get(i) == Some(&b'3') && digit_run(s, i, 3) {
+        let mut j = i + 3;
+        if (paren || base == 1) && b.get(j) == Some(&b')') { j += 1; }
+        if matches!(b.get(j), Some(b' ') | Some(b'-') | Some(b'.')) {
+            j += 1;
+        }
+        if digit_run(s, j, 7) {
+            j += 7;
+            if !b.get(j).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+                return Some(j);
+            }
+        }
     }
-    i += 3;
-    if b.get(i) == Some(&b' ') || b.get(i) == Some(&b'-') {
-        i += 1;
+    if paren { return None; }
+    // Fallback: digit groups (single separators) totalling the
+    // subscriber length: 9-10 digits after +92/0092 (landlines),
+    // 10 digits after the trunk 0 (11 total, second digit non-zero
+    // so dates/references starting 00 are not swallowed).
+    if !intl && b.get(i) == Some(&b'0') { return None; }
+    let (min_digits, max_digits) = if intl { (9usize, 10usize) } else { (10, 10) };
+    let mut j = i;
+    let mut digits = 0usize;
+    let mut best: Option<usize> = None;
+    while j < b.len() && b[j].is_ascii_digit() && digits < max_digits {
+        while j < b.len() && b[j].is_ascii_digit() && digits < max_digits {
+            j += 1;
+            digits += 1;
+        }
+        if digits >= min_digits
+            && !b.get(j).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+            best = Some(j);
+        }
+        if digits < max_digits
+            && matches!(b.get(j), Some(b' ') | Some(b'-') | Some(b'.'))
+            && b.get(j + 1).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+            j += 1;
+        } else if digits < max_digits && base == 1
+            && b.get(j) == Some(&b')')
+            && matches!(b.get(j + 1), Some(b' ') | Some(b'-'))
+            && b.get(j + 2).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+            j += 2;
+        } else { break; }
     }
-    if !digit_run(s, i, 7) {
-        return None;
-    }
-    i += 7;
-    if b.get(i).map(|c| c.is_ascii_digit()).unwrap_or(false) {
-        return None;
-    }
-    Some(i)
+    best
 }
 
 /// IBAN: 2 letters, 2 digits, then alnum groups (spaces allowed),
@@ -3889,6 +4126,87 @@ mod tests {
             "aggregate budget must refuse second entry");
         // fresh budget reads it fine
         assert!(zip_entry(&zip, "b.txt").is_some());
+    }
+
+    #[test]
+    fn masking_pii_beside_secrets_and_in_data_formats() {
+        // Regression (audit): convert masked api_key/password but
+        // leaked email/CNIC/Pakistani phone on the same line, and
+        // emails inside JSON/CSV. Every span must go, counted.
+        let line = "Contact abdullah@example.com CNIC 35202-1234567-1 \
+                    phone +923001234567 api_key = abc123xyz \
+                    password = hunter2value end";
+        let (masked, n) = mask_secrets_counted(line);
+        for leak in ["abdullah@example.com", "35202", "1234567",
+                     "abc123xyz", "hunter2value"] {
+            assert!(!masked.contains(leak), "leaked {leak}: {masked}");
+        }
+        assert_eq!(n, 5, "{masked}");
+        assert!(masked.contains("Contact") && masked.contains("end"));
+        // reversed secret order: earlier password must not leak
+        // just because api_key is checked first in key-list order
+        let (masked, n) = mask_secrets_counted(
+            "password = hunter2value api_key = abc123xyz");
+        assert!(!masked.contains("hunter2value")
+            && !masked.contains("abc123xyz"), "{masked}");
+        assert_eq!(n, 2, "{masked}");
+        // JSON / CSV / table shapes
+        for src in [
+            r#"{"email":"abdullah@example.com","cnic":"35202-1234567-1","phone":"+923001234567"}"#,
+            "abdullah@example.com,35202-1234567-1,+923001234567",
+            "| abdullah@example.com | 35202-1234567-1 | +92 300 1234567 |",
+            "mail: abdullah@example.com, call (0300) 1234567 or +92-42-35771234",
+        ] {
+            let masked = mask_secrets(src);
+            for leak in ["abdullah@example.com", "35202", "1234567", "35771234"] {
+                assert!(!masked.contains(leak), "leaked {leak} in {src}: {masked}");
+            }
+        }
+        // ordinary numbers/dates/course codes still survive
+        assert_eq!(mask_secrets("MT1003 sessional on 2026-12-18, room 300"),
+                   "MT1003 sessional on 2026-12-18, room 300");
+    }
+
+    #[test]
+    fn pptx_natural_slide_order_and_zip_bomb_cap() {
+        fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+            let mut out = Vec::new();
+            for (name, data) in entries {
+                out.extend_from_slice(b"PK\x03\x04");
+                out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+                out.extend_from_slice(&[0, 0, 0, 0]);
+                out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+                out.extend_from_slice(&0u16.to_le_bytes());
+                out.extend_from_slice(name.as_bytes());
+                out.extend_from_slice(data);
+            }
+            out
+        }
+        // slide10 must come after slide2 (lexical sort failed this)
+        let slide = |n: usize| format!(
+            "<p:sld><a:t>Slide number {n} content here</a:t></p:sld>");
+        let entries: Vec<(String, Vec<u8>)> = [1usize, 2, 10].iter()
+            .map(|n| (format!("ppt/slides/slide{n}.xml"),
+                      slide(*n).into_bytes())).collect();
+        let refs: Vec<(&str, &[u8])> = entries.iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+        let text = extract_slides(&stored_zip(&refs)).expect("slides extract");
+        let p2 = text.find("Slide number 2").unwrap();
+        let p10 = text.find("Slide number 10").unwrap();
+        assert!(p2 < p10, "slide10 before slide2: {text}");
+        assert!(text.contains("## Slide 10"), "{text}");
+
+        // aggregate cap is a hard, loud refusal (not silent
+        // truncation, not a 50 MB successful convert)
+        assert!(MAX_AGGREGATE_DECOMPRESSED_BYTES <= 32 * 1024 * 1024);
+        assert!(MAX_ZIP_ENTRY_BYTES <= MAX_AGGREGATE_DECOMPRESSED_BYTES);
+        let zip = stored_zip(&[("word/document.xml", &[b'a'; 200][..])]);
+        let mut budget = DecompressBudget::with_cap(100);
+        assert!(zip_entry_budgeted(&zip, "word/document.xml", &mut budget).is_none());
+        let err = budget.limit_error("document").expect("loud limit error");
+        assert!(err.contains("decompression limit"), "{err}");
     }
 
     #[test]

@@ -49,13 +49,6 @@ const UNITS: &[&str] = &[
     "m", "g", "s", "h", "n", "w", "v", "a", "k", "l", "ml", "Ω", "°c", "°f",
 ];
 
-const NEGATIONS: &[&str] = &[
-    "not", "no", "never", "none", "neither", "nor", "cannot", "can't", "won't",
-    "don't", "doesn't", "didn't", "isn't", "aren't", "wasn't", "weren't",
-    "mustn't", "shouldn't", "without", "except", "unless", "only if",
-    "forbidden", "prohibited", "disallowed", "excluded", "excludes",
-    "exception", "fail", "fails", "invalid", "illegal", "no longer",
-];
 
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -69,6 +62,59 @@ fn is_word_char(c: char) -> bool {
 /// claims. A trailing "1,234" at end of input is handled (the old
 /// extractor indexed one past the end there and panicked).
 pub fn numeric_claims(text: &str) -> Vec<(usize, usize, String)> {
+    // Bounded memory: the scanner materialises a (offset, char)
+    // vector (16 bytes/char). On a 10 MB line that alone was
+    // ~160 MB, and preservation calls this repeatedly. Large
+    // inputs are scanned in 64 KB cores with a 512-byte context
+    // window on each side; only claims starting inside the core
+    // are kept, so results match whole-text scanning except for
+    // claims longer than the window (normalised form is capped
+    // in the scanner, consistently on both sides).
+    const CORE: usize = 64 * 1024;
+    if text.len() <= CORE * 2 {
+        return numeric_claims_scan(text);
+    }
+    let mut out = Vec::new();
+    let mut core_start = 0usize;
+    while core_start < text.len() {
+        let mut core_end = (core_start + CORE).min(text.len());
+        while core_end < text.len() && !text.is_char_boundary(core_end) {
+            core_end += 1;
+        }
+        let mut win_start = core_start.saturating_sub(512);
+        while win_start > 0 && !text.is_char_boundary(win_start) {
+            win_start -= 1;
+        }
+        let mut win_end = (core_end + 512).min(text.len());
+        while win_end < text.len() && !text.is_char_boundary(win_end) {
+            win_end += 1;
+        }
+        // A claim cannot start inside an alphanumeric run that
+        // began before the core (identifier/number continuation).
+        let mut skip_until = core_start;
+        if core_start > 0 {
+            let prev = text[..core_start].chars().next_back();
+            let first = text[core_start..].chars().next();
+            if matches!(prev, Some(c) if c.is_alphanumeric())
+                && matches!(first, Some(c) if c.is_alphanumeric())
+            {
+                skip_until = core_start + text[core_start..]
+                    .find(|c: char| !c.is_alphanumeric())
+                    .unwrap_or(text.len() - core_start);
+            }
+        }
+        for (a, b, norm) in numeric_claims_scan(&text[win_start..win_end]) {
+            let start = win_start + a;
+            if start >= skip_until && start < core_end {
+                out.push((start, win_start + b, norm));
+            }
+        }
+        core_start = core_end;
+    }
+    out
+}
+
+fn numeric_claims_scan(text: &str) -> Vec<(usize, usize, String)> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let n = chars.len();
     let byte_at = |i: usize| -> usize {
@@ -249,6 +295,11 @@ pub fn numeric_claims(text: &str) -> Vec<(usize, usize, String)> {
             }
         }
         let _ = bpos;
+        if norm.len() > 160 {
+            let total = norm.len();
+            norm.truncate(120);
+            norm.push_str(&format!("[{total} chars]"));
+        }
         out.push((byte_at(start), byte_at(end), norm));
         i = end.max(start + 1);
     }
@@ -273,6 +324,49 @@ fn normalize_eq(s: &str) -> String {
 /// whitespace, so reflowing an equation is fine but changing a term
 /// is detected.
 pub fn extract_equations(text: &str) -> Vec<String> {
+    // Fast path: no relation symbol and no math delimiter means no
+    // equations. This is the common huge-input case (CSV, prose
+    // line) where the full scan built a Vec<char> of the document.
+    if !text.bytes().any(|b| matches!(b, b'=' | b'$'))
+        && !text.contains(['\u{2264}', '\u{2265}', '\u{2260}',
+                            '\u{2248}', '\u{21d2}', '\u{21d4}'])
+        && !text.contains("\\(") && !text.contains("\\[")
+    {
+        return Vec::new();
+    }
+    // Chunk at line boundaries so the scanner's Vec<char> stays
+    // bounded; a single huge line is split at sentence/semicolon
+    // boundaries. LaTeX spans crossing a chunk boundary are the
+    // only loss, and both preservation sides chunk the same way.
+    const CORE: usize = 64 * 1024;
+    if text.len() <= CORE * 2 {
+        return extract_equations_scan(text);
+    }
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < text.len() {
+        let mut end = (start + CORE).min(text.len());
+        if end < text.len() {
+            // prefer last newline in the second half of the window
+            let window = &text[start..end];
+            end = match window.rfind('\n') {
+                Some(pos) if pos > CORE / 2 => start + pos + 1,
+                _ => {
+                    let mut e = end;
+                    while e < text.len() && !text.is_char_boundary(e) {
+                        e += 1;
+                    }
+                    e
+                }
+            };
+        }
+        out.extend(extract_equations_scan(&text[start..end]));
+        start = end;
+    }
+    out
+}
+
+fn extract_equations_scan(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     // LaTeX spans first; remember their ranges to avoid double count
     let mut latex_ranges: Vec<(usize, usize)> = Vec::new();
@@ -386,51 +480,112 @@ pub fn extract_equations(text: &str) -> Vec<String> {
 }
 
 /// Sentences carrying negation/exception meaning, normalised.
+/// Streaming single pass: the old version split the whole document
+/// into sentence Strings, lowercased each, and re-split it once
+/// per negation word (~30x) — a major cost on 500k-row inputs.
+/// Sentence text retained is capped at 600 chars (consistent on
+/// both sides of a preservation comparison).
 pub fn extract_negations(text: &str) -> Vec<String> {
+    fn is_negation_word(w: &str) -> bool {
+        matches!(w,
+            "not" | "no" | "never" | "none" | "neither" | "nor"
+            | "cannot" | "can't" | "won't" | "don't" | "doesn't"
+            | "didn't" | "isn't" | "aren't" | "wasn't" | "weren't"
+            | "mustn't" | "shouldn't" | "without" | "except"
+            | "unless" | "forbidden" | "prohibited" | "disallowed"
+            | "excluded" | "excludes" | "exception" | "fail"
+            | "fails" | "invalid" | "illegal")
+    }
     let mut out = Vec::new();
-    for sentence in split_sentences(text) {
-        let lower = sentence.to_lowercase();
-        let hit = NEGATIONS.iter().any(|w| {
-            if w.contains(' ') || w.contains('\'') {
-                lower.contains(w)
-            } else {
-                lower
-                    .split(|c: char| !c.is_alphanumeric() && c != '\'')
-                    .any(|tok| tok == *w)
+    let mut sentence = String::new();
+    let mut word = String::new();
+    let mut prev_word = String::new();
+    let mut hit = false;
+    let mut prev_char: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    // flush current word into the negation check
+    macro_rules! flush_word {
+        () => {
+            if !word.is_empty() {
+                if is_negation_word(&word)
+                    || (prev_word == "only" && word == "if")
+                    || (prev_word == "no" && word == "longer")
+                {
+                    hit = true;
+                }
+                prev_word = std::mem::take(&mut word);
             }
-        });
-        if hit {
-            let norm = lower.split_whitespace().collect::<Vec<_>>().join(" ");
-            if norm.len() >= 8 {
-                out.push(norm);
+        };
+    }
+    macro_rules! flush_sentence {
+        () => {
+            flush_word!();
+            if hit {
+                let norm = sentence.to_lowercase()
+                    .split_whitespace().collect::<Vec<_>>().join(" ");
+                let norm = norm.trim_matches(
+                    |c| matches!(c, '#' | '>' | '-' | '*' | '|'))
+                    .trim().to_string();
+                if norm.len() >= 8 {
+                    out.push(norm);
+                }
+            }
+            sentence.clear();
+            prev_word.clear();
+            hit = false;
+        };
+    }
+    while let Some(c) = chars.next() {
+        if sentence.len() < 600 {
+            sentence.push(c);
+        }
+        if c.is_alphanumeric() || c == '\'' {
+            if word.len() < 24 {
+                word.extend(c.to_lowercase());
+            }
+        } else {
+            flush_word!();
+        }
+        if matches!(c, '.' | '!' | '?' | '\n') {
+            // decimal point inside a number is not a boundary
+            let decimal = c == '.'
+                && prev_char.map(|p| p.is_ascii_digit()).unwrap_or(false)
+                && chars.peek().map(|n| n.is_ascii_digit()).unwrap_or(false);
+            if !decimal {
+                flush_sentence!();
             }
         }
+        prev_char = Some(c);
     }
+    flush_sentence!();
+    let _ = hit;
     out
 }
 
 pub fn split_sentences(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    for (idx, &c) in chars.iter().enumerate() {
+    let mut prev: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
         cur.push(c);
         if matches!(c, '.' | '!' | '?' | '\n') {
             // decimal point inside a number is not a boundary
             if c == '.'
-                && idx > 0
-                && idx + 1 < chars.len()
-                && chars[idx - 1].is_ascii_digit()
-                && chars[idx + 1].is_ascii_digit()
+                && prev.map(|p| p.is_ascii_digit()).unwrap_or(false)
+                && chars.peek().map(|n| n.is_ascii_digit()).unwrap_or(false)
             {
+                prev = Some(c);
                 continue;
             }
-            let t = cur.trim().trim_matches(['#', '>', '-', '*', '|']).trim().to_string();
+            let t = cur.trim().trim_matches(['#', '>', '-', '*', '|'])
+                .trim().to_string();
             if t.len() >= 3 {
                 out.push(t);
             }
             cur.clear();
         }
+        prev = Some(c);
     }
     let t = cur.trim().to_string();
     if t.len() >= 3 {
@@ -645,19 +800,76 @@ pub fn line_is_protected(line: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    if t.starts_with("```") || t.starts_with('|') {
+    if t.starts_with("```") || t.starts_with('|') || t.contains('`') {
         return true;
     }
-    if line_has_math(t) || t.chars().any(|c| MATH_SYMBOLS.contains(c)) {
+    // One cheap scan first: only pay for the numeric-claim scanner
+    // when a digit exists, and for math checks when a symbol or
+    // relation exists. (This runs per line in several transforms.)
+    let mut has_digit = false;
+    let mut has_math_symbol = false;
+    for c in t.chars() {
+        if c.is_ascii_digit() {
+            has_digit = true;
+        } else if !c.is_ascii() && MATH_SYMBOLS.contains(c) {
+            has_math_symbol = true;
+            break;
+        }
+    }
+    if has_math_symbol || line_has_math(t) {
         return true;
     }
-    if !numeric_claims(t).is_empty() {
-        return true;
-    }
-    if t.contains('`') {
+    if has_digit && !numeric_claims(t).is_empty() {
         return true;
     }
     !extract_negations(t).is_empty()
+}
+
+/// Count protected spans without materialising them (the
+/// preservation report only needs the count; `detect_protected`
+/// clones every span's text, which on a 500k-row table is the
+/// whole document again).
+pub fn count_protected_spans(text: &str) -> usize {
+    let mut count = 0usize;
+    let mut in_fence = false;
+    let mut in_table = false;
+    let mut prev_was_table_header_candidate = false;
+    for line in text.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") {
+            if in_fence {
+                count += 1;
+            }
+            in_fence = !in_fence;
+            prev_was_table_header_candidate = false;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if t.starts_with('|') {
+            if prev_was_table_header_candidate && line.contains("---") {
+                count += 1; // one table span
+                in_table = true;
+            }
+            prev_was_table_header_candidate = !in_table;
+        } else {
+            in_table = false;
+            prev_was_table_header_candidate = false;
+        }
+        if !t.is_empty() {
+            if line_has_math(t) {
+                count += 1;
+            }
+            if !extract_negations(t).is_empty() {
+                count += 1;
+            }
+        }
+    }
+    if in_fence {
+        count += 1;
+    }
+    count + numeric_claims(text).len()
 }
 
 pub fn contains_protected(text: &str) -> bool {
@@ -795,4 +1007,30 @@ mod tests {
         assert!(out.contains('α') && out.contains("(x)/(y)") && out.contains('≤')
             && out.contains("√") && out.contains("x^2"), "{out}");
     }
+    #[test]
+    fn negations_phrases_and_chunked_numeric_claims() {
+        let negs = extract_negations(
+            "This is only if approved. It is no longer valid. \
+             Students must not cheat. All good here.");
+        assert_eq!(negs.len(), 3, "{negs:?}");
+        // Chunked scanning (>128KB) matches whole-text scanning.
+        let mut big = String::new();
+        for i in 0..20000 {
+            big.push_str(&format!(
+                "Row {i} value {}.5 kg score {}% temp -{} C. ",
+                i % 1000, i % 100, i % 40));
+        }
+        assert!(big.len() > 128 * 1024);
+        let chunked = extract_numeric_claims(&big);
+        let whole: Vec<String> = numeric_claims_scan(&big)
+            .into_iter().map(|(_, _, n)| n).collect();
+        assert_eq!(chunked, whole);
+        // Equations fast path and count-only spans.
+        assert!(extract_equations("a,b,c\n1,2,3\n").is_empty());
+        let text = "| A | B |\n| --- | --- |\n| x | 5 |\n\n```\nlet a = 1;\n```\nDo not divide by 0.\n";
+        assert!(count_protected_spans(text) >= 3);
+        assert!(line_is_protected("value 42 kg"));
+        assert!(!line_is_protected("the library opens in the morning"));
+    }
+
 }
