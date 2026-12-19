@@ -1,5 +1,11 @@
 # Foldmark Studio 10.2.1
 
+> **Release status (2026-12-19): [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) is the Latest
+> release**, published 2026-12-19 (tag `v10.2.1`, commit `8684cb8`,
+> 9 assets including `SHA256SUMS.txt`). The Latitude retest of the
+> 10.2.1 binary itself is still pending — see
+> documentation/release-10.2.1.md.
+
 [![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
@@ -58,7 +64,13 @@ and no single-source diversity exclusions. Over budget, conversion
 warns plainly that the package is selective. Diversity caps
 apply only across multiple sources under budget pressure. Regression:
 the calculus export that collapsed 36,565 → 3,007 tokens now preserves
-complete when budget permits. Metric: useful accurate information per
+complete when budget permits. Honest correction: 10.2.0 still broke
+this on a real Latitude test (112/132 chunks omitted under a
+"preserved complete" warning); 10.2.1 (Latest, published 2026-12-19) fixes the overhead accounting
+and adds an invariant test, with the on-machine retest still pending
+— see documentation/release-10.2.1.md. That same Latitude test
+passed indexing (no abort, 4.3–142.8 MB peak) and idle targets
+(4.9 MB RAM, 0.000% CPU). Metric: useful accurate information per
 token, not tokens removed.
 
 ## What was new in 10.1 — reliability and real-world performance
@@ -177,7 +189,7 @@ modified in place.
 ### Windows installer
 
 Download **`Foldmark-Studio-10.2.1-Setup.exe`** from the
-[releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+[v10.2.1 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (Latest)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
 recognised, not that the file is known to be harmful. From the official
@@ -205,13 +217,13 @@ target\release\foldmark.exe index D:\Notes
 target\release\foldmark.exe serve
 ```
 
-Then open <http://127.0.0.1:8765>. The binary is a single file (~3.8 MB in 10.1, exact BPE tables included)
+Then open <http://127.0.0.1:8765>. The binary is a single file (~4.2 MB in 10.2.1, exact BPE tables included; exact size varies by platform/build)
 with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 
 ### Android
 
 Download **`foldmark-studio-10.2.1.apk`** from the
-[releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
+[v10.2.1 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (Latest)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
 the package into any AI app. Everything runs on the phone. The APK is
@@ -301,8 +313,10 @@ machine, release build, three runs. Full method and trade-offs:
 | Binary | ~740 KB | 997 KB | larger (more extraction/UI) |
 | Android APK | — | ~180 KB, zero permissions | new |
 
-Historical table above is the 7.0 record. Current: `cargo test --release`
-68/68 (61 core + 7 embed; daemon/MCP/WASM not unit-tested); built-in eval
+Historical table above is the 7.0 record. Current (10.2.1, Latest since 2026-12-19,
+2026-12-19): 110 `#[test]` functions (98 core + 8 embed + 4 binary;
+WASM not unit-tested) — count is static, pass status is CI's word,
+not this line's; built-in eval
 302/302 (`foldmark eval`) on our self-authored question set (not
 independent labelling — caveat and method in EVAL.md); see
 BENCHMARKS-10.1.md / EVAL-10.1.md.
@@ -372,8 +386,12 @@ not include passwords, private documents, or personal details. Full guide:
   are the optional MiniLM / multilingual packs, not bundled. It is fast and
   private; it is not magic. Ranking needs some shared vocabulary with your
   goal; pinning exists for exactly that case.
-- Scanned PDFs with no text layer need the optional local OCR path
-  (tesseract auto-detected when installed; `FOLDMARK_OCR=0` disables, desktop only).
+- Scanned PDFs with no text layer need the local OCR path. The Windows
+  installer bundles a hash-verified tesseract eng+urd pack (default-on
+  component; also a separate `foldmark-ocr-eng-urd-windows-x64.zip`
+  release asset) — see `documentation/ocr-pack.md`. Elsewhere tesseract
+  is auto-detected when installed; `FOLDMARK_OCR=0` disables, desktop only.
+  Scanned-PDF OCR additionally needs poppler `pdftoppm` on PATH.
 - The watcher is adaptive metadata polling with incremental re-indexing,
   not native OS filesystem events. In practice changes land in about a
   second; we say so plainly rather than claim otherwise.

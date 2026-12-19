@@ -1,5 +1,27 @@
 # Changelog
 
+## 10.2.1 — 2026-12-19 (Latest; [release](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1))
+
+Convert completeness fix, from a real Latitude 7480 test of 10.2.0
+(aggregate metrics only): indexing PASS (174 ms / 4.3 MB peak on a
+1-PDF folder; 2.19 s / 142.8 MB peak on a 35-file study folder; no
+abort), idle daemon PASS (4.9 MB RAM, 0.000% CPU over 10 s; targets
+<100 MB, <1%), but goal-mode convert FAIL — the warning claimed
+"preserved complete" while 112 of 132 chunks were omitted by
+package-overhead truncation. 10.2.1 makes fit decisions use the
+same profile counter as final enforcement (citations, header,
+omitted list included): "preserved complete" now implies every
+chunk present, nothing omitted or truncated, or the package plainly
+says CONVERSION OVER BUDGET and names the budget needed. Also:
+nonexistent index path is a loud error (was silent zero-document
+success), `--out` with `--json` writes the file AND prints JSON,
+evidence/omitted token counts use the receipt profile counter.
+Regression invariant `preserved_complete_never_omits_or_truncates`
+covers every budget in the fixture. Latitude retest of 10.2.1
+itself is still pending — the PASS numbers above are 10.2.0's, and
+convert completeness on that machine is not yet re-measured.
+See documentation/release-10.2.1.md.
+
 ## 10.2.0 — 2026-12-19
 
 Processing Intelligence: intent-aware pipelines, adaptive budgeting

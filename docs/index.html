@@ -447,8 +447,10 @@ h1{max-width:21ch}
 
     <section id="v101" aria-labelledby="v101-h">
       <h2 id="v101-h" style="font:600 26px/1.2 var(--serif);margin:34px 0 8px" data-i18n="v101-h">10.2 — Processing Intelligence; 10.1 — reliability</h2>
-      <p style="color:var(--ink-2);max-width:62ch">10.2.1 is the current release; the downloads below are 10.2.1. 10.2 made processing
-        intent-aware: conversion instructions preserve a complete corpus that fits, in source order,
+      <p style="color:var(--ink-2);max-width:62ch">Latest release is 10.2.1, published 2026-12-19. 10.2 made processing
+        intent-aware: conversion instructions preserve a complete corpus that fits, in source order
+        (10.2.1 fixes an overhead bug where 10.2.0 could omit chunks under a
+        "preserved complete" warning; over budget it now says so plainly),
         while ordinary retrieval still ranks (and says so when evidence is insufficient).
         The 10.1 theme underneath is reliability and
         real-world performance over new features: preservation you can check, benchmarks that publish
@@ -556,6 +558,7 @@ h1{max-width:21ch}
         <h3>Install it</h3>
         <p>On Windows, download <code>Foldmark-Studio-10.2.1-Setup.exe</code> from the
           <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1">10.2.1 release page</a>
+          (Latest release, published 2026-12-19)
           and run it. If Windows SmartScreen objects that the publisher is not recognised,
           that is what an unsigned installer looks like — <em>More info</em>, then
           <em>Run anyway</em>, or build from source instead and skip the question entirely.
@@ -642,6 +645,12 @@ foldmark mcp</code></pre>
       </tbody>
     </table>
     </div>
+    <p class="dim">Scripting note — empty index: <code>foldmark search</code>
+    exits <code>3</code> when nothing is indexed (plain and
+    <code>--json</code>), and <code>foldmark goal</code> does too —
+    plain and <code>--json</code> alike (the JSON is still printed;
+    the exit code is <code>3</code>). Index a folder first:
+    <code>foldmark index &lt;folder&gt;</code>.</p>
   </section>
 
   <section id="mcp">
@@ -691,7 +700,7 @@ foldmark mcp</code></pre>
     <p>Context should arrive inside the tool you are already using. Each door is a thin
       client over the same local engine; none uploads your files.</p>
     <ul class="doors">
-      <li><b>VS Code</b><span>Commands for selection/folder/goal packages, status-bar savings, walkthrough. Alpha, install from source — not on the Marketplace yet.</span></li>
+      <li><b>VS Code</b><span>Commands for selection/folder/goal packages, status-bar savings (after first use — activation is lazy, on command), walkthrough. Alpha, install from source — not on the Marketplace yet.</span></li>
       <li><b>Browser</b><span>Extension: select files, goal and budget, preview, approve insert into ChatGPT/Gemini/Claude/Muse or clipboard; plus the no-install bookmarklet. No scraping behind logins, never presses Send.</span></li>
       <li><b>Obsidian</b><span>Plugin plus the vault workflow that already works: index the vault, export packages as Markdown notes with backlinks preserved.</span></li>
       <li><b>Android</b><span>Share-sheet target (“Share to Foldmark”), file picker, quick-goal widget. Zero permissions, works offline on low-end phones.</span></li>
@@ -710,7 +719,7 @@ foldmark mcp</code></pre>
     <table>
       <thead><tr><th>Pack</th><th>Extra download</th><th>Status</th><th>For whom</th></tr></thead>
       <tbody>
-        <tr><td><strong>Core</strong> (default)</td><td>~3.9 MB binary; small installer and APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
+        <tr><td><strong>Core</strong> (default)</td><td>~4.2 MB binary (exact size varies by platform/build — see the release assets); small installer and APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
         <tr><td><strong>MiniLM English</strong></td><td>+23.3 MB pack</td><td>Optional download, not bundled</td><td>Neural paraphrase matching in English</td></tr>
         <tr><td><strong>Multilingual Urdu + English</strong></td><td>+42.5 MB pack</td><td>Optional download, not bundled</td><td>Urdu script + Roman Urdu + English dense retrieval (vocab-pruned); OCR via Tesseract auto-detect (English + Urdu)</td></tr>
       </tbody>
@@ -828,7 +837,8 @@ foldmark mcp</code></pre>
   <section id="get">
     <span class="sec-no">8.</span>
     <h2>Get it and build it</h2>
-    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1">10.2.1 release</a>:
+    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1">10.2.1 release</a>
+      (Latest release, published 2026-12-19):
       <code>Foldmark-Studio-10.2.1-Setup.exe</code> for Windows, or
       <code>foldmark-studio-10.2.1.apk</code> for Android (8.0 or newer, sideloaded,
       zero permissions). Then follow the <a href="#tutorial">tutorial</a> above, or the
@@ -1076,10 +1086,6 @@ var UR = {
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
  "tokens-saved":"بچائے گئے ٹوکن","tokens-used":"استعمال شدہ ٹوکن",
  "masked":"چھپائے گئے راز","engine":"انجن","included":"شامل","omitted":"چھوڑا گیا",
- "tier-legend":"درجہ منتخب کریں — کور شامل ہے؛ اسمارٹ اور پرو اختیاری ڈاؤن لوڈ ہیں، شامل نہیں",
- "tier-core-desc":"شامل ہے اور مکمل آف لائن کام کرتا ہے۔ کوئی ماڈل ڈاؤن لوڈ نہیں۔",
- "tier-smart-desc":"اختیاری ماڈل پیک (تقریباً 25–40 MB) الگ سے ڈاؤن لوڈ ہوگا۔ اس صفحے میں شامل نہیں، اور کور اس کے بغیر بھی کام کرتا ہے۔",
- "tier-pro-desc":"اختیاری بڑا پیک (کثیر لسانی/OCR، تقریباً 120–180 MB) الگ سے ڈاؤن لوڈ ہوگا۔ شامل نہیں۔",
  "onboard-h":"ایک منٹ سے کم میں پہلا پیکج",
  "onboard-1":"کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں۔ پیک اختیاری ہیں۔",
  "onboard-2":"فولڈر منتخب کریں، یا نمونہ فولڈر استعمال کریں۔",

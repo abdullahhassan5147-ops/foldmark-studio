@@ -59,7 +59,7 @@ android/               one-file Java shell + build-apk.sh (no Gradle)
 The 9.0 policy allows established libraries where they improve
 usability, but the current workspace still has **zero external crates**
 (path dependencies between Foldmark's own crates only). The binary
-stays small (~3.9 MB desktop in 10.1 including the exact BPE tables;
+stays small (~4.2 MB desktop in 10.2.1 including the exact BPE tables;
 the Android APK is about 2.3 MB — see android.md), builds anywhere
 Rust builds, starts instantly, and has no supply chain to audit. The
 cost is hand-written parsers; the honest limits are listed in the

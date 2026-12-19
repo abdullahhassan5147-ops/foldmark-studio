@@ -5,7 +5,11 @@ Your files, ready for any AI, in seconds, without leaving your computer.
 This tutorial takes you from nothing installed to a cited evidence package
 pasted into an AI chat, then through every command, agent access over MCP,
 sessions, privacy controls, and support. Every command and flag shown here
-checked against the 10.2.0 binary; command output below shows 10.2.0. Where the binary behaves in a
+checked against the 10.2.0 binary; command output below shows 10.2.0.
+Downloads point at 10.2.1, the Latest release, published 2026-12-19
+([v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)).
+10.2.1 is the convert-completeness fix; behaviour changes are listed in
+release-10.2.1.md, and its version strings print 10.2.1. Where the binary behaves in a
 way that might surprise you, the tutorial says so plainly.
 
 **Contents**
@@ -61,7 +65,8 @@ Pick whichever route fits your machine. All three give you the same engine.
 
 1. Go to the releases page:
    <https://github.com/abdullahhassan5147-ops/foldmark-studio/releases>
-2. Download **`Foldmark-Studio-10.2.0-Setup.exe`** from the 10.2.0 release.
+2. Download **`Foldmark-Studio-10.2.1-Setup.exe`** from the 10.2.1 release
+   (Latest, published 2026-12-19).
 3. Run it and follow the prompts. It installs the `foldmark` program and
    shortcuts for the app.
 
@@ -85,7 +90,7 @@ cargo build --release
 ```
 
 The binary lands in `target/release/` — `foldmark` on Linux/macOS,
-`foldmark.exe` on Windows. It is a single file (~3.8 MB in 10.1) with the app UI
+`foldmark.exe` on Windows. It is a single file (~4.2 MB in 10.2.1) with the app UI
 embedded. Copy it somewhere on your `PATH` if you want to type just
 `foldmark`; the examples below assume you have, or that you are running it
 from the folder it lives in.
@@ -104,7 +109,8 @@ Rust core compiled to WebAssembly inside a roughly 2.3 MB APK (10.1) with **zero
 permissions** — in particular no internet permission, so it physically
 cannot upload anything. It needs Android 8.0 (API 26) or newer.
 
-1. Download **`foldmark-studio-10.2.0.apk`** from the
+1. Download **`foldmark-studio-10.2.1.apk`** (Latest, published
+   2026-12-19) from the
    [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
    onto the phone (or copy it over by cable).
 2. Open the file. Android will ask whether to allow installing from this
@@ -403,7 +409,7 @@ Index (incremental): 3 unchanged reused, 0 reprocessed in 0 ms
 Search:            0.002 ms/query (1200 queries)
 Goal package:      0.013 ms/package (50 packages, 8000-token budget)
 Persist:           save 0.2 ms, load 0.2 ms (3 docs, index file 6 KB)
-Binary:            ~3.9 MB (10.1, exact BPE tables included)
+Binary:            ~4.2 MB (10.2.1, exact BPE tables included)
 ```
 
 Method and the 7.0-vs-6.0 comparison: [benchmarks.md](benchmarks.md).
@@ -451,7 +457,7 @@ goals). See [section 9](#9-sessions-and-delta-packages).
 
 ### `foldmark version` and `foldmark help`
 
-`version` prints `foldmark 10.2.0` (`--version` and `-V` work too).
+`version` prints `foldmark 10.2.1` (10.2.0 in the captured output below) (`--version` and `-V` work too).
 `help`, `--help`, and `-h` print the command list; running `foldmark` with
 no arguments does the same. One quirk, verified: **there is no
 per-command help** — `foldmark goal --help` treats `--help` as the goal

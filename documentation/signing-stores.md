@@ -1,13 +1,17 @@
-# Signing and store readiness (10.0)
+# Signing and store readiness (current at 10.2.1)
 
-Nothing here was submitted, purchased, or account-created during the 10.0
-build. This is the checklist and who must act.
+Nothing here has been submitted, purchased, or account-created. This is
+the checklist and who must act. Detailed SignPath preparation,
+including the maintainer-only MFA steps:
+`documentation/signpath-checklist.md`; research: `packaging/SIGNING.md`.
 
 ## Windows installer signing
 
 - Recommended: **SignPath Foundation** (free for open source, Pakistan
-  eligible). Apply after the unsigned public release exists; CI signs the
-  installer/exe. Signing does not instantly remove SmartScreen warnings —
+  eligible). Unsigned public releases exist (through 10.2.1), so the
+  application precondition is met; acceptance is discretionary and
+  includes a visibility/reputation check, so deferral until the project
+  has more external signals is possible. CI would sign the installer/exe. Signing does not instantly remove SmartScreen warnings —
   reputation builds with downloads.
 - Microsoft Trusted Signing: not eligible. Paid OV certificate: costs more
   than a student budget and still warns initially.

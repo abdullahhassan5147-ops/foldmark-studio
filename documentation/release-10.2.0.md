@@ -21,6 +21,13 @@ Math symbol preservation 99.95% measured in 10.1 on the real
 42-page calculus corpus (2,103/2,104 symbols, aggregate only);
 carried over, not re-measured for 10.2.
 
+Correction (10.2.1, published 2026-12-19 and now Latest): the
+"preserved complete / zero selection omissions" claim above was
+falsified on a real Latitude test — overhead truncation omitted
+112/132 chunks while the warning claimed completeness. Fixed in
+10.2.1; see release-10.2.1.md. The claim as written holds only from
+10.2.1, and its on-machine (Latitude) retest is pending.
+
 Honest limits: installer unsigned (SmartScreen may warn), Android
 debug-signed sideload, browser extension alpha/load-unpacked,
 hosted private support endpoint not deployed.

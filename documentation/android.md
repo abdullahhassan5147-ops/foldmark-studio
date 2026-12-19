@@ -24,7 +24,9 @@ the app physically cannot upload your files — and works fully offline.
 
 ## Install
 
-Android 8.0 (API 26) or newer. Copy `foldmark-studio-10.2.1.apk` to the
+Android 8.0 (API 26) or newer. Download `foldmark-studio-10.2.1.apk`
+from the [v10.2.1 release page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) (Latest, published 2026-12-19),
+or build it yourself below, then copy it to the
 phone and open it, or `adb install -r foldmark-studio-10.2.1.apk`.
 The APK is debug-signed for sideloading; it is **not** a Play Store
 release, and we do not pretend otherwise.
