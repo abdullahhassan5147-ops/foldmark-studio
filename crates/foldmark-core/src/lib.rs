@@ -2025,16 +2025,26 @@ impl Index {
         let conversion = intent == "conversion";
         let pinned_set: HashSet<&str> = opts.pinned.iter().map(|s| s.as_str()).collect();
         let excluded_set: HashSet<&str> = opts.excluded.iter().map(|s| s.as_str()).collect();
-        // 10.2 adaptive budgeting: if the whole (non-excluded) corpus
-        // fits the budget, preserve it complete in source order.
+        // 10.2 adaptive budgeting, intent-gated: ONLY a conversion /
+        // preserve instruction preserves the complete corpus when it
+        // fits. Applying this to every intent (the original 10.2 bug)
+        // turned ordinary retrieval on a small corpus into a full dump:
+        // evidence[0] was source order not the best hit, delta sessions
+        // resent everything, and confidence was forced to 1.0 for
+        // nonsense goals. Retrieval intents always rank/select.
         let corpus_cost: usize = self.chunks.iter()
             .filter(|c| !excluded_set.contains(c.id.as_str())
                 && !excluded_set.contains(c.doc_id.as_str()))
             .map(|c| c.tokens.saturating_add(28)).sum();
-        let preserve_complete = corpus_cost <= content_budget && !self.chunks.is_empty();
+        let preserve_complete = conversion
+            && corpus_cost <= content_budget && !self.chunks.is_empty();
         if preserve_complete {
             warnings.push(format!(
                 "Complete corpus fits the budget ({corpus_cost} of {content_budget} content tokens): preserved complete in source order, no selection omissions."));
+        } else if conversion && !self.chunks.is_empty() {
+            warnings.push(format!(
+                "CONVERSION OVER BUDGET: complete corpus needs {corpus_cost} content tokens but only {content_budget} fit; this package is SELECTIVE, not a complete conversion. Raise the budget to at least {} tokens for a complete conversion.",
+                corpus_cost + reserve));
         }
 
         // only the hits the pool can use (48 + slack), with reasons
@@ -2335,8 +2345,9 @@ impl Index {
         }).cloned().collect();
         let missing_terms: Vec<String> = goal_terms.iter()
             .filter(|t| !matched_terms.contains(t)).cloned().collect();
-        let confidence = if preserve_complete && !evidence.is_empty() {
-            1.0 // complete corpus preserved: coverage is total by construction
+        let confidence = if preserve_complete && conversion && !evidence.is_empty()
+            && missing_terms.is_empty() {
+            1.0 // complete corpus preserved AND every goal term present
         } else if goal_terms.is_empty() {
             0.0
         } else {
