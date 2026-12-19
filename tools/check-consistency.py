@@ -2,7 +2,7 @@
 """Consistency gate: contracts.json vs code vs current-facing surfaces.
 Missing files FAIL. Exit 1 on drift. Run: python3 tools/check-consistency.py
 """
-import json, pathlib, re, sys
+import base64, binascii, json, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 fails = []
 def read(path):
@@ -186,6 +186,41 @@ except (json.JSONDecodeError, ValueError) as e:
     fails.append(f"store manifest parse: {e}")
 check("integrations/obsidian-plugin/main.js",
   ['addIcon("foldmark"','addRibbonIcon("foldmark"'],[])
+# PNG icons are also stored as .b64 text (same pattern as
+# packaging/windows/foldmark.ico.b64): the repo snapshot transport is
+# UTF-8-only, so binary PNGs do not reach GitHub and CI checkouts lack
+# them. Materialize a missing PNG from its .b64, strictly: the .b64
+# must decode (validate=True) to non-empty PNG-magic bytes, and a PNG
+# already present must byte-match its .b64 (drift fails, not passes).
+for path in ["integrations/browser/icons/icon-16.png",
+             "integrations/browser/icons/icon-32.png",
+             "integrations/browser/icons/icon-48.png",
+             "integrations/browser/icons/icon-128.png",
+             "integrations/vscode/icon.png",
+             "integrations/obsidian-plugin/icon.png"]:
+    b64_path = ROOT / (path + ".b64")
+    if not b64_path.is_file() or b64_path.stat().st_size == 0:
+        fails.append(f"{path}.b64: icon source MISSING/EMPTY "
+                     "(run tools/make-icons.py)")
+        continue
+    try:
+        decoded = base64.b64decode(
+            b"".join(b64_path.read_bytes().split()), validate=True)
+    except (binascii.Error, ValueError) as e:
+        fails.append(f"{path}.b64: invalid base64: {e}")
+        continue
+    if not decoded.startswith(b"\x89PNG\r\n\x1a\n"):
+        fails.append(f"{path}.b64: decoded bytes are not a PNG")
+        continue
+    png_path = ROOT / path
+    if png_path.is_file() and png_path.stat().st_size > 0:
+        if png_path.read_bytes() != decoded:
+            fails.append(f"{path}: PNG differs from {path}.b64 "
+                         "(run tools/make-icons.py)")
+    else:
+        png_path.parent.mkdir(parents=True, exist_ok=True)
+        png_path.write_bytes(decoded)
+        print(f"restored {path} from {path}.b64 ({len(decoded)} bytes)")
 for path in ["integrations/browser/icons/icon-16.png",
              "integrations/browser/icons/icon-32.png",
              "integrations/browser/icons/icon-48.png",

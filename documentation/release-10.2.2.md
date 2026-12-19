@@ -24,6 +24,10 @@ by Abdullah 2026-12-19.
   silently ignored.
 - Evidence binding: claim-ledger IDs are unique; every number is
   bound to the exact binary it was measured on.
+- Packaging: the six store/extension PNG icons are also stored as
+  `.b64` text (like the Windows `.ico.b64`) and restored/verified
+  byte-for-byte by the consistency gate, so text-only checkouts and
+  CI no longer fail on missing icons.
 
 ## Honest limits (read before relying on this)
 - Masking is best-effort and pattern-based, not a guarantee. It can

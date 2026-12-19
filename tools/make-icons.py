@@ -7,6 +7,7 @@ Solid colours only. Requires Pillow (pip install pillow); run from repo root:
     python3 tools/make-icons.py
 Outputs are committed so stores/users never need Pillow.
 """
+import base64
 import pathlib
 from PIL import Image, ImageDraw
 
@@ -71,7 +72,18 @@ def main() -> None:
     draw(300).save(store / "icon-300.png")                      # Edge logo 300x300
     draw(256).save(ROOT / "integrations/obsidian-plugin/icon.png")
     (ROOT / "integrations/obsidian-plugin/icon.svg").write_text(SVG)
-    print("icons written: browser 16/32/48/128, vscode icon.png, obsidian icon.png+icon.svg, store icon-300.png")
+    # .b64 text copies: snapshot transport is UTF-8-only, so PNGs do
+    # not reach GitHub; check-consistency.py restores/verifies them.
+    for rel in ("integrations/browser/icons/icon-16.png",
+                "integrations/browser/icons/icon-32.png",
+                "integrations/browser/icons/icon-48.png",
+                "integrations/browser/icons/icon-128.png",
+                "integrations/vscode/icon.png",
+                "integrations/obsidian-plugin/icon.png"):
+        data = (ROOT / rel).read_bytes()
+        encoded = base64.encodebytes(data).decode()
+        (ROOT / (rel + ".b64")).write_text(encoded)
+    print("icons written: browser 16/32/48/128, vscode icon.png, obsidian icon.png+icon.svg, store icon-300.png (+ .b64 copies)")
 
 
 if __name__ == "__main__":
