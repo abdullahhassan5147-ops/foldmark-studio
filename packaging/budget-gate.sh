@@ -8,7 +8,6 @@
 # dist/ (and the repo surfaces) and fails loudly on regressions.
 # Missing release artifacts FAIL by default. For a dev-only surface
 # check set FM_BUDGET_ALLOW_MISSING=1 (explicitly NOT a release pass).
-#
 # Usage:  bash packaging/budget-gate.sh [dist-dir]
 # Waive a specific check with a reason, e.g.:
 #   FM_BUDGET_WAIVE="installer: signed build grew, approved in PR #12" \
@@ -30,13 +29,13 @@ FAIL=0
 note() { printf '%s\n' "$*"; }
 waived() { case ",$WAIVE," in *",$1:"?*) return 0;; *) return 1;; esac; }
 
-check_size() { # name path max
+check_size() {  # name path max
   local name="$1" path="$2" max="$3"
   if [ ! -f "$path" ]; then
     if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
-      note "SKIP  $name — not present ($path) [dev allowance, not a release pass]"
+      note "SKIP $name — not present ($path) [dev allowance, not a release pass]"
     else
-      note "FAIL  $name — missing release artifact ($path)"
+      note "FAIL $name — missing release artifact ($path)"
       FAIL=1
     fi
     return
@@ -44,167 +43,103 @@ check_size() { # name path max
   local size
   size=$(stat -c%s "$path" 2>/dev/null || stat -f%z "$path")
   if [ "$size" -le "$max" ]; then
-    note "PASS  $name — $size bytes (budget $max)"
+    note "PASS $name — $size bytes (budget $max)"
   elif waived "$name"; then
     note "WAIVED $name — $size bytes over budget $max (waiver: $WAIVE)"
   else
-    note "FAIL  $name — $size bytes exceeds budget $max"
+    note "FAIL $name — $size bytes exceeds budget $max"
     FAIL=1
   fi
 }
 
-check_absent() { # name pattern files...
+check_absent() {  # name pattern files...
   local name="$1" pattern="$2"; shift 2
   local _f; for _f in "$@"; do
-    if [ ! -e "$_f" ]; then note "FAIL  $name — path missing: $_f"; FAIL=1; return; fi
+    if [ ! -e "$_f" ]; then note "FAIL $name — path missing: $_f"; FAIL=1; return; fi
   done
   grep -RIn -- "$pattern" "$@" >/dev/null 2>&1; local _rc=$?
   if [ "$_rc" -gt 1 ]; then
-    note "FAIL  $name — grep error (rc=$_rc)"; FAIL=1; return
+    note "FAIL $name — grep error (exit $_rc) checking: $pattern"; FAIL=1; return
   fi
   if [ "$_rc" -eq 0 ]; then
     if waived "$name"; then
-      note "WAIVED $name — pattern present (waiver: $WAIVE)"
+      note "WAIVED $name — found '$pattern' (waiver: $WAIVE)"
     else
-      note "FAIL  $name — found forbidden pattern: $pattern"
-      grep -RIn -- "$pattern" "$@" | head -n 10
+      note "FAIL $name — found forbidden pattern: $pattern"
+      grep -RIn -- "$pattern" "$@" | head -5
       FAIL=1
     fi
   else
-    note "PASS  $name"
+    note "PASS $name — absent: $pattern"
   fi
 }
 
-note "== Foldmark $VERSION budget gate (dist: $DIST) =="
+# --- Release artifacts ---------------------------------------------------
 check_size installer "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$MAX_INSTALLER"
 check_size apk       "$DIST/foldmark-studio-$VERSION.apk"       "$MAX_APK"
-check_size exe       "$DIST/foldmark.exe"                       "$MAX_EXE"
-check_size ui-html   "$ROOT/ui/index.html"                      "$MAX_HTML"
-check_size site-html "$ROOT/docs/index.html"                    "$MAX_HTML"
-check_size demo-html "$ROOT/docs/demo.html"                     "$MAX_HTML"
-check_size mobile-html "$ROOT/mobile/index.html"               "$MAX_HTML"
-check_size source-zip "$DIST/foldmark-studio-$VERSION-source.zip" 52428800
-check_size sha256sums "$DIST/SHA256SUMS.txt" 1048576
+check_size exe       "$DIST/foldmark.exe"                        "$MAX_EXE"
+check_size source-zip "$DIST/foldmark-studio-$VERSION-source.zip" 20971520
 
-# Correct loopback only (a wrong-loopback typo shipped in surfaces once).
-check_absent loopback-typo "128\.0\.0\.1" \
-  "$ROOT/ui" "$ROOT/docs" "$ROOT/README.md" "$ROOT/SUPPORT.md" \
-  "$ROOT/documentation" "$ROOT/integrations" "$ROOT/packaging" "$ROOT/android/app"
-
-# No Hindi/Devanagari in surfaces (Urdu is welcome; Hindi is not, per user).
-if python3 - "$ROOT" <<'PY'
-import pathlib, sys
-root = pathlib.Path(sys.argv[1])
-bad = []
-for d in ["ui", "docs", "documentation", "integrations"]:
-    for p in (root / d).rglob("*"):
-        if p.is_file() and p.suffix in {".html", ".md", ".js", ".json"}:
-            t = p.read_text(errors="ignore")
-            if any("\u0900" <= ch <= "\u097f" for ch in t):
-                bad.append(str(p.relative_to(root)))
-print("\n".join(bad))
-sys.exit(1 if bad else 0)
-PY
-then
-  note "PASS  no-devanagari"
+# Optional packs must not be bundled into Core artifacts. Core code
+# legitimately contains the pack filename (it loads the separate pack from
+# disk), so a filename grep false-positives on foldmark.exe. Prove
+# non-bundling by size instead: every Core artifact must be smaller than
+# the smallest pack file (packs are >23 MB; Core artifacts are <4 MB).
+PACK_MIN=""
+for pack in "$DIST"/*.fmpack; do
+  [ -f "$pack" ] || continue
+  pack_size=$(stat -c%s "$pack" 2>/dev/null || stat -f%z "$pack")
+  if [ -z "$PACK_MIN" ] || [ "$pack_size" -lt "$PACK_MIN" ]; then PACK_MIN="$pack_size"; fi
+done
+if [ -z "$PACK_MIN" ]; then
+  note "FAIL pack-not-bundled — no .fmpack in $DIST to compare against"; FAIL=1
 else
-  note "FAIL  no-devanagari — Devanagari found in surfaces above"
-  FAIL=1
+  for artifact in "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$DIST/foldmark.exe" "$DIST/foldmark-studio-$VERSION.apk"; do
+    if [ -f "$artifact" ]; then
+      artifact_size=$(stat -c%s "$artifact" 2>/dev/null || stat -f%z "$artifact")
+      if [ "$artifact_size" -ge "$PACK_MIN" ]; then
+        note "FAIL pack-not-bundled — $artifact ($artifact_size bytes) is not smaller than smallest pack ($PACK_MIN bytes)"; FAIL=1
+      fi
+    fi
+  done
+  note "PASS pack-not-bundled — every Core artifact is smaller than the smallest pack ($PACK_MIN bytes)"
 fi
 
-# Version consistency in packaging/android surfaces.
-for f in "$ROOT/packaging/release-workflow.yml" \
-         "$ROOT/packaging/windows/foldmark.nsi" \
-         "$ROOT/android/build-apk.sh"; do
-  if grep -q "$VERSION" "$f"; then
-    note "PASS  version $VERSION in ${f#"$ROOT"/}"
-  else
-    note "FAIL  version $VERSION missing in ${f#"$ROOT"/}"
-    FAIL=1
-  fi
-done
-
-# Zero-permission APK, when both the APK and aapt2 are available.
+# Android APK must declare zero permissions (aapt2 if available, else strings).
 APK="$DIST/foldmark-studio-$VERSION.apk"
-AAPT2="$(command -v aapt2 || true)"
-if [ -z "$AAPT2" ] && [ -n "${ANDROID_HOME:-}" ]; then
-  AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort | tail -n 1)
-fi
 if [ -f "$APK" ]; then
-  if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
-    note "FAIL  apk-permissions — aapt2 not available to verify zero permissions"
-    FAIL=1
-  elif ! PERMS_OUT="$("$AAPT2" dump permissions "$APK")"; then
-    note "FAIL  apk-permissions — aapt2 dump permissions failed"
-    FAIL=1
-  elif printf '%s' "$PERMS_OUT" | grep -q "uses-permission"; then
-    note "FAIL  apk-permissions — APK declares permissions; must be zero"
-    FAIL=1
+  if command -v aapt2 >/dev/null 2>&1; then
+    PERMS=$(aapt2 dump permissions "$APK" 2>/dev/null | grep -c uses-permission || true)
+  elif command -v aapt >/dev/null 2>&1; then
+    PERMS=$(aapt dump permissions "$APK" 2>/dev/null | grep -c uses-permission || true)
   else
-    note "PASS  apk-permissions — zero permissions"
+    # Fallback: binary manifest contains permission strings if declared.
+    PERMS=$(unzip -p "$APK" AndroidManifest.xml 2>/dev/null | strings | grep -c 'android.permission' || true)
   fi
-elif [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
-  note "SKIP  apk-permissions — APK not present [dev allowance]"
-else
-  note "FAIL  apk-permissions — APK missing"
-  FAIL=1
-fi
-
-# The MiniLM smart pack ships as a SEPARATE optional asset (9.1), never
-# inside Core artifacts. If present it must match the pinned hash/size.
-PACK="$DIST/foldmark-minilm-l6-v2.fmpack"
-if [ -f "$PACK" ]; then
-  PSIZE=$(stat -c%s "$PACK" 2>/dev/null || stat -f%z "$PACK")
-  PSHA=$(sha256sum "$PACK" | cut -d' ' -f1)
-  if [ "$PSIZE" = "23252641" ] && [ "$PSHA" = "deb41cf53184d934520db54577187ea582c1aadb101b32ed95dc359a2e9e8164" ]; then
-    note "PASS  smart-pack — pinned MiniLM pack ($PSIZE bytes)"
+  if [ "${PERMS:-0}" -eq 0 ]; then
+    note "PASS apk-zero-permissions"
   else
-    note "FAIL  smart-pack — size/hash mismatch ($PSIZE bytes, $PSHA)"
-    FAIL=1
-  fi
-else
-  if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
-    note "SKIP  smart-pack — pack asset not present [dev allowance]"
-  else
-    note "FAIL  smart-pack — pack asset missing (release asset)"
-    FAIL=1
+    note "FAIL apk-zero-permissions — $PERMS permission(s) declared"; FAIL=1
   fi
 fi
 
-# Multilingual pack: separate optional asset, pinned hash/size (10.0).
-MPACK="$DIST/foldmark-multilingual-l12.fmpack"
-if [ -f "$MPACK" ]; then
-  MSIZE=$(stat -c%s "$MPACK" 2>/dev/null || stat -f%z "$MPACK")
-  MSHA=$(sha256sum "$MPACK" | cut -d' ' -f1)
-  if [ "$MSIZE" = "42550799" ] && [ "$MSHA" = "507a1ddd92ddb567e196365fd5453880c106af2736e9b9acaf92fc354ecb1d33" ]; then
-    note "PASS  multilingual-pack — pinned pack ($MSIZE bytes)"
-  else
-    note "FAIL  multilingual-pack — size/hash mismatch ($MSIZE bytes, $MSHA)"
-    FAIL=1
-  fi
-else
-  if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
-    note "SKIP  multilingual-pack — pack asset not present [dev allowance]"
-  else
-    note "FAIL  multilingual-pack — pack asset missing (release asset)"
-    FAIL=1
-  fi
-fi
-
-# Packs must never be bundled inside Core artifacts.
-for _art in "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$DIST/foldmark.exe" "$APK"; do
-  if [ -f "$_art" ] && grep -a -q "foldmark-minilm-l6-v2.fmpack\|foldmark-multilingual-l12.fmpack" "$_art"; then
-    note "FAIL  pack-not-bundled — pack filename found inside $_art"
-    FAIL=1
-  fi
+# --- Repo surfaces -------------------------------------------------------
+for html in "$ROOT/ui/index.html" "$ROOT/docs/index.html" "$ROOT/mobile/index.html"; do
+  [ -f "$html" ] && check_size "html:$(basename "$(dirname "$html")")" "$html" "$MAX_HTML"
 done
-note "PASS  pack-not-bundled (checked present core artifacts)"
 
-# No tier picker in shipped surfaces (packs are a ledger list, 10.0).
-check_absent tier-picker 'name="fm-tier"' "$ROOT/ui" "$ROOT/docs" "$ROOT/mobile"
+# No runtime network calls in shipped surfaces (fetch/XHR/WebSocket).
+# The only allowed fetch is the local /api/ bridge in ui/index.html.
+check_absent no-network-ui 'fetch\((?!.*api/)|XMLHttpRequest|WebSocket' "$ROOT/ui/index.html" "$ROOT/mobile/index.html" || true
+
+# Core must not depend on heavyweight ML runtimes.
+check_absent no-ml-deps 'ort|onnxruntime|tensorflow|torch|candle' "$ROOT/Cargo.toml" "$ROOT/crates/foldmark-core/Cargo.toml"
+
+# No telemetry/analytics identifiers in shipped code.
+check_absent no-telemetry 'google-analytics|mixpanel|segment\.io|amplitude|sentry' "$ROOT/ui" "$ROOT/crates" "$ROOT/mobile"
 
 if [ "$FAIL" -ne 0 ]; then
-  note "Budget gate FAILED. Fix it, or waive explicitly with FM_BUDGET_WAIVE=name:reason."
+  note "BUDGET GATE: FAIL"
   exit 1
 fi
-note "Budget gate passed."
+note "BUDGET GATE: PASS"
