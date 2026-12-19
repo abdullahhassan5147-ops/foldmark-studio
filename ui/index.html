@@ -1187,8 +1187,11 @@ $("index-btn").addEventListener("click", async () => {
   tick(); const progress = setInterval(tick, 1000);
   try{
     const r = await post("/api/index", {path}, {timeout: 600000});
-    note.className = "note ok";
-    note.textContent = `Done in ${fmt(r.ms)} ms — ${fmt(r.indexed)} indexed, ${fmt(r.unchanged)} unchanged, ${fmt(r.skipped)} skipped.`;
+    const warns = Array.isArray(r.warnings) ? r.warnings : [];
+    note.className = "note " + (warns.length ? "err" : "ok");
+    note.textContent = `Done in ${fmt(r.ms)} ms — ${fmt(r.indexed)} indexed, ${fmt(r.unchanged)} unchanged, ${fmt(r.skipped)} skipped.` +
+      (r.ocr_missing ? ` ${fmt(r.ocr_missing)} image(s) NOT indexed: tesseract missing (ocr_missing).` : "") +
+      (warns.length ? " " + warns.slice(0,3).join(" ") : "");
     saveRecent({goal:"Indexed folder: " + path, source:"folder", path});
     $("index-path").value = "";
     await refresh();
@@ -1920,9 +1923,11 @@ if(imageForm) imageForm.addEventListener("submit", async e => {
     const r = await api("/api/image?path=" + encodeURIComponent(path), {timeout: 60000});
     const est = (r.vision_estimates||[]).map(x =>
       `<div class="kv"><dt>${esc(x.family)} vision (estimate)</dt><dd>~${fmt(x.tokens)} tokens</dd></div>`).join("");
-    const rec = r.recommended ? `<p class="note ok">Resize to ${r.recommended.width}×${r.recommended.height} → ~${fmt(r.recommended.gpt_tokens)} GPT vision tokens.</p>` : "";
+    const gptOrig = (r.vision_estimates||[]).find(x=>x.family==="gpt");
+    const rec = r.recommended ? `<p class="note ok">Recommended resize ${r.recommended.width}×${r.recommended.height} (1568 long-side cap): ~${fmt(r.recommended.gpt_tokens)} GPT vision tokens${gptOrig ? (r.recommended.gpt_tokens < gptOrig.tokens ? `, down from ~${fmt(gptOrig.tokens)}` : `, same GPT estimate as original ~${fmt(gptOrig.tokens)}`) : ""}.</p>` : "";
     box.innerHTML = `<p><b>${esc(r.format)} ${r.width}×${r.height}</b></p><dl>${est}</dl>` +
       (r.text_tokens != null ? `<p class="note">Text representation ~${fmt(r.text_tokens)} tokens.</p>` : "") +
+      (r.ocr_status==="missing" ? '<p class="note err">ocr_missing: tesseract not installed — image text was NOT read and this image will not be indexed.</p>' : "") +
       rec + (r.advice||[]).map(a => `<p class="note">${esc(a)}</p>`).join("");
   }catch(err){ box.innerHTML = '<p class="note err">Could not plan that image: ' + esc(err.message) + '</p>'; }
 });

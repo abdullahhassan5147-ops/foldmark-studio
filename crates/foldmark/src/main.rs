@@ -221,6 +221,8 @@ fn cli_index(args: &[String]) {
             ("chunks", Value::n(stats.chunks as f64)),
             ("tokens", Value::n(stats.tokens as f64)),
             ("ms", Value::n(stats.ms as f64)),
+            ("ocr_missing", Value::n(stats.ocr_missing as f64)),
+            ("warnings", Value::Arr(stats.warnings.iter().cloned().map(Value::s).collect())),
             ("loaded_from", Value::s(idx.loaded_from.clone())),
         ]).to_string_compact());
         return;
@@ -229,6 +231,7 @@ fn cli_index(args: &[String]) {
         "Indexed {} new/changed, {} unchanged (reused), {} skipped, {} removed — {} documents, {} chunks, ~{} tokens in {} ms",
         stats.indexed, stats.unchanged, stats.skipped, stats.removed,
         stats.documents, stats.chunks, stats.tokens, stats.ms);
+    for w in &stats.warnings { eprintln!("Warning: {w}"); }
     if let Some((branch, subject)) = git_context(Path::new(path)) {
         println!("Project: git branch {branch}{}",
             if subject.is_empty() { String::new() } else { format!(" · last commit: {subject}") });
@@ -1897,6 +1900,8 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 ("tokens", Value::n(stats.tokens as f64)),
                 ("ms", Value::n(stats.ms as f64)),
                 ("cancelled", Value::Bool(stats.cancelled)),
+                ("ocr_missing", Value::n(stats.ocr_missing as f64)),
+                ("warnings", Value::Arr(stats.warnings.iter().cloned().map(Value::s).collect())),
             ]))
         }
         ("POST", "/api/goal") | ("POST", "/api/export") => {
@@ -2185,10 +2190,13 @@ fn mcp() {
                             mcp_text(&format!("Index failed: {e}"), true)
                         } else {
                         let _ = idx.save();
-                        mcp_text(&format!(
+                        mcp_text(&(format!(
                             "Indexed {} new/changed, {} unchanged, {} skipped, {} removed. Now {} documents, {} chunks, ~{} tokens ({} ms).",
                             stats.indexed, stats.unchanged, stats.skipped, stats.removed,
-                            stats.documents, stats.chunks, stats.tokens, stats.ms), false)
+                            stats.documents, stats.chunks, stats.tokens, stats.ms)
+                            + &if stats.warnings.is_empty() { String::new() } else {
+                                format!(" Warnings: {}", stats.warnings.join(" | "))
+                            }), false)
                         }
                     }
                     "foldmark_status" => {
@@ -2532,6 +2540,7 @@ fn image_plan_json(plan: &media::ImagePlan) -> Value {
         ])).unwrap_or(Value::Null)),
         ("metadata_text", Value::s(plan.metadata_text.clone())),
         ("ocr_text", plan.ocr_text.clone().map(Value::s).unwrap_or(Value::Null)),
+        ("ocr_status", Value::s(plan.ocr_status)),
         ("text_tokens", plan.text_tokens.map(|n| Value::n(n as f64)).unwrap_or(Value::Null)),
         ("advice", Value::Arr(plan.advice.iter().cloned().map(Value::s).collect())),
     ])

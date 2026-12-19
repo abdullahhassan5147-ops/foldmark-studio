@@ -181,6 +181,13 @@ pub struct IndexStats {
     /// Set when the root does not exist / cannot be read: indexing
     /// did NOT happen (never report silent zero success).
     pub error: Option<String>,
+    /// Loud per-run warnings (e.g. ocr_missing images not indexed).
+    pub warnings: Vec<String>,
+    /// Images NOT indexed because tesseract is absent. Counted and
+    /// warned, never silently placeholder-indexed, and not recorded
+    /// as permanently skipped: installing tesseract then re-indexing
+    /// picks them up.
+    pub ocr_missing: usize,
 }
 
 /// Indexing options: low-memory (single thread, bounded buffers)
@@ -587,6 +594,7 @@ fn trigram_hash(win: &[u8]) -> u32 {
 struct ProcessedFile {
     doc: Document,
     chunks: Vec<Chunk>,
+    warnings: Vec<String>,
 }
 
 /// Count terms into `tf_map` without allocating a String per occurrence:
@@ -627,7 +635,8 @@ fn process_file(path: &Path, size: u64, modified: u64) -> Result<ProcessedFile, 
         }
         buf
     };
-    let text = extract_text(kind, &path_str, &bytes)?;
+    let (text, extract_warnings) =
+        crate::extract::extract_text_with_warnings(kind, &path_str, &bytes)?;
     drop(bytes); // raw file bytes no longer needed (up to 64 MB/file)
     if text.trim().len() < 30 { return Err("empty".into()); }
     let doc_id = hash_id(&path_str);
@@ -658,6 +667,7 @@ fn process_file(path: &Path, size: u64, modified: u64) -> Result<ProcessedFile, 
             bytes: size, modified, chunk_ids, tokens: doc_tokens, pinned: false,
         },
         chunks,
+        warnings: extract_warnings,
     })
 }
 
@@ -801,7 +811,18 @@ impl Index {
         // this root already matches an indexed document (size+mtime)
         // and there are no extras either way, nothing can have changed:
         // return without draining, sorting or rebuilding anything.
-        if self.stats_current {
+        // Image docs without OCR text (metadata-only, or legacy
+        // pre-fix placeholder docs) must re-extract, never reuse:
+        // otherwise installing tesseract never picks them up.
+        let image_needs_ocr: std::collections::HashSet<String> = {
+            let ocr_docs: std::collections::HashSet<&str> = self.chunks.iter()
+                .filter(|c| c.text.contains("Text found in image (local OCR"))
+                .map(|c| c.doc_id.as_str()).collect();
+            self.documents.iter()
+                .filter(|d| d.kind == "image" && !ocr_docs.contains(d.id.as_str()))
+                .map(|d| d.path.clone()).collect()
+        };
+        if self.stats_current && image_needs_ocr.is_empty() {
             let by_path: FastMap<&str, &Document> = self.documents.iter()
                 .filter(|d| under_root(&d.path))
                 .map(|d| (d.path.as_str(), d)).collect();
@@ -866,7 +887,8 @@ impl Index {
         for (file, &(size, modified)) in files.iter().zip(file_meta.iter()) {
             let path_str = file.to_string_lossy();
             if let Some((doc, chunks)) = existing.remove(path_str.as_ref()) {
-                if doc.bytes == size && doc.modified == modified && !chunks.is_empty() {
+                if doc.bytes == size && doc.modified == modified && !chunks.is_empty()
+                    && !image_needs_ocr.contains(path_str.as_ref()) {
                     stats.unchanged += 1;
                     reused.push((doc, chunks));
                     continue;
@@ -907,7 +929,7 @@ impl Index {
             }
             let batch = &to_process[start..end];
             let counter = AtomicUsize::new(0);
-            let slots: Vec<std::sync::Mutex<Option<ProcessedFile>>> =
+            let slots: Vec<std::sync::Mutex<Option<Result<ProcessedFile, String>>>> =
                 batch.iter().map(|_| std::sync::Mutex::new(None)).collect();
             let threads = if opts.low_memory {
                 1
@@ -919,9 +941,8 @@ impl Index {
             if threads == 1 || batch.len() < 4 {
                 for (i, (f, size, modified)) in batch.iter().enumerate() {
                     if opts.cancelled() { break; }
-                    if let Ok(p) = process_file(f, *size, *modified) {
-                        *slots[i].lock().unwrap() = Some(p);
-                    }
+                    *slots[i].lock().unwrap() =
+                        Some(process_file(f, *size, *modified));
                 }
             } else {
                 std::thread::scope(|scope| {
@@ -931,17 +952,24 @@ impl Index {
                             let i = counter.fetch_add(1, Ordering::Relaxed);
                             if i >= batch.len() { break; }
                             let (f, size, modified) = &batch[i];
-                            if let Ok(p) = process_file(f, *size, *modified) {
-                                *slots[i].lock().unwrap() = Some(p);
-                            }
+                            *slots[i].lock().unwrap() =
+                                Some(process_file(f, *size, *modified));
                         });
                     }
                 });
             }
             for (slot, (file, size, modified)) in slots.into_iter().zip(batch.iter()) {
                 match slot.into_inner().unwrap() {
-                    Some(p) => {
+                    Some(Ok(p)) => {
                         stats.indexed += 1;
+                        for w in &p.warnings {
+                            if w.contains("ocr_missing") {
+                                stats.ocr_missing += 1;
+                            }
+                            if stats.warnings.len() < 20 {
+                                stats.warnings.push(w.clone());
+                            }
+                        }
                         self.skipped_files.remove(&p.doc.path);
                         self.documents.push(p.doc);
                         for mut chunk in p.chunks {
@@ -949,7 +977,22 @@ impl Index {
                             self.chunks.push(chunk);
                         }
                     }
-                    None => {
+                    Some(Err(e)) if e.starts_with("ocr_missing:")
+                        || e.starts_with("no_ocr_text:")
+                        || e.starts_with("ocr_disabled:") => {
+                        // Loud, counted, NOT placeholder-indexed, and
+                        // NOT remembered as skipped: after installing
+                        // tesseract a re-index must retry these.
+                        if e.starts_with("ocr_missing:") {
+                            stats.ocr_missing += 1;
+                        } else {
+                            stats.skipped += 1;
+                        }
+                        if stats.warnings.len() < 20 {
+                            stats.warnings.push(e);
+                        }
+                    }
+                    Some(Err(_)) | None => {
                         // Cancelled mid-batch: not tried, so do not
                         // remember it as a skipped (unindexable) file.
                         if !opts.cancelled() {
@@ -999,12 +1042,17 @@ impl Index {
         // Rebuild only when the corpus actually changed: a file that
         // was skipped before and is skipped again changes nothing.
         let corpus_changed = stats.indexed > 0 || stats.removed > 0
-            || opts.cancelled()
-            || (changed_present > 0 && stats.skipped > 0);
+            || opts.cancelled() || stats.ocr_missing > 0
+            || (changed_present > 0 && (stats.skipped > 0 || stats.ocr_missing > 0));
         if corpus_changed || !self.stats_current {
             // IDF changed (or first build): concept vectors are rebuilt
             // with the new IDF weights too.
             self.rebuild_stats(true);
+        }
+        if stats.ocr_missing > 0 {
+            stats.warnings.insert(0, format!(
+                "WARNING ocr_missing: {} image(s) NOT indexed — tesseract not                  installed (no placeholder text indexed). Install tesseract                  with eng+urd data or the bundled OCR pack, then re-index.",
+                stats.ocr_missing));
         }
         stats.documents = self.documents.len();
         stats.chunks = self.chunks.len();
@@ -4403,6 +4451,41 @@ mod tests {
         let r = idx.goal("convert this document completely", 100_000, "gpt-4o", &[], &[]);
         assert_eq!(r.evidence.len(), total);
         assert!(r.omitted.is_empty());
+    }
+
+    #[test]
+    fn ocr_missing_image_not_placeholder_indexed() {
+        // Latitude FAIL regression: tesseract absent => image must
+        // NOT be indexed as placeholder boilerplate; counted
+        // ocr_missing, warned loudly, retried on re-index.
+        std::env::set_var("FOLDMARK_TESSERACT", "/nonexistent/tesseract-xyz");
+        std::env::remove_var("FOLDMARK_OCR");
+        let dir = std::env::temp_dir()
+            .join(format!("foldmark-ocr-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // minimal PNG header, no metadata text
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&800u32.to_be_bytes());
+        png.extend_from_slice(&600u32.to_be_bytes());
+        png.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+        std::fs::write(dir.join("notes.png"), &png).unwrap();
+        std::fs::write(dir.join("real.md"),
+            "# Real\n\nActual study content about limits and derivatives here.\n").unwrap();
+        let mut idx = Index::default();
+        let stats = idx.index_path(&dir);
+        assert_eq!(stats.ocr_missing, 1, "{:?}", stats.warnings);
+        assert!(stats.warnings.iter().any(|w| w.contains("ocr_missing")),
+            "{:?}", stats.warnings);
+        assert_eq!(stats.documents, 1, "only the markdown doc indexes");
+        assert!(!idx.documents.iter().any(|d| d.path.ends_with("notes.png")));
+        // not remembered as permanently skipped: re-index warns again
+        let stats2 = idx.index_path(&dir);
+        assert_eq!(stats2.ocr_missing, 1, "{:?}", stats2.warnings);
+        std::env::remove_var("FOLDMARK_TESSERACT");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

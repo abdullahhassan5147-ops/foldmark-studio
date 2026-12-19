@@ -57,6 +57,12 @@ pub fn extract_text_with_warnings(kind: &str, path: &str, bytes: &[u8])
         let report = extract_pdf_report(bytes)?;
         return Ok((report.text, report.warnings));
     }
+    if kind == "image" {
+        // Loud, never placeholder: Err(ocr_missing:...) propagates;
+        // metadata-only success carries an explicit warning.
+        let (text, warnings) = extract_image_result(path, bytes)?;
+        return Ok((text, warnings));
+    }
     let text = extract_text(kind, path, bytes)?;
     let (cleaned, removed) = sanitize_extracted_text(&text);
     let mut warnings = Vec::new();
@@ -78,7 +84,7 @@ pub fn extract_text(kind: &str, path: &str, bytes: &[u8]) -> Result<String, Stri
         "ebook" => extract_epub(bytes),
         "html" => Ok(strip_html(&lossy(bytes))),
         "email" => Ok(extract_email(&lossy(bytes))),
-        "image" => Ok(extract_image(path, bytes)),
+        "image" => extract_image_result(path, bytes).map(|(t, _)| t),
         "diagram" => Ok(extract_diagram(path, bytes)),
         _ => Ok(lossy(bytes)),
     }
@@ -217,6 +223,18 @@ pub struct PdfExtraction {
     pub glyphs: usize,
     pub unmapped_glyphs: usize,
     pub removed_garbage_chars: usize,
+    /// Math structures reconstructed from glyph geometry with enough
+    /// evidence to emit LaTeX (`\frac{a}{b}`, `x^{2}`, `a_{i}`,
+    /// `\sqrt{x}`): e.g. a fraction needs a drawn bar between a
+    /// raised numerator and a lowered denominator; a script needs
+    /// both a smaller font and a baseline offset.
+    pub math_reliable: usize,
+    /// Math structures inferred from weaker evidence (offset without
+    /// a smaller font, or a raised/lowered pair with no fraction
+    /// bar). These are emitted in plain notation (`(a)/(b)`,
+    /// `x^(2)`), never as confident LaTeX, and counted here so the
+    /// uncertainty is flagged instead of hidden.
+    pub math_uncertain: usize,
 }
 
 impl PdfExtraction {
@@ -233,6 +251,15 @@ pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
     Ok(extract_pdf_report(bytes)?.text)
 }
 
+/// NOTE (10.3): LIBRARIES-10.2 recommends lopdf + pdf-extract as a
+/// fallback, but neither crate is vendored in this tree nor present
+/// in the offline cargo registry cache, and Cargo.lock has no such
+/// entries, so they cannot be adopted offline. Until they are
+/// vendored (with licence notices), the custom extractor below is
+/// the fallback; it now does positional layout/math reconstruction
+/// itself. Do not add the dependencies without vendoring: an
+/// online-only dependency breaks the offline build.
+///
 /// Extract PDF text the way the format intends (10.1 blocker fix):
 /// parse indirect objects, take only page content streams (never
 /// font programs, ToUnicode CMaps, metadata or image streams — the
@@ -313,6 +340,13 @@ pub fn extract_pdf_report(bytes: &[u8]) -> Result<PdfExtraction, String> {
         result.warnings.push(format!(
             "pdf: removed {removed} replacement/control/private-use characters"));
     }
+    if result.math_uncertain > 0 {
+        result.warnings.push(format!(
+            "pdf: {} math structure(s) inferred without full geometric \
+             evidence ({} reliable); uncertain ones are written in plain \
+             notation such as (a)/(b) or x^(2), not LaTeX",
+            result.math_uncertain, result.math_reliable));
+    }
     let alnum = result.text.chars().filter(|c| c.is_alphanumeric()).count();
     let total = result.text.chars().count().max(1);
     if result.text.trim().len() < 20 {
@@ -323,7 +357,11 @@ pub fn extract_pdf_report(bytes: &[u8]) -> Result<PdfExtraction, String> {
                 return Ok(result);
             }
         }
-        return Err("pdf: no extractable text (scanned PDF; install poppler-utils + tesseract for local OCR, or set FOLDMARK_OCR=1)".into());
+        return Err(if ocr_status() == "missing" {
+            "ocr_missing: scanned PDF NOT indexed — tesseract not installed (also needs poppler-utils pdftoppm)".into()
+        } else {
+            "pdf: no extractable text (scanned PDF; local OCR found nothing usable)".into()
+        });
     }
     if result.unmapped_ratio() > 0.25 || (alnum as f64 / total as f64) < 0.25 {
         // Loud refusal: returning this as "converted" would poison
@@ -881,9 +919,542 @@ fn parse_tounicode_cmap(cmap: &str) -> (HashMap<u32, String>, usize) {
     (map, code_len)
 }
 
+/// One positioned text run from a PDF content stream (or any other
+/// positional source such as pdf.js): decoded text, baseline origin
+/// in points (PDF user space, y up), and effective font size.
+#[derive(Clone, Debug)]
+pub struct PositionedRun {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub size: f64,
+}
+
+impl PositionedRun {
+    /// Rough advance width. Real glyph widths need the font's width
+    /// table, which the custom extractor does not parse; 0.5em per
+    /// character is close enough for gap/centre geometry (it is
+    /// never used to alter the text itself).
+    fn width(&self) -> f64 {
+        self.text.chars().count() as f64 * 0.5 * self.size.max(1.0)
+    }
+    fn centre_x(&self) -> f64 {
+        self.x + self.width() / 2.0
+    }
+}
+
+/// A horizontal rule segment (fraction bar, sqrt overline, table
+/// rule) in PDF user space.
+#[derive(Clone, Copy, Debug)]
+pub struct HorizontalBar {
+    pub x1: f64,
+    pub x2: f64,
+    pub y: f64,
+}
+
+/// Result of layout reconstruction: text plus how many math
+/// structures were emitted as LaTeX (reliable geometry) versus
+/// plain notation (uncertain inference).
+#[derive(Clone, Debug, Default)]
+pub struct LayoutText {
+    pub text: String,
+    pub math_reliable: usize,
+    pub math_uncertain: usize,
+}
+
+enum LayoutEvent {
+    Run(PositionedRun),
+    /// ET / T* / quote operator: a line break unless the next run
+    /// geometrically continues the current line (script/fraction).
+    SoftBreak,
+}
+
+/// Reconstruct reading-order text with layout-aware math from
+/// positioned runs in stream order.
+///
+/// Reliable (LaTeX emitted):
+/// - fraction: raised run(s) above a drawn horizontal bar and
+///   lowered run(s) below it, both centred within the bar's span
+///   -> `\frac{num}{den}`;
+/// - superscript/subscript: smaller font (<= 0.85x base) with a
+///   baseline offset of 0.22x-1.1x the base size -> `^{...}`/`_{...}`
+///   (consecutive script runs group into one script);
+/// - sqrt: a run spanned by an overline immediately after `√`
+///   -> `\sqrt{...}`.
+///
+/// Uncertain (plain notation, counted, never confident LaTeX):
+/// - raised/lowered centred pair with no bar -> `(num)/(den)`;
+/// - baseline offset without a smaller font, hugging the previous
+///   run -> `^(...)` / `_(...)`.
+///
+/// Everything else is preserved verbatim in stream order; new lines
+/// come from vertical jumps beyond script range, column restarts,
+/// and soft breaks. Second-order scripts (a script on a script,
+/// offset ~0.15x base) are joined to the line without markup: the
+/// characters survive, the nesting does not. That is a stated
+/// limit, not a silent claim.
+pub fn layout_runs_to_text(runs: &[PositionedRun], bars: &[HorizontalBar]) -> LayoutText {
+    let events: Vec<LayoutEvent> = runs.iter().cloned().map(LayoutEvent::Run).collect();
+    layout_events_to_text(&events, bars)
+}
+
+fn next_run(events: &[LayoutEvent], mut j: usize) -> Option<(usize, &PositionedRun)> {
+    while j < events.len() {
+        if let LayoutEvent::Run(r) = &events[j] {
+            if !r.text.trim().is_empty() {
+                return Some((j, r));
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+fn layout_events_to_text(events: &[LayoutEvent], bars: &[HorizontalBar]) -> LayoutText {
+    // Flatten to runs with soft-break markers kept as indices.
+    let mut out = String::new();
+    let mut reliable = 0usize;
+    let mut uncertain = 0usize;
+    let mut line_y: Option<f64> = None;
+    let mut base_size = 0.0f64;
+    // Dominant font size (char-weighted median): a line that starts
+    // with a script-sized run must not redefine "base" as script
+    // size, or every following script looks same-size/uncertain.
+    let doc_base = {
+        let mut sizes: Vec<(f64, usize)> = events.iter().filter_map(|e| match e {
+            LayoutEvent::Run(r) if r.size > 0.0 && !r.text.trim().is_empty() => {
+                Some((r.size, r.text.chars().count()))
+            }
+            _ => None,
+        }).collect();
+        sizes.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let total: usize = sizes.iter().map(|s| s.1).sum();
+        let mut acc = 0usize;
+        let mut median = 0.0f64;
+        for (size, count) in sizes {
+            acc += count;
+            if acc * 2 >= total {
+                median = size;
+                break;
+            }
+        }
+        median
+    };
+    let mut prev_end_x = f64::NEG_INFINITY;
+    let mut prev_start_x = f64::NEG_INFINITY;
+    let mut i = 0usize;
+
+    let run_at = next_run;
+
+    while i < events.len() {
+        let run = match &events[i] {
+            LayoutEvent::SoftBreak => {
+                // Break unless the next run continues this line as
+                // a script or fraction part.
+                let continues = match (line_y, run_at(events, i + 1)) {
+                    (Some(ly), Some((_, next))) if base_size > 0.0 => {
+                        let dy = next.y - ly;
+                        next.size <= 0.9 * base_size
+                            && dy.abs() >= 0.18 * base_size
+                            && dy.abs() <= 1.15 * base_size
+                    }
+                    _ => false,
+                };
+                if !continues && line_y.is_some() {
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                    line_y = None;
+                    prev_end_x = f64::NEG_INFINITY;
+                }
+                i += 1;
+                continue;
+            }
+            LayoutEvent::Run(r) => r.clone(),
+        };
+        if run.text.trim().is_empty() {
+            // Whitespace-only run: a word gap at most.
+            if line_y.is_some() && !out.ends_with([' ', '\n']) && !out.is_empty() {
+                out.push(' ');
+            }
+            i += 1;
+            continue;
+        }
+        let size = if run.size > 0.0 { run.size } else { 10.0 };
+
+        // --- fraction starting a line (no baseline yet) ---
+        if line_y.is_none() {
+            if let Some((num, den, consumed, is_reliable)) =
+                match_fraction(events, i, bars, None, size, false)
+            {
+                if is_reliable {
+                    out.push_str(&format!("\\frac{{{num}}}{{{den}}}"));
+                    reliable += 1;
+                } else {
+                    out.push_str(&format!("({num})/({den})"));
+                    uncertain += 1;
+                }
+                // Main baseline sits a little below the bar, roughly
+                // a quarter of the (estimated) base size under the
+                // numerator's raised position.
+                line_y = Some(run.y - 0.68 * (size / 0.73));
+                base_size = size / 0.73;
+                prev_end_x = run.x + run.width();
+                prev_start_x = run.x;
+                i = consumed;
+                continue;
+            }
+            // plain line start
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(run.text.trim_start());
+            line_y = Some(run.y);
+            base_size = size;
+            prev_end_x = run.x + run.width();
+            prev_start_x = run.x;
+            i += 1;
+            continue;
+        }
+
+        let ly = line_y.unwrap();
+        let base = if base_size > 0.0 { base_size.max(doc_base) } else { size };
+        let dy = run.y - ly;
+        let small = size <= 0.85 * base;
+        let raised = dy >= 0.22 * base && dy <= 1.15 * base;
+        let lowered = dy <= -0.22 * base && dy >= -1.15 * base;
+
+        // --- fraction (bar-verified or centred pair) ---
+        if raised && (small || size <= 1.05 * base) {
+            if let Some((num, den, consumed, is_reliable)) =
+                match_fraction(events, i, bars, Some(ly), base, small && dy >= 0.45 * base)
+            {
+                if is_reliable {
+                    out.push_str(&format!("\\frac{{{num}}}{{{den}}}"));
+                    reliable += 1;
+                } else {
+                    out.push_str(&format!("({num})/({den})"));
+                    uncertain += 1;
+                }
+                prev_end_x = run.x + run.width();
+                i = consumed;
+                continue;
+            }
+        }
+
+        // --- return to baseline: line started small (script or
+        // fraction part), this is ordinary-size text resuming the
+        // main baseline, not a script on the small text ---
+        if doc_base > 0.0
+            && base_size < 0.9 * doc_base
+            && size >= 0.95 * doc_base
+            && dy.abs() <= 1.15 * base
+            && dy.abs() >= 0.18 * base
+        {
+            let gap = run.x - prev_end_x;
+            if gap > 0.3 * base
+                && !out.ends_with([' ', '\n', '(', '[', '{'])
+                && !run.text.starts_with([' ', ',', '.', ';', ':', ')', ']'])
+                && !out.is_empty()
+            {
+                out.push(' ');
+            }
+            out.push_str(&run.text);
+            line_y = Some(run.y);
+            base_size = size;
+            prev_end_x = run.x + run.width();
+            prev_start_x = run.x;
+            i += 1;
+            continue;
+        }
+
+        // --- superscript / subscript group ---
+        // A script hugs the previous run horizontally: it starts
+        // near where that run ended (limits under a big operator
+        // may start up to ~1.5 base left of the operator's end).
+        // A run back at the left margin is the next line, however
+        // script-like its vertical offset looks.
+        let script_x = run.x >= prev_end_x - 1.5 * base
+            && run.x <= prev_end_x + 1.5 * base;
+        if (raised || lowered) && script_x {
+            let sup = raised;
+            let mut group = String::new();
+            let mut j = i;
+            let mut last_end = prev_end_x;
+            while let Some((idx, r)) = run_at(events, j) {
+                let rdy = r.y - ly;
+                let same_side = if sup {
+                    rdy >= 0.22 * base && rdy <= 1.15 * base
+                } else {
+                    rdy <= -0.22 * base && rdy >= -1.15 * base
+                };
+                if !same_side || (r.y - run.y).abs() > 0.2 * base {
+                    break;
+                }
+                if !group.is_empty()
+                    && r.x - last_end > 0.3 * base
+                    && !group.ends_with(' ')
+                    && !r.text.starts_with([' ', ',', '.', ';', ':', ')', ']'])
+                {
+                    group.push(' ');
+                }
+                group.push_str(r.text.trim());
+                last_end = r.x + r.width();
+                j = idx + 1;
+                // Only group runs that are themselves script-sized
+                // or the first run; a following base-size run at a
+                // script offset is more likely a new fragment.
+                if r.size > 0.9 * base {
+                    break;
+                }
+            }
+            if !group.is_empty() {
+                if small {
+                    out.push_str(&format!(
+                        "{}{{{group}}}",
+                        if sup { "^" } else { "_" }
+                    ));
+                    reliable += 1;
+                } else {
+                    out.push_str(&format!(
+                        "{}({group})",
+                        if sup { "^" } else { "_" }
+                    ));
+                    uncertain += 1;
+                }
+                prev_end_x = last_end;
+                i = j;
+                continue;
+            }
+        }
+
+        // --- new line / column ---
+        let column_restart = run.x < prev_start_x - 2.0 * base && dy <= 0.05 * base;
+        if dy <= -0.6 * base || dy >= 1.15 * base || column_restart {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(run.text.trim_start());
+            line_y = Some(run.y);
+            base_size = size;
+            prev_end_x = run.x + run.width();
+            prev_start_x = run.x;
+            i += 1;
+            continue;
+        }
+
+        // --- same line ---
+        // sqrt overline: previous token ends with √ and a bar spans
+        // this run just above it.
+        let sqrt_bar = out.ends_with('√')
+            && bars.iter().any(|b| {
+                b.x1 <= run.x + 2.0
+                    && b.x2 >= run.x + run.width() - 2.0
+                    && b.y > run.y + 0.55 * size
+                    && b.y < run.y + 1.5 * size
+                    && (b.x2 - b.x1) < 40.0 * base
+            });
+        if sqrt_bar {
+            out.pop(); // the √
+            out.push_str(&format!("\\sqrt{{{}}}", run.text.trim()));
+            reliable += 1;
+        } else {
+            let gap = run.x - prev_end_x;
+            if gap > 0.3 * base
+                && !out.ends_with([' ', '\n', '(', '[', '{'])
+                && !run.text.starts_with([' ', ',', '.', ';', ':', ')', ']', '!', '?'])
+                && !out.is_empty()
+            {
+                out.push(' ');
+            }
+            out.push_str(&run.text);
+        }
+        if size > base_size {
+            base_size = size;
+        }
+        prev_end_x = run.x + run.width();
+        prev_start_x = run.x;
+        i += 1;
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    LayoutText { text: out, math_reliable: reliable, math_uncertain: uncertain }
+}
+
+/// Try to read a fraction whose numerator starts at event `i`.
+/// Returns (numerator, denominator, next event index, reliable).
+/// Reliable requires a drawn bar between numerator and denominator
+/// spanning both centres; without a bar, a centred raised/lowered
+/// pair is returned as uncertain. `line_y` is the main baseline
+/// when known.
+fn match_fraction(
+    events: &[LayoutEvent],
+    i: usize,
+    bars: &[HorizontalBar],
+    line_y: Option<f64>,
+    base: f64,
+    allow_uncertain: bool,
+) -> Option<(String, String, usize, bool)> {
+    let run_at = |mut j: usize| -> Option<(usize, &PositionedRun)> {
+        while j < events.len() {
+            if let LayoutEvent::Run(r) = &events[j] {
+                if !r.text.trim().is_empty() {
+                    return Some((j, r));
+                }
+            }
+            j += 1;
+        }
+        None
+    };
+    let (_, first) = run_at(i)?;
+    // A superscript sits ~0.37x base above the baseline, a display
+    // numerator ~0.68x, an inline numerator ~0.4x. Height alone
+    // cannot separate an inline numerator from a superscript that
+    // happens to precede a fraction; the bar-width check below
+    // (numerator spans most of its bar) does.
+    // Candidate bar: below the numerator baseline, above where the
+    // denominator will be, spanning the numerator centre, and not a
+    // page-width rule.
+    // Bar must overlap the numerator horizontally (its centre may
+    // sit outside the bar when the numerator is multi-run and this
+    // run is an edge fragment) and sit between numerator and the
+    // main baseline.
+    let bar = bars.iter()
+        .filter(|b| {
+            (b.x2 - b.x1) >= 3.0
+                && (b.x2 - b.x1) < 40.0 * base.max(1.0)
+                && b.y < first.y - 0.1 * base
+                && b.y > first.y - 1.2 * base
+                && b.x2 >= first.x - 3.0
+                && b.x1 <= first.x + first.width() + 3.0
+                && line_y.map(|ly| b.y > ly - 0.45 * base).unwrap_or(true)
+        })
+        .min_by(|a, b| {
+            (first.y - a.y).abs().partial_cmp(&(first.y - b.y).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+    // Group runs in a y-band around the first run: the band admits
+    // the numerator's own scripts (above it) while excluding the
+    // main baseline and the denominator. Inner scripts join as
+    // plain text inside the fraction; their characters survive.
+    let group = |start: usize, y_ref: f64, y_lo: f64, y_hi: f64,
+                 span: Option<&HorizontalBar>| {
+        let mut text = String::new();
+        let mut j = start;
+        let mut last_end = f64::NEG_INFINITY;
+        let mut centre_sum = 0.0;
+        let mut count = 0usize;
+        let mut min_x = f64::INFINITY;
+        let mut max_end = f64::NEG_INFINITY;
+        while let Some((idx, r)) = run_at(j) {
+            if r.y < y_ref + y_lo || r.y > y_ref + y_hi {
+                break;
+            }
+            if let Some(b) = span {
+                if r.centre_x() < b.x1 - 0.5 * base
+                    || r.centre_x() > b.x2 + 0.5 * base
+                {
+                    break;
+                }
+            }
+            if !text.is_empty() && r.x - last_end > 0.3 * base && !text.ends_with(' ') {
+                text.push(' ');
+            }
+            text.push_str(r.text.trim());
+            centre_sum += r.centre_x();
+            count += 1;
+            min_x = min_x.min(r.x);
+            max_end = max_end.max(r.x + r.width());
+            last_end = r.x + r.width();
+            j = idx + 1;
+        }
+        (text, j,
+         if count > 0 { centre_sum / count as f64 } else { 0.0 },
+         if count > 0 { max_end - min_x } else { 0.0 })
+    };
+
+    // Low (inline-height) numerator: group only same-height runs,
+    // so a superscript before a display fraction cannot absorb
+    // that fraction's numerator into its group.
+    let num_y_hi = match line_y {
+        Some(ly) if first.y - ly < 0.45 * base => 0.2 * base,
+        _ => 0.65 * base,
+    };
+    let (num, after_num, num_centre, num_width) =
+        group(i, first.y, -0.55 * base, num_y_hi, bar);
+    if num.is_empty() {
+        return None;
+    }
+    let (den_idx, den_first) = run_at(after_num)?;
+    // Denominator must sit clearly below the numerator (and below
+    // the bar when there is one), at script-ish size.
+    if den_first.y > first.y - 0.55 * base {
+        return None;
+    }
+    if let Some(b) = bar {
+        if den_first.y >= b.y {
+            return None;
+        }
+    }
+    if den_first.size > 1.05 * base {
+        return None;
+    }
+    let (den, after_den, den_centre, _den_width) =
+        group(den_idx, den_first.y, -0.65 * base, 0.2 * base, bar);
+    if den.is_empty() {
+        return None;
+    }
+    match bar {
+        Some(b) => {
+            if den_centre < b.x1 - 0.5 * base || den_centre > b.x2 + 0.5 * base {
+                return None;
+            }
+            // Low numerator (inline fraction height): it must span
+            // a good part of its bar, else this is a superscript
+            // standing before someone else's fraction.
+            if let Some(ly) = line_y {
+                if first.y - ly < 0.45 * base
+                    && num_width < 0.45 * (b.x2 - b.x1)
+                {
+                    return None;
+                }
+            }
+            Some((num, den, after_den, true))
+        }
+        None => {
+            if !allow_uncertain {
+                return None;
+            }
+            // No bar: only a centred pair counts, and only as
+            // uncertain. A superscript followed by a subscript
+            // (x^2_i) is offset, not centred, and is rejected here.
+            // The denominator must also drop well below the main
+            // baseline (fraction depth ~0.6x base, subscript ~0.35x).
+            if let Some(ly) = line_y {
+                if den_first.y > ly - 0.4 * base {
+                    return None;
+                }
+            }
+            let width = (first.width()).max(den_first.width()).max(base);
+            if (num_centre - den_centre).abs() <= 0.35 * width {
+                Some((num, den, after_den, false))
+            } else {
+                None
+            }
+        }
+    }
+}
+
 /// Decode one content stream: text-showing operators with the
-/// current font (Tf), positioning operators become line breaks /
-/// spaces. Graphics operators are ignored.
+/// current font (Tf), positioning operators tracked as real
+/// coordinates (BT resets the text matrix, Td/TD move relative to
+/// the line start, Tm sets it, Ts is rise, TL leading), and
+/// horizontal path segments (m/l/S, thin re) captured as fraction
+/// bars / overlines. The positioned runs then go through
+/// `layout_events_to_text` for script/fraction reconstruction.
+/// Graphics operators other than bar segments are ignored.
 fn decode_content_stream(stream: &[u8],
                          resources: &HashMap<String, u32>,
                          fonts: &HashMap<u32, PdfFont>,
@@ -898,13 +1469,37 @@ fn decode_content_stream(stream: &[u8],
     }
     let mut operands: Vec<Operand> = Vec::new();
     let mut current_font: Option<&PdfFont> = None;
-    let mut last_y: Option<f64> = None;
+    let mut font_size = 0.0f64;
+    let mut rise = 0.0f64;
+    let mut leading = 0.0f64;
+    // Text position: line start + current point (points, y up).
+    let (mut line_x, mut line_y) = (0.0f64, 0.0f64);
+    let (mut pos_x, mut pos_y) = (0.0f64, 0.0f64);
+    let mut tm_scale_y = 1.0f64;
+    // Current transformation matrix (a b c d e f) + q/Q stack.
+    // Generators (LaTeX/dvipdfmx) position text and fraction bars
+    // in cm-translated frames; without the CTM their coordinates
+    // are in different spaces and bars never match numerators.
+    let mut ctm: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let mut ctm_stack: Vec<[f64; 6]> = Vec::new();
+    let xform = |ctm: [f64; 6], x: f64, y: f64| -> (f64, f64) {
+        (ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5])
+    };
+    // Path state for bar capture.
+    let mut path_point: Option<(f64, f64)> = None;
+    let mut pending_bars: Vec<HorizontalBar> = Vec::new();
+    let mut events: Vec<LayoutEvent> = Vec::new();
+    let mut bars: Vec<HorizontalBar> = Vec::new();
     let mut i = 0usize;
     let n = stream.len();
-    let push_text = |bytes: &[u8], font: Option<&PdfFont>,
-                     out: &mut String, stats: &mut PdfExtraction| {
-        decode_glyphs(bytes, font, out, stats);
+
+    let num = |operands: &[Operand], idx: usize| -> f64 {
+        match operands.get(idx) {
+            Some(Operand::Num(v)) => *v,
+            _ => 0.0,
+        }
     };
+
     while i < n {
         let c = stream[i];
         match c {
@@ -1044,76 +1639,189 @@ fn decode_content_stream(stream: &[u8],
                 }
                 // operator: consume operands
                 match word.as_str() {
+                    "q" => ctm_stack.push(ctm),
+                    "Q" => {
+                        if let Some(prev) = ctm_stack.pop() {
+                            ctm = prev;
+                        }
+                    }
+                    "cm" => {
+                        let m = [
+                            num(&operands, 0), num(&operands, 1),
+                            num(&operands, 2), num(&operands, 3),
+                            num(&operands, 4), num(&operands, 5),
+                        ];
+                        // new CTM = m x old CTM (m applies first)
+                        ctm = [
+                            m[0] * ctm[0] + m[1] * ctm[2],
+                            m[0] * ctm[1] + m[1] * ctm[3],
+                            m[2] * ctm[0] + m[3] * ctm[2],
+                            m[2] * ctm[1] + m[3] * ctm[3],
+                            m[4] * ctm[0] + m[5] * ctm[2] + ctm[4],
+                            m[4] * ctm[1] + m[5] * ctm[3] + ctm[5],
+                        ];
+                    }
                     "Tf" => {
                         if let Some(Operand::Name(name)) = operands.first() {
                             current_font = resources.get(name)
                                 .and_then(|num| fonts.get(num));
                         }
+                        let sz = num(&operands, 1);
+                        if sz > 0.0 {
+                            font_size = sz;
+                        }
+                    }
+                    "Ts" => rise = num(&operands, 0),
+                    "TL" => leading = num(&operands, 0),
+                    "BT" => {
+                        line_x = 0.0;
+                        line_y = 0.0;
+                        pos_x = 0.0;
+                        pos_y = 0.0;
+                        tm_scale_y = 1.0;
+                        rise = 0.0;
+                    }
+                    "ET" => events.push(LayoutEvent::SoftBreak),
+                    "T*" => {
+                        line_y -= leading;
+                        pos_x = line_x;
+                        pos_y = line_y;
+                        events.push(LayoutEvent::SoftBreak);
+                    }
+                    "Td" | "TD" => {
+                        let (tx, ty) = (num(&operands, 0), num(&operands, 1));
+                        if word == "TD" {
+                            leading = -ty;
+                        }
+                        line_x += tx;
+                        line_y += ty;
+                        pos_x = line_x;
+                        pos_y = line_y;
+                    }
+                    "Tm" => {
+                        // a b c d e f: e/f translation, d vertical
+                        // scale (some generators put the size here
+                        // with Tf 1).
+                        let d = num(&operands, 3);
+                        if d.abs() > 0.01 {
+                            tm_scale_y = d.abs();
+                        }
+                        line_x = num(&operands, 4);
+                        line_y = num(&operands, 5);
+                        pos_x = line_x;
+                        pos_y = line_y;
                     }
                     "Tj" | "'" | "\"" => {
                         if word != "Tj" {
-                            out.push('\n');
+                            line_y -= leading;
+                            pos_x = line_x;
+                            pos_y = line_y;
+                            events.push(LayoutEvent::SoftBreak);
                         }
                         if let Some(Operand::Str(bytes)) = operands.last() {
                             let bytes = bytes.clone();
-                            push_text(&bytes, current_font, out, stats);
+                            let mut text = String::new();
+                            decode_glyphs(&bytes, current_font, &mut text, stats);
+                            let scale = (ctm[2] * ctm[2] + ctm[3] * ctm[3]).sqrt();
+                            let size = effective_size(font_size, tm_scale_y)
+                                * if scale > 0.01 { scale } else { 1.0 };
+                            let (ux, uy) = xform(ctm, pos_x, pos_y + rise);
+                            let run = PositionedRun { text, x: ux, y: uy, size };
+                            pos_x += run.width() / if scale > 0.01 { scale } else { 1.0 };
+                            events.push(LayoutEvent::Run(run));
                         }
                     }
                     "TJ" => {
                         if let Some(Operand::Array(items)) = operands.last() {
                             let items = items.clone();
+                            let mut text = String::new();
                             for item in items {
                                 match item {
                                     Operand::Str(bytes) => {
-                                        push_text(&bytes, current_font, out, stats)
+                                        decode_glyphs(&bytes, current_font,
+                                                      &mut text, stats)
                                     }
-                                    Operand::Num(v) if v < -180.0 => out.push(' '),
+                                    Operand::Num(v) if v < -180.0 => text.push(' '),
                                     _ => {}
                                 }
                             }
+                            let scale = (ctm[2] * ctm[2] + ctm[3] * ctm[3]).sqrt();
+                            let size = effective_size(font_size, tm_scale_y)
+                                * if scale > 0.01 { scale } else { 1.0 };
+                            let (ux, uy) = xform(ctm, pos_x, pos_y + rise);
+                            let run = PositionedRun { text, x: ux, y: uy, size };
+                            pos_x += run.width() / if scale > 0.01 { scale } else { 1.0 };
+                            events.push(LayoutEvent::Run(run));
                         }
                     }
-                    "Td" | "TD" => {
-                        // small vertical move = sub/superscript or
-                        // same-line fragment: join with a space, not
-                        // a line break (detached limits otherwise)
-                        let ty = match operands.get(1) {
-                            Some(Operand::Num(v)) => *v,
-                            _ => 0.0,
-                        };
-                        if ty.abs() < 7.0 {
-                            if !out.ends_with([' ', '\n']) && !out.is_empty() {
-                                out.push(' ');
+                    // --- path painting: fraction bars / overlines ---
+                    "m" => {
+                        path_point = Some(xform(ctm, num(&operands, 0), num(&operands, 1)));
+                    }
+                    "l" => {
+                        let (x, y) = xform(ctm, num(&operands, 0), num(&operands, 1));
+                        if let Some((px, py)) = path_point {
+                            if (y - py).abs() < 0.6 && (x - px).abs() >= 3.0 {
+                                pending_bars.push(HorizontalBar {
+                                    x1: px.min(x), x2: px.max(x), y,
+                                });
                             }
-                        } else {
-                            out.push('\n');
                         }
-                        last_y = None;
+                        path_point = Some((x, y));
                     }
-                    "Tm" => {
-                        let y = match operands.get(5) {
-                            Some(Operand::Num(v)) => Some(*v),
-                            _ => None,
-                        };
-                        match (last_y, y) {
-                            (Some(prev), Some(cur)) if (cur - prev).abs() < 7.0 => {
-                                if !out.ends_with([' ', '\n']) && !out.is_empty() {
-                                    out.push(' ');
-                                }
-                            }
-                            _ => out.push('\n'),
+                    "re" => {
+                        let (x, y, w, h) = (
+                            num(&operands, 0), num(&operands, 1),
+                            num(&operands, 2), num(&operands, 3),
+                        );
+                        if h.abs() <= 2.0 && w.abs() >= 3.0 {
+                            let (ax, ay) = xform(ctm, x, y + h / 2.0);
+                            let (bx, _) = xform(ctm, x + w, y + h / 2.0);
+                            pending_bars.push(HorizontalBar {
+                                x1: ax.min(bx), x2: ax.max(bx), y: ay,
+                            });
                         }
-                        last_y = y;
+                        path_point = None;
                     }
-                    "T*" | "ET" => out.push('\n'),
-                    "BT" => {}
+                    "S" | "s" | "f" | "f*" | "B" | "B*" | "b" | "b*" => {
+                        bars.append(&mut pending_bars);
+                        path_point = None;
+                    }
+                    "n" => {
+                        pending_bars.clear();
+                        path_point = None;
+                    }
                     _ => {}
                 }
                 operands.clear();
             }
         }
     }
-    out.push('\n');
+    // Bars painted with an operator we did not list still count if
+    // they were constructed; clipping paths (W n) were cleared above.
+    bars.append(&mut pending_bars);
+    let layout = layout_events_to_text(&events, &bars);
+    stats.math_reliable += layout.math_reliable;
+    stats.math_uncertain += layout.math_uncertain;
+    out.push_str(&layout.text);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+fn effective_size(font_size: f64, tm_scale_y: f64) -> f64 {
+    // Generators either set a real Tf size with Tm scale 1, or Tf 1
+    // with the size in Tm's d component. Multiplying is correct for
+    // the second and harmless for the first; a large Tf size with a
+    // large Tm scale would double-count, so only apply the scale
+    // when the Tf size is nominal.
+    if font_size > 0.0 && font_size <= 2.0 && tm_scale_y > 2.0 {
+        font_size * tm_scale_y
+    } else if font_size > 0.0 {
+        font_size
+    } else {
+        tm_scale_y.max(10.0)
+    }
 }
 
 fn decode_glyphs(bytes: &[u8], font: Option<&PdfFont>,
@@ -1720,30 +2428,106 @@ fn extract_epub(bytes: &[u8]) -> Result<String, String> {
 // ---------- images ----------
 
 fn ocr_enabled() -> bool {
-    // 9.1: OCR runs automatically when tesseract is installed locally;
-    // FOLDMARK_OCR=0 disables, =1 forces the attempt. Never uploads.
     !matches!(std::env::var("FOLDMARK_OCR").as_deref(), Ok("0"))
 }
 
-/// Run local tesseract on image bytes via stdin. Tries eng+urd first
-/// (Abdullah's users mix English and Urdu), falls back to eng, then
-/// to tesseract's default language. Returns None when tesseract is
-/// not installed or finds nothing usable.
-fn run_ocr(bytes: &[u8]) -> Option<String> {
-    use std::io::Write;
-    for lang in [Some("eng+urd"), Some("eng"), None] {
-        let mut cmd = std::process::Command::new("tesseract");
-        cmd.arg("stdin").arg("stdout").arg("--psm").arg("6");
-        if let Some(l) = lang {
-            cmd.arg("-l").arg(l);
+/// Why OCR produced no text. `Missing` (tesseract absent — the
+/// Latitude FAIL: images silently indexed as placeholder text) must
+/// never be conflated with `NoText` (ran, found nothing).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OcrOutcome {
+    Text(String),
+    Missing,
+    NoText,
+    Disabled,
+}
+
+/// Tesseract discovery, in order: $FOLDMARK_TESSERACT, hash-verified
+/// bundled pack beside the executable (`ocr/tesseract[.exe]` +
+/// `ocr/tessdata/{eng,urd}.traineddata` + `ocr/ocr-pack.json` pinning
+/// the binary SHA-256 — see documentation/ocr-pack.md), then PATH.
+/// A bundled binary whose hash does not match its manifest is
+/// refused, never executed.
+fn tesseract_program() -> (std::path::PathBuf, Option<std::path::PathBuf>) {
+    // Cached: hashing the bundled binary per image is waste on
+    // low-end hardware. Env override is read before caching so
+    // tests/operators can point elsewhere per process.
+    if std::env::var_os("FOLDMARK_TESSERACT").is_none() {
+        static CACHED: std::sync::OnceLock<
+            (std::path::PathBuf, Option<std::path::PathBuf>)> =
+            std::sync::OnceLock::new();
+        return CACHED.get_or_init(tesseract_program_uncached).clone();
+    }
+    tesseract_program_uncached()
+}
+
+fn tesseract_program_uncached() -> (std::path::PathBuf, Option<std::path::PathBuf>) {
+    if let Ok(p) = std::env::var("FOLDMARK_TESSERACT") {
+        if !p.trim().is_empty() { return (p.into(), None); }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let ocr = dir.join("ocr");
+            let bin = ocr.join(if cfg!(windows) { "tesseract.exe" } else { "tesseract" });
+            let tessdata = ocr.join("tessdata");
+            // eng+urd must both be present: an incomplete pack is
+            // refused, never silently degraded to eng-only.
+            if bin.is_file() && bundled_ocr_hash_ok(&ocr, &bin)
+                && tessdata.join("eng.traineddata").is_file()
+                && tessdata.join("urd.traineddata").is_file() {
+                return (bin, Some(tessdata));
+            }
         }
+    }
+    ("tesseract".into(), None)
+}
+
+fn bundled_ocr_hash_ok(ocr_dir: &std::path::Path, bin: &std::path::Path) -> bool {
+    let Ok(manifest) = std::fs::read_to_string(ocr_dir.join("ocr-pack.json")) else {
+        return false; // unpinned bundled binary: refuse
+    };
+    let Some(pinned) = manifest.split("\"sha256\"").nth(1)
+        .and_then(|rest| rest.split('"').nth(1)) else { return false };
+    if pinned.len() != 64 || !pinned.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    match std::fs::read(bin) {
+        Ok(bytes) => crate::sha256::sha256_hex(&bytes).eq_ignore_ascii_case(pinned),
+        Err(_) => false,
+    }
+}
+
+/// "available" | "missing" | "disabled" — probed once, cached.
+pub fn ocr_status() -> &'static str {
+    static STATUS: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    if !ocr_enabled() { return "disabled"; }
+    STATUS.get_or_init(|| {
+        let (prog, _) = tesseract_program();
+        match std::process::Command::new(&prog).arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null()).status() {
+            Ok(st) if st.success() => "available",
+            _ => "missing",
+        }
+    })
+}
+
+pub fn run_ocr_outcome(bytes: &[u8]) -> OcrOutcome {
+    use std::io::Write;
+    if !ocr_enabled() { return OcrOutcome::Disabled; }
+    let (prog, tessdata) = tesseract_program();
+    for lang in [Some("eng+urd"), Some("eng"), None] {
+        let mut cmd = std::process::Command::new(&prog);
+        cmd.arg("stdin").arg("stdout").arg("--psm").arg("6");
+        if let Some(l) = lang { cmd.arg("-l").arg(l); }
+        if let Some(td) = &tessdata { cmd.arg("--tessdata-dir").arg(td); }
         let Ok(mut child) = cmd
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()
         else {
-            return None; // tesseract not installed
+            return OcrOutcome::Missing;
         };
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(bytes);
@@ -1751,13 +2535,18 @@ fn run_ocr(bytes: &[u8]) -> Option<String> {
         if let Ok(output) = child.wait_with_output() {
             if output.status.success() {
                 let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if text.len() >= 20 {
-                    return Some(text);
-                }
+                if text.len() >= 20 { return OcrOutcome::Text(text); }
             }
         }
     }
-    None
+    OcrOutcome::NoText
+}
+
+fn run_ocr(bytes: &[u8]) -> Option<String> {
+    match run_ocr_outcome(bytes) {
+        OcrOutcome::Text(t) => Some(t),
+        _ => None,
+    }
 }
 
 /// Estimated vision-token cost of sending this image to a multimodal
@@ -1781,45 +2570,53 @@ pub fn vision_token_estimate(w: u32, h: u32) -> usize {
     85 + 170 * tiles as usize
 }
 
-fn extract_image(path: &str, bytes: &[u8]) -> String {
+/// Image extraction that refuses placeholder indexing: with no OCR
+/// text and no embedded metadata there is nothing truthful to index,
+/// so this errors loudly (`ocr_missing:` / `no_ocr_text:` /
+/// `ocr_disabled:`) instead of returning vision-cost boilerplate
+/// that search then treats as document content.
+fn extract_image_result(path: &str, bytes: &[u8])
+    -> Result<(String, Vec<String>), String>
+{
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    let mut lines = vec![format!("# {name}")];
-    if let Some((w, h, fmt)) = image_dimensions(bytes) {
-        lines.push(format!("Image: {fmt}, {w} x {h} pixels, {} KB.", bytes.len() / 1024));
-        if w > 0 && h > 0 {
-            let est = vision_token_estimate(w, h);
-            lines.push(format!(
-                "Estimated vision cost if sent to a multimodal AI: ~{est} tokens (tiling estimate). OCR text below, when present, usually costs far less."
-            ));
-            if w.max(h) > 2048 {
-                lines.push(
-                    "Tip: downscaling the long side to 1568px keeps diagram text readable for most models and cuts vision tokens.".into(),
-                );
-            }
-        }
-    } else {
-        lines.push(format!("Image file, {} KB.", bytes.len() / 1024));
-    }
     let meta = image_metadata_text(bytes);
-    if !meta.trim().is_empty() {
+    let has_meta = meta.trim().len() >= 20;
+    let mut warnings = Vec::new();
+    let ocr = run_ocr_outcome(bytes);
+    if !has_meta {
+        match &ocr {
+            OcrOutcome::Text(_) => {}
+            OcrOutcome::Missing => return Err(format!(
+                "ocr_missing: {name}: tesseract not installed, image NOT indexed \
+                 (no placeholder). Install tesseract with eng+urd data, or use \
+                 the bundled OCR pack; Foldmark never uploads images.")),
+            OcrOutcome::NoText => return Err(format!(
+                "no_ocr_text: {name}: OCR ran but found no usable text and the \
+                 image has no embedded metadata; NOT indexed.")),
+            OcrOutcome::Disabled => return Err(format!(
+                "ocr_disabled: {name}: OCR disabled via FOLDMARK_OCR=0 and no \
+                 embedded metadata; NOT indexed.")),
+        }
+    } else if !matches!(ocr, OcrOutcome::Text(_)) {
+        warnings.push(format!(
+            "{name}: indexed from embedded metadata only — {}",
+            match ocr {
+                OcrOutcome::Missing => "ocr_missing: tesseract not installed, image text NOT read",
+                OcrOutcome::NoText => "OCR found no usable text",
+                OcrOutcome::Disabled => "OCR disabled via FOLDMARK_OCR=0",
+                OcrOutcome::Text(_) => unreachable!(),
+            }));
+    }
+    let mut lines = vec![format!("# {name}")];
+    if has_meta {
         lines.push("Text embedded in image metadata:".into());
         lines.push(meta);
     }
-    lines.push("Run `foldmark image <file>` for per-model vision-token estimates and a resize plan.".into());
-    if ocr_enabled() {
-        match run_ocr(bytes) {
-            Some(text) => {
-                lines.push("Text found in image (local OCR, tesseract):".into());
-                lines.push(text);
-            }
-            None => lines.push(
-                "No OCR text extracted (tesseract not installed or no text found). Install tesseract for local OCR; Foldmark never uploads images.".into(),
-            ),
-        }
-    } else {
-        lines.push("OCR disabled via FOLDMARK_OCR=0.".into());
+    if let OcrOutcome::Text(text) = ocr {
+        lines.push("Text found in image (local OCR, tesseract):".into());
+        lines.push(text);
     }
-    lines.join("\n")
+    Ok((lines.join("\n"), warnings))
 }
 
 fn image_dimensions(b: &[u8]) -> Option<(u32, u32, &'static str)> {
@@ -1971,65 +2768,282 @@ pub struct RawChunk {
 const MAX_CHUNK_CHARS: usize = 1200;
 const MIN_CHUNK_CHARS: usize = 80;
 
+/// Structural block labels that start a new chunk in study/technical
+/// documents: an example, definition, theorem, table or equation
+/// must not be glued to the previous block or split across chunks,
+/// because retrieval citing half a definition is worse than a
+/// slightly uneven chunk size.
+const STRUCTURAL_LABELS: &[&str] = &[
+    "Example", "Definition", "Theorem", "Lemma", "Corollary",
+    "Proposition", "Proof", "Exercise", "Solution", "Remark",
+    "Table", "Figure", "Fig.", "Equation", "Algorithm", "Case",
+];
+
+/// If `line` opens a structural block, return its heading label
+/// (e.g. "Example 3.2", "Definition 1", "Proof"). A number or a
+/// colon/dot after the label is required, so ordinary prose
+/// ("Example sentences are...", "Table tennis...") does not match.
+fn structural_label(line: &str) -> Option<String> {
+    let t = line.trim().trim_start_matches('#').trim();
+    for label in STRUCTURAL_LABELS {
+        let Some(rest) = t.strip_prefix(label) else { continue };
+        // label must be a whole word (or "Fig.")
+        if !rest.is_empty()
+            && !rest.starts_with([' ', '\t', ':', '.', '(', '-'])
+        {
+            continue;
+        }
+        let rest = rest.trim_start();
+        // optional number: 3, 3.2, 3.2.1 (trailing dot is punctuation)
+        let num_len = rest
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(rest.len());
+        let num = rest[..num_len].trim_end_matches('.');
+        let after = rest[num_len..].trim_start_matches(['.', ':', ')', '-']).trim_start();
+        let has_num = !num.is_empty() && num.chars().any(|c| c.is_ascii_digit());
+        let punctuated = rest.starts_with([':', '.', '(', '-'])
+            || rest[num_len..].starts_with([':', '.', ')']);
+        if !has_num && !punctuated {
+            continue;
+        }
+        // A long lowercase continuation is a sentence, not a block
+        // opener, unless it was numbered ("Example 3.2 shows...").
+        if !has_num && !rest.starts_with(':')
+            && after.chars().next().map(|c| c.is_lowercase()).unwrap_or(false)
+            && *label != "Proof"
+        {
+            continue;
+        }
+        let mut heading = label.to_string();
+        if has_num {
+            heading.push(' ');
+            heading.push_str(num);
+        }
+        // Short capitalised title after the label joins the heading.
+        if !after.is_empty()
+            && after.len() <= 60
+            && after.split_whitespace().count() <= 7
+            && !after.ends_with('.')
+            && after.chars().next().map(|c| c.is_uppercase() || c == '(').unwrap_or(false)
+        {
+            heading.push_str(": ");
+            heading.push_str(after.trim_end_matches([':', '.']));
+        }
+        return Some(heading);
+    }
+    None
+}
+
+fn is_table_row(line: &str) -> bool {
+    let t = line.trim();
+    if t.matches('|').count() >= 2 {
+        return true;
+    }
+    if t.matches('\t').count() >= 2 {
+        return true;
+    }
+    false
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let t = line.trim();
+    t.contains('-')
+        && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+}
+
+/// A display-equation line: `$$...$$`, `\[...\]`, a line ending in
+/// an equation number `(3.2)` with math content, or a line that is
+/// mostly math symbols/operators. Equation lines are never split
+/// and never glued across a chunk boundary mid-equation.
+fn is_equation_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.len() < 3 {
+        return false;
+    }
+    if t.starts_with("$$") || t.starts_with("\\[") || t.starts_with("\\begin{") {
+        return true;
+    }
+    let math_chars = t.chars().filter(|c| {
+        matches!(c, '=' | '<' | '>' | '+' | '*' | '/' | '^' | '_' | '\\'
+            | '∫' | '∑' | '∏' | '√' | '∂' | '∇' | '≤' | '≥' | '≠'
+            | '→' | '∞' | '±' | '×' | '÷' | '∈' | 'α' | 'β' | 'γ'
+            | 'θ' | 'λ' | 'μ' | 'π' | 'σ' | 'φ' | 'ω' | '{' | '}')
+    }).count();
+    // trailing equation number "(3.2)"
+    if t.ends_with(')') && math_chars >= 2 {
+        if let Some(open) = t.rfind('(') {
+            let inner = &t[open + 1..t.len() - 1];
+            if !inner.is_empty()
+                && inner.chars().all(|c| c.is_ascii_digit() || c == '.')
+            {
+                return true;
+            }
+        }
+    }
+    let non_space = t.chars().filter(|c| !c.is_whitespace()).count().max(1);
+    math_chars >= 3 && math_chars * 2 >= non_space
+}
+
+/// Split an over-long line at a space near `max`, never inside
+/// `$$...$$` or inside a `\frac{...}{...}`-style brace group when a
+/// clean cut exists. Returns (head, tail).
+fn split_long_line(line: &str, max: usize) -> (&str, &str) {
+    let mut limit = max.min(line.len());
+    while limit > 0 && !line.is_char_boundary(limit) {
+        limit -= 1;
+    }
+    // Candidate cuts: spaces at brace depth 0 and outside $$...$$.
+    let mut depth = 0i32;
+    let mut in_display = false;
+    let mut best: Option<usize> = None;
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    while i < limit {
+        match bytes[i] {
+            b'\\' => i += 1, // skip escaped char below via +1 more
+            b'{' => depth += 1,
+            b'}' => depth = (depth - 1).max(0),
+            b'$' if bytes.get(i + 1) == Some(&b'$') => {
+                in_display = !in_display;
+                i += 1;
+            }
+            b' ' if depth == 0 && !in_display && i > max / 3 => {
+                best = Some(i);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if let Some(cut) = best {
+        return (&line[..cut], line[cut..].trim_start());
+    }
+    // No clean space: hard cut at the limit (character boundary).
+    (&line[..limit], &line[limit..])
+}
+
+/// Chunk text on structural boundaries first (headings, examples,
+/// definitions, theorems, proofs, tables, display equations), then
+/// size. Invariants:
+/// - no non-empty text is dropped: a tiny block merges into the
+///   previous chunk only when it has no structural heading of its
+///   own; a tiny definition/example stays its own chunk;
+/// - a table's rows stay together (split only between rows, with
+///   the header row repeated when a markdown table must split);
+/// - a display equation is never split, even if it alone exceeds
+///   the size cap;
+/// - over-long prose lines split at spaces outside math braces.
 pub fn chunk_text(text: &str, kind: &str) -> Vec<RawChunk> {
     let mut chunks: Vec<RawChunk> = Vec::new();
     let mut heading = String::new();
     let mut buf = String::new();
     let mut buf_line = 1usize;
+    let mut buf_structural = false;
+    let mut in_table = false;
+    let mut table_header: Option<String> = None;
 
-    let flush = |buf: &mut String, chunks: &mut Vec<RawChunk>, heading: &str, line: usize| {
+    fn flush(buf: &mut String, chunks: &mut Vec<RawChunk>, heading: &str,
+             line: usize, structural: bool) {
         let t = buf.trim().to_string();
-        if t.len() >= MIN_CHUNK_CHARS || (t.len() >= 30 && chunks.is_empty()) {
-            chunks.push(RawChunk { heading: heading.to_string(), text: t, start_line: line });
-        } else if !t.is_empty() {
-            if let Some(last) = chunks.last_mut() {
-                if last.heading == heading {
-                    last.text.push('\n');
-                    last.text.push_str(&t);
-                    buf.clear();
-                    return;
-                }
-            }
-            if t.len() >= 30 {
-                chunks.push(RawChunk { heading: heading.to_string(), text: t, start_line: line });
-            }
-        }
         buf.clear();
-    };
+        if t.is_empty() {
+            return;
+        }
+        if t.len() >= MIN_CHUNK_CHARS || structural || chunks.is_empty() {
+            chunks.push(RawChunk {
+                heading: heading.to_string(), text: t, start_line: line,
+            });
+        } else if let Some(last) = chunks.last_mut() {
+            // Tiny unheaded fragment (page number, stray line):
+            // keep the characters, merge for retrieval sanity.
+            last.text.push('\n');
+            last.text.push_str(&t);
+        } else {
+            chunks.push(RawChunk {
+                heading: heading.to_string(), text: t, start_line: line,
+            });
+        }
+    }
 
     for (idx, line) in text.lines().enumerate() {
         let lineno = idx + 1;
-        if let Some(h) = heading_of(line, kind) {
-            flush(&mut buf, &mut chunks, &heading, buf_line);
+        let structural = if kind == "code" || kind == "diagram" {
+            None
+        } else {
+            structural_label(line)
+        };
+        if let Some(h) = heading_of(line, kind).or(structural) {
+            flush(&mut buf, &mut chunks, &heading, buf_line, buf_structural);
             heading = h;
             buf_line = lineno;
-            // keep the heading line itself in the chunk for code symbols
-            if kind == "code" || kind == "diagram" {
-                buf.push_str(line);
+            buf_structural = structural_label(line).is_some()
+                && kind != "code" && kind != "diagram";
+            in_table = false;
+            table_header = None;
+            // Keep the opening line itself: for code it carries the
+            // symbol, for structural blocks the label and any title
+            // or first sentence on the same line (preservation).
+            if kind == "code" || kind == "diagram" || buf_structural {
+                buf.push_str(line.trim());
                 buf.push('\n');
             }
             continue;
         }
-        if buf.is_empty() { buf_line = lineno; }
-        if line.trim().is_empty() && buf.len() > MAX_CHUNK_CHARS / 2 {
-            flush(&mut buf, &mut chunks, &heading, buf_line);
-            buf_line = lineno + 1;
-            continue;
+
+        let table_row = kind != "code" && is_table_row(line);
+        if table_row && !in_table {
+            // Table starts: boundary before it if the buffer already
+            // holds a substantial block, so rows are not glued to
+            // unrelated prose; a short intro/caption stays with it.
+            if buf.len() > MAX_CHUNK_CHARS / 2 {
+                flush(&mut buf, &mut chunks, &heading, buf_line, buf_structural);
+                buf_line = lineno;
+                buf_structural = false;
+            }
+            in_table = true;
+            table_header = Some(line.trim().to_string());
+        } else if !table_row && !line.trim().is_empty() {
+            in_table = false;
+            table_header = None;
         }
-        if buf.len() + line.len() > MAX_CHUNK_CHARS && buf.len() > 200 {
-            flush(&mut buf, &mut chunks, &heading, buf_line);
+
+        if buf.is_empty() {
             buf_line = lineno;
         }
-        if line.len() > MAX_CHUNK_CHARS {
+        if line.trim().is_empty() && buf.len() > MAX_CHUNK_CHARS / 2 && !in_table {
+            flush(&mut buf, &mut chunks, &heading, buf_line, buf_structural);
+            buf_line = lineno + 1;
+            buf_structural = false;
+            continue;
+        }
+
+        let equation = kind != "code" && is_equation_line(line);
+        if buf.len() + line.len() > MAX_CHUNK_CHARS && buf.len() > 200 {
+            // Split before this line: for tables this is a row
+            // boundary; for equations the equation starts the next
+            // chunk whole.
+            flush(&mut buf, &mut chunks, &heading, buf_line, buf_structural);
+            buf_line = lineno;
+            buf_structural = false;
+            if table_row {
+                if let Some(header) = &table_header {
+                    if header.trim() != line.trim() && !is_table_separator(line) {
+                        buf.push_str(header);
+                        buf.push('\n');
+                    }
+                }
+            }
+        }
+        if line.len() > MAX_CHUNK_CHARS && !equation && !table_row {
             let mut rest = line;
             while rest.len() > MAX_CHUNK_CHARS {
-                let mut cut = MAX_CHUNK_CHARS;
-                while cut > 0 && !rest.is_char_boundary(cut) { cut -= 1; }
-                let (head, tail) = rest.split_at(cut);
-                if !buf.is_empty() && !buf.ends_with('\n') { buf.push('\n'); }
+                let (head, tail) = split_long_line(rest, MAX_CHUNK_CHARS);
+                if !buf.is_empty() && !buf.ends_with('\n') {
+                    buf.push('\n');
+                }
                 buf.push_str(head);
-                flush(&mut buf, &mut chunks, &heading, buf_line);
+                flush(&mut buf, &mut chunks, &heading, buf_line, buf_structural);
                 buf_line = lineno;
+                buf_structural = false;
                 rest = tail;
             }
             buf.push_str(rest);
@@ -2039,7 +3053,7 @@ pub fn chunk_text(text: &str, kind: &str) -> Vec<RawChunk> {
         buf.push_str(line);
         buf.push('\n');
     }
-    flush(&mut buf, &mut chunks, &heading, buf_line);
+    flush(&mut buf, &mut chunks, &heading, buf_line, buf_structural);
     chunks
 }
 
@@ -2937,6 +3951,229 @@ mod tests {
         assert_eq!(removed, 3);
         assert!(!clean.contains('\u{FFFD}'));
         assert!(clean.contains("abcd e"), "{clean:?}");
+    }
+    fn run(text: &str, x: f64, y: f64, size: f64) -> PositionedRun {
+        PositionedRun { text: text.to_string(), x, y, size }
+    }
+
+    #[test]
+    fn layout_scripts_reliable_and_grouped() {
+        // x^2, a_i, x^{n+1} (grouped), integral limits
+        let runs = vec![
+            run("x", 100.0, 700.0, 10.9),
+            run("2", 105.5, 704.0, 7.97),
+            run(" + a", 112.0, 700.0, 10.9),
+            run("i", 133.0, 696.8, 7.97),
+            run(" + x", 140.0, 700.0, 10.9),
+            run("n", 161.0, 704.0, 7.97),
+            run("+1", 165.0, 704.0, 7.97),
+        ];
+        let out = layout_runs_to_text(&runs, &[]);
+        assert!(out.text.contains("x^{2}"), "{:?}", out.text);
+        assert!(out.text.contains("a_{i}"), "{:?}", out.text);
+        assert!(out.text.contains("x^{n+1}"), "{:?}", out.text);
+        assert_eq!(out.math_reliable, 3, "{out:?}");
+        assert_eq!(out.math_uncertain, 0, "{out:?}");
+    }
+
+    #[test]
+    fn layout_sup_sub_pair_is_not_a_fraction() {
+        // x^2_i: raised then lowered but offset, not centred, no bar.
+        let runs = vec![
+            run("x", 100.0, 700.0, 10.9),
+            run("2", 105.5, 704.0, 7.97),
+            run("i", 110.0, 696.8, 7.97),
+            run(" done", 116.0, 700.0, 10.9),
+        ];
+        let out = layout_runs_to_text(&runs, &[]);
+        assert!(out.text.contains("x^{2}_{i}"), "{:?}", out.text);
+        assert!(!out.text.contains("frac"), "{:?}", out.text);
+    }
+
+    #[test]
+    fn layout_fraction_bar_reliable_no_bar_uncertain() {
+        // "f(x) = (x+1)/(x-1)" with a drawn bar -> \frac
+        let runs = vec![
+            run("f(x) =", 100.0, 700.0, 10.9),
+            run("x+1", 150.0, 707.4, 7.97),
+            run("x-1", 150.0, 693.5, 7.97),
+            run(" end", 175.0, 700.0, 10.9),
+        ];
+        let bars = vec![HorizontalBar { x1: 146.0, x2: 166.0, y: 702.5 }];
+        let out = layout_runs_to_text(&runs, &bars);
+        assert!(out.text.contains("\\frac{x+1}{x-1}"), "{:?}", out.text);
+        assert_eq!(out.math_reliable, 1);
+        assert_eq!(out.math_uncertain, 0);
+
+        // Same geometry, no bar: centred pair -> plain + uncertain.
+        let out = layout_runs_to_text(&runs, &[]);
+        assert!(out.text.contains("(x+1)/(x-1)"), "{:?}", out.text);
+        assert!(!out.text.contains("\\frac"), "{:?}", out.text);
+        assert_eq!(out.math_uncertain, 1);
+        assert_eq!(out.math_reliable, 0);
+    }
+
+    #[test]
+    fn layout_uncertain_script_and_sqrt_and_lines() {
+        // Offset without smaller font -> plain ^(..), uncertain.
+        let runs = vec![
+            run("E = mc", 100.0, 700.0, 10.9),
+            run("2", 133.0, 703.5, 10.9),
+        ];
+        let out = layout_runs_to_text(&runs, &[]);
+        assert!(out.text.contains("mc^(2)"), "{:?}", out.text);
+        assert_eq!(out.math_uncertain, 1);
+
+        // sqrt with overline -> \sqrt{...}; next line stays separate.
+        let runs = vec![
+            run("y = √", 100.0, 700.0, 10.9),
+            run("x+1", 127.0, 700.0, 10.9),
+            run("next line here", 100.0, 686.5, 10.9),
+        ];
+        let bars = vec![HorizontalBar { x1: 126.0, x2: 144.0, y: 709.0 }];
+        let out = layout_runs_to_text(&runs, &bars);
+        assert!(out.text.contains("\\sqrt{x+1}"), "{:?}", out.text);
+        assert!(out.text.contains("\nnext line here"), "{:?}", out.text);
+        assert_eq!(out.math_reliable, 1);
+    }
+
+    #[test]
+    fn pdf_positional_math_end_to_end() {
+        // LaTeX-style content stream: Td moves, Tf size changes for
+        // scripts, m/l/S fraction bar. Baseline y=700 via first Td.
+        let content = "\
+BT /F1 10.9091 Tf 100 700 Td (f(x) = x) Tj /F1 7.9701 Tf 44 4 Td (2) Tj \
+/F1 10.9091 Tf 6 -4 Td ( + ) Tj /F1 7.9701 Tf 0 7.4 Td (x+1) Tj \
+0 -13.9 Td (x-1) Tj ET \
+146 702.5 m 166 702.5 l S";
+        let pdf = format!(
+            "%PDF-1.5\n\
+             2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n\
+             3 0 obj << /Type /Page /Parent 2 0 R /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> >> endobj\n\
+             4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n\
+             5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+            content.len());
+        let report = extract_pdf_report(pdf.as_bytes())
+            .expect("positional math pdf must extract");
+        assert!(report.text.contains("x^{2}"), "{:?}", report.text);
+        assert!(report.text.contains("\\frac{x+1}{x-1}"), "{:?}", report.text);
+        assert!(report.math_reliable >= 2, "{report:?}");
+        assert_eq!(report.math_uncertain, 0, "{report:?}");
+    }
+
+    #[test]
+    fn structural_chunk_boundaries() {
+        let filler = "word ".repeat(40);
+        let text = format!(
+            "# Limits\n{filler}\n\
+             Definition 2.1 Limit of a function\nA limit describes behaviour near a point. {filler}\n\
+             Example 2.3\nCompute the limit step by step. {filler}\n\
+             Theorem 2.4 Squeeze theorem\nIf g and h squeeze f then the limit follows. {filler}\n\
+             Proof. By epsilon-delta arguments the result holds. {filler}\n");
+        let chunks = chunk_text(&text, "markdown");
+        let headings: Vec<&str> = chunks.iter().map(|c| c.heading.as_str()).collect();
+        assert!(headings.iter().any(|h| h.starts_with("Definition 2.1")), "{headings:?}");
+        assert!(headings.iter().any(|h| h.starts_with("Example 2.3")), "{headings:?}");
+        assert!(headings.iter().any(|h| h.starts_with("Theorem 2.4")), "{headings:?}");
+        assert!(headings.iter().any(|h| *h == "Proof"), "{headings:?}");
+        // label lines preserved in chunk text, blocks not glued
+        let def = chunks.iter().find(|c| c.heading.starts_with("Definition")).unwrap();
+        assert!(def.text.contains("Definition 2.1"), "{:?}", def.text);
+        assert!(!def.text.contains("Example 2.3"), "{:?}", def.text);
+        // prose lookalikes are not structural
+        assert!(structural_label("Example sentences are useful here").is_none());
+        assert!(structural_label("Table tennis is a sport").is_none());
+        assert!(structural_label("Definition: a limit is...").is_some());
+    }
+
+    #[test]
+    fn chunking_never_drops_and_keeps_table_equation_whole() {
+        // tiny definition between big blocks must survive as its own
+        // chunk (previously <30-char headed fragments were dropped)
+        let filler = "alpha ".repeat(50);
+        let text = format!(
+            "# A\n{filler}\nDefinition 1.1\nShort but vital.\n# B\n{filler}\n");
+        let chunks = chunk_text(&text, "markdown");
+        assert!(chunks.iter().any(|c| c.text.contains("Short but vital.")),
+            "{:?}", chunks.iter().map(|c| &c.heading).collect::<Vec<_>>());
+
+        // markdown table rows stay in one chunk; header repeats if split
+        let mut table = String::from("Table 1 Values\n| x | f(x) |\n|---|---|\n");
+        for i in 0..40 {
+            table.push_str(&format!("| {i} | {} |\n", i * i));
+        }
+        let text = format!("# Data\n{}\n{table}\nAfter the table {filler}\n",
+                           "intro ".repeat(30));
+        let chunks = chunk_text(&text, "markdown");
+        let table_chunks: Vec<_> = chunks.iter()
+            .filter(|c| c.text.contains("| x | f(x) |")).collect();
+        assert!(!table_chunks.is_empty(), "table header lost");
+        let all: String = chunks.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join("\n");
+        for i in 0..40 {
+            assert!(all.contains(&format!("| {i} | {} |", i * i)), "row {i} lost");
+        }
+
+        // display equation never split even when long
+        let eq = format!("$$ {} $$", "\\frac{a+b}{c+d} + ".repeat(80));
+        let text = format!("# Eq\n{filler}\n{eq}\n{filler}\n");
+        let chunks = chunk_text(&text, "markdown");
+        assert!(chunks.iter().any(|c| c.text.contains(&eq)),
+            "equation split across chunks");
+        // long prose splits outside \frac{...} braces
+        let line = format!("{} \\frac{{numerator here}}{{denominator here}} {}",
+                           "word ".repeat(200), "tail ".repeat(200));
+        let chunks = chunk_text(&line, "text");
+        assert!(chunks.iter().any(|c| c.text.contains("\\frac{numerator here}{denominator here}")),
+            "frac split: {:?}", chunks.iter().map(|c| c.text.len()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn mt1003_aggregate_regression() {
+        // Aggregate-only regression on Abdullah's real calculus PDF
+        // when present in the workspace; content is never printed
+        // or asserted. Skips cleanly where the file is absent (CI).
+        let path = concat!(env!("CARGO_MANIFEST_DIR"),
+            "/../../../user/files/MT1003_MVC_Study_Material.pdf");
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("MT1003 pdf absent; aggregate regression skipped");
+            return;
+        };
+        let report = extract_pdf_report(&bytes)
+            .expect("MT1003 must extract");
+        let chars = report.text.chars().count();
+        let math_syms = report.text.chars()
+            .filter(|c| "∫∂√∞≤≥→αβγθλμπΣ∏∇∈∉∀∃±×÷−–—".contains(*c)).count();
+        let chunks = chunk_text(&report.text, "pdf");
+        eprintln!(
+            "MT1003 aggregate: pages={} chars={} glyphs={} unmapped={} \
+             math_syms={} math_reliable={} math_uncertain={} chunks={} \
+             frac={} sup={} sub={}",
+            report.pages, chars, report.glyphs, report.unmapped_glyphs,
+            math_syms, report.math_reliable, report.math_uncertain,
+            chunks.len(), report.text.matches("\\frac{").count(),
+            report.text.matches("^{").count(),
+            report.text.matches("_{").count());
+        eprintln!(
+            "MT1003 uncertain patterns: sup_plain={} sub_plain={} frac_plain={}",
+            report.text.matches("^(").count(),
+            report.text.matches("_(").count(),
+            report.text.matches(")/(").count());
+        assert!(report.pages >= 40, "pages={}", report.pages);
+        assert!(chars > 60_000, "chars={chars}");
+        assert!(report.unmapped_ratio() < 0.02,
+            "unmapped ratio {:.4}", report.unmapped_ratio());
+        assert!(!report.text.contains('\u{FFFD}'));
+        assert!(report.text.chars().all(|c| !c.is_control() || c == '\n'));
+        assert!(math_syms > 1_000, "math_syms={math_syms}");
+        // layout reconstruction must actually fire on real math
+        assert!(report.math_reliable > 100,
+            "math_reliable={}", report.math_reliable);
+        assert!(!chunks.is_empty());
+        // preservation: chunking keeps (nearly) every character
+        let chunk_chars: usize = chunks.iter().map(|c| c.text.len()).sum();
+        assert!(chunk_chars as f64 > 0.9 * report.text.len() as f64,
+            "chunk_chars={chunk_chars} text_len={}", report.text.len());
     }
 
 }

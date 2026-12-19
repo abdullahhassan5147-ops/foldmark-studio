@@ -7,7 +7,13 @@
 //! it readable at the lowest cost. Advice only — nothing is
 //! rewritten unless the user explicitly asks for a resized copy.
 
-use crate::extract::{image_dimensions_pub, image_metadata_text, ocr_image, vision_token_estimate};
+use crate::extract::{image_dimensions_pub, image_metadata_text, ocr_status, run_ocr_outcome, vision_token_estimate, OcrOutcome};
+
+/// Single recommended long side everywhere (extract tip, resize
+/// plan, UI): 1568 keeps diagram text readable (Claude cap) and
+/// cuts GPT tiling. Previously extract said 1568 while the plan
+/// recommended 1024 — inconsistent advice for the same image.
+pub const RECOMMENDED_LONG_SIDE: u32 = 1568; // readability/Claude cap; GPT tiling may not drop
 use crate::tokens::{count_tokens, ModelProfile};
 
 #[derive(Clone, Debug)]
@@ -37,6 +43,8 @@ pub struct ImagePlan {
     pub recommended: Option<ResizeOption>,
     pub metadata_text: String,
     pub ocr_text: Option<String>,
+    /// "available" | "missing" | "disabled" | "no_text" | "not_run"
+    pub ocr_status: &'static str,
     /// Token cost of the text representation, when text exists.
     pub text_tokens: Option<usize>,
     pub advice: Vec<String>,
@@ -84,13 +92,21 @@ pub fn plan_image(name: &str, bytes: &[u8], profile: ModelProfile, run_ocr: bool
     let options = resize_options(w, h);
     // Recommend the smallest option whose long side stays >=1024
     // (diagram text readable); fall back to the largest option.
-    let recommended = options.iter()
-        .filter(|o| o.width.max(o.height) >= 1024)
-        .min_by_key(|o| o.gpt_tokens)
-        .cloned()
-        .or_else(|| options.first().cloned());
+    // No recommendation at/below the cap: resizing a 1500px image
+    // to 1024 is not "for the 1568 cap", it is just smaller.
+    let recommended = if w.max(h) > RECOMMENDED_LONG_SIDE {
+        options.iter()
+            .find(|o| o.width.max(o.height) == RECOMMENDED_LONG_SIDE).cloned()
+    } else { None };
     let metadata_text = image_metadata_text(bytes);
-    let ocr_text = if run_ocr { ocr_image(bytes) } else { None };
+    let (ocr_text, ocr_status) = if run_ocr {
+        match run_ocr_outcome(bytes) {
+            OcrOutcome::Text(t) => (Some(t), "available"),
+            OcrOutcome::Missing => (None, "missing"),
+            OcrOutcome::NoText => (None, "no_text"),
+            OcrOutcome::Disabled => (None, "disabled"),
+        }
+    } else { (None, ocr_status()) };
     let text_repr = [metadata_text.as_str(), ocr_text.as_deref().unwrap_or("")].join("\n");
     let text_tokens = if text_repr.trim().len() >= 20 {
         Some(count_tokens(text_repr.trim(), profile).tokens)
@@ -109,17 +125,25 @@ pub fn plan_image(name: &str, bytes: &[u8], profile: ModelProfile, run_ocr: bool
                 advice.push(format!(
                     "Resize to {}x{} before sending: ~{} → ~{} GPT vision tokens, diagram text stays readable.",
                     r.width, r.height, gpt.tokens, r.gpt_tokens));
+            } else {
+                // GPT tiling can make 1568 cost the same as the
+                // original; never claim a saving that isn't there.
+                advice.push(format!(
+                    "Resize to {}x{} for the 1568 long-side cap (Claude/readability); GPT tiling estimate is unchanged (~{} tokens).",
+                    r.width, r.height, gpt.tokens));
             }
         }
     }
-    if ocr_text.is_none() && metadata_text.trim().is_empty() {
-        advice.push("No embedded/OCR text found. Install tesseract for local OCR (eng+urd), or send the resized image.".into());
+    if ocr_status == "missing" {
+        advice.push("WARNING ocr_missing: tesseract not installed — image text was NOT read and this image will NOT be indexed (no placeholder). Install tesseract (eng+urd) or the bundled OCR pack.".into());
+    } else if ocr_text.is_none() && metadata_text.trim().is_empty() {
+        advice.push("No embedded/OCR text found. Send the resized image to a vision model instead.".into());
     }
     advice.push("Estimates are labelled per family; only the text token count uses your selected profile.".into());
     ImagePlan {
         name: name.to_string(), format: fmt.to_string(), width: w, height: h,
         bytes: bytes.len(), estimates, resize_options: options, recommended,
-        metadata_text, ocr_text, text_tokens, advice,
+        metadata_text, ocr_text, ocr_status, text_tokens, advice,
     }
 }
 
@@ -161,8 +185,9 @@ mod tests {
         assert!(plan.estimates.iter().all(|e| !e.exact));
         assert!(plan.text_tokens.unwrap() < 60);
         let rec = plan.recommended.unwrap();
-        assert!(rec.width.max(rec.height) >= 1024);
-        assert!(rec.gpt_tokens < plan.estimates[0].tokens);
+        assert_eq!(rec.width.max(rec.height), RECOMMENDED_LONG_SIDE);
+        assert!(rec.gpt_tokens <= plan.estimates[0].tokens);
+        assert!(!plan.advice.iter().any(|a| a.contains("→") && rec.gpt_tokens >= plan.estimates[0].tokens), "{:?}", plan.advice);
         assert!(plan.advice.iter().any(|a| a.contains("far cheaper")));
     }
     #[test]
