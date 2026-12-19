@@ -1,10 +1,18 @@
 name: Release
 
-# Builds the Windows installer, foldmark.exe, Android APK and source zip,
-# then creates (or updates) the GitHub release. Triggered by pushing the
-# release-notes file, by a v* tag, or manually.
+# Builds the Windows installer, foldmark.exe, Android APK, source zip and
+# Linux/macOS tarballs, then creates (or updates) the GitHub release.
+# Triggered by pushing the release-notes file, by a v* tag, or manually.
 # packaging/release-workflow.yml is the mirror copy; keep both identical
-# (consistency gate checks version/tag/gate/curl in both).
+# (consistency gate checks version/tag/gate/curl in both, and requires the
+# two files to be byte-identical once this mirror is synced to
+# .github/workflows/release.yml by the repo owner).
+#
+# Linux is a static x86_64 musl build (no glibc version floor). macOS
+# arm64 + x86_64 tarballs are ad-hoc signed only: NOT Developer ID signed
+# and NOT notarized, so Gatekeeper will warn on first launch. That is
+# stated honestly here and in packaging/README.md; do not claim otherwise.
+# Prepared with AI assistance; the maintainer reviews and syncs this file.
 on:
   push:
     branches: [main]
@@ -22,7 +30,118 @@ env:
   TAG: "v10.2.1"
 
 jobs:
+  # Linux + macOS CLI tarballs. The crate graph has zero external/native
+  # dependencies, so musl static linking and the macOS x86_64 cross-build
+  # from an arm64 runner need no extra C libraries. The release job
+  # `needs` this job: a failed tarball blocks publishing rather than
+  # shipping a release that silently lacks Linux/macOS assets.
+  unix-binaries:
+    name: unix (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 = arm64 runner (macos-14 was retired 2026-11-02).
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            smoke: true
+          - platform: macos-arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            smoke: true
+          # Cross-built on the arm64 runner: no Intel runner needed.
+          # Not smoke-run here (wrong arch for the runner); `file` and
+          # codesign verification below still check the artifact.
+          - platform: macos-x86_64
+            runner: macos-15
+            target: x86_64-apple-darwin
+            smoke: false
+    env:
+      # Big Sur floor for both Mac arches, so the runner SDK cannot
+      # silently raise the minimum macOS version. Ignored on Linux.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release identity guard
+        shell: bash
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ] && [ "${{ github.ref_name }}" != "$TAG" ]; then
+            echo "Refusing: tag ${{ github.ref_name }} != $TAG (would publish $VERSION assets under a wrong tag)"; exit 1
+          fi
+          if [ "${{ github.ref_type }}" = "branch" ] && [ "${{ github.ref_name }}" != "main" ]; then
+            echo "Refusing: release from branch ${{ github.ref_name }}, not main"; exit 1
+          fi
+
+      - name: Install musl tools (Linux only)
+        if: matrix.platform == 'linux-x86_64'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Build foldmark (${{ matrix.target }})
+        run: cargo build --release -p foldmark --target ${{ matrix.target }}
+
+      - name: Package tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="target/${{ matrix.target }}/release/foldmark"
+          test -x "$BIN"
+          file "$BIN"
+          if [ "${{ matrix.platform }}" = "linux-x86_64" ]; then
+            # Static musl: must not depend on the host glibc at all.
+            # musl rustc emits a static PIE: `file` says "static-pie
+            # linked", not "statically linked" (verified locally).
+            file "$BIN" | grep -Eq "statically linked|static-pie linked" || {
+              echo "FAIL: Linux binary is not statically linked"; exit 1; }
+          fi
+          case "${{ matrix.platform }}" in
+            macos-*)
+              # Ad-hoc signature only (free, no Developer ID): lets the
+              # binary run locally after the user clears quarantine, but
+              # is NOT notarization and Gatekeeper will still warn.
+              codesign --force --sign - "$BIN"
+              codesign --verify --verbose=2 "$BIN"
+              ;;
+          esac
+          STAGE="foldmark-studio-$VERSION-${{ matrix.platform }}"
+          mkdir -p "dist/$STAGE"
+          cp "$BIN" "dist/$STAGE/foldmark"
+          chmod +x "dist/$STAGE/foldmark"
+          cp README.md LICENSE "dist/$STAGE/"
+          tar -czf "dist/$STAGE.tar.gz" -C dist "$STAGE"
+          rm -rf "dist/$STAGE"
+          ls -lh dist/
+
+      - name: Smoke test (native arch only)
+        if: matrix.smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARBALL="dist/foldmark-studio-$VERSION-${{ matrix.platform }}.tar.gz"
+          SMOKE="$(mktemp -d)"
+          tar -xzf "$TARBALL" -C "$SMOKE"
+          BIN="$SMOKE/foldmark-studio-$VERSION-${{ matrix.platform }}/foldmark"
+          "$BIN" --version
+          "$BIN" --help >/dev/null
+          echo "smoke OK: $TARBALL"
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: foldmark-${{ matrix.platform }}
+          path: dist/foldmark-studio-${{ env.VERSION }}-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   release:
+    needs: unix-binaries
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +162,7 @@ jobs:
         run: cargo test --release
 
       - name: Install MinGW + NSIS
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 nsis
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nsis cmake
 
       - name: Add Rust targets
         run: rustup target add x86_64-pc-windows-gnu wasm32-unknown-unknown
@@ -56,10 +175,26 @@ jobs:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: cargo build --release -p foldmark --target x86_64-pc-windows-gnu
 
+      # Bundled OCR pack: tesseract 5.3.4 + tessdata_fast eng/urd,
+      # cross-compiled static from SHA-256-pinned sources. Ships as
+      # a separate zip asset AND as the installer's default-on OCR
+      # component (hash-verified by Foldmark at runtime).
+      - name: Build OCR pack (tesseract eng+urd, pinned sources)
+        run: |
+          mkdir -p dist
+          bash tools/build-ocr-pack-windows.sh dist
+
       - name: Build Windows installer
         run: |
           mkdir -p dist
-          makensis packaging/windows/foldmark.nsi
+          # Real EstimatedSize for Add/Remove Programs: exe + docs +
+          # launcher + uninstaller headroom, in KB (never a stale guess).
+          EXE_KB=$(( $(stat -c%s target/x86_64-pc-windows-gnu/release/foldmark.exe) / 1024 ))
+          ESTIMATED_SIZE_KB=$(( EXE_KB + 512 ))
+          OCR_KB=$(( $(du -sb dist/ocr-pack/ocr | cut -f1) / 1024 ))
+          ESTIMATED_SIZE_KB=$(( ESTIMATED_SIZE_KB + OCR_KB ))
+          echo "installer EstimatedSize: ${ESTIMATED_SIZE_KB} KB (exe ${EXE_KB} KB + OCR pack ${OCR_KB} KB)"
+          makensis -DESTIMATED_SIZE_KB=$ESTIMATED_SIZE_KB -DOCR_DIR=../../dist/ocr-pack packaging/windows/foldmark.nsi
           cp target/x86_64-pc-windows-gnu/release/foldmark.exe dist/
 
       - name: Set up JDK 17
@@ -97,10 +232,25 @@ jobs:
           bash tools/eval-gate.sh
           node packaging/demo-regression.mjs
 
+      - name: Download Linux/macOS tarballs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: foldmark-*
+          merge-multiple: true
+          path: dist
+
       - name: Source zip + checksums
         run: |
           git archive --format=zip --prefix="foldmark-studio-10.2.1/" -o dist/foldmark-studio-10.2.1-source.zip HEAD
-          cd dist && sha256sum Foldmark-Studio-10.2.1-Setup.exe foldmark.exe foldmark-studio-10.2.1.apk foldmark-studio-10.2.1-source.zip foldmark-minilm-l6-v2.fmpack foldmark-multilingual-l12.fmpack > SHA256SUMS.txt
+          # All three Unix tarballs must be present before checksumming;
+          # a missing one fails here instead of shipping without it.
+          for asset in \
+            foldmark-studio-10.2.1-linux-x86_64.tar.gz \
+            foldmark-studio-10.2.1-macos-arm64.tar.gz \
+            foldmark-studio-10.2.1-macos-x86_64.tar.gz; do
+            test -s "dist/$asset" || { echo "FAIL: missing dist/$asset"; exit 1; }
+          done
+          cd dist && sha256sum Foldmark-Studio-10.2.1-Setup.exe foldmark.exe foldmark-studio-10.2.1.apk foldmark-studio-10.2.1-source.zip foldmark-minilm-l6-v2.fmpack foldmark-multilingual-l12.fmpack foldmark-studio-10.2.1-linux-x86_64.tar.gz foldmark-studio-10.2.1-macos-arm64.tar.gz foldmark-studio-10.2.1-macos-x86_64.tar.gz foldmark-ocr-eng-urd-windows-x64.zip > SHA256SUMS.txt
           ls -la
 
       - name: Budget gate (sizes, zero-permission APK, packs not bundled)
@@ -111,9 +261,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release upload "$TAG" dist/*.exe dist/*.apk dist/*.zip dist/*.tar.gz dist/*.fmpack dist/SHA256SUMS.txt --clobber
             gh release edit "$TAG" --title "Foldmark Studio 10.2.1" --notes-file documentation/release-10.2.1.md
           else
-            gh release create "$TAG" dist/* --title "Foldmark Studio 10.2.1" --notes-file documentation/release-10.2.1.md
+            gh release create "$TAG" dist/*.exe dist/*.apk dist/*.zip dist/*.tar.gz dist/*.fmpack dist/SHA256SUMS.txt --title "Foldmark Studio 10.2.1" --notes-file documentation/release-10.2.1.md
           fi
           gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[].name]}'
+
+      # Publish-order guard: only after the release exists may docs/Pages
+      # call this version current. Fails (curl --fail) if the tag page or
+      # installer asset is not actually live yet.
+      - name: Publish-order guard (release tag + asset live)
+        run: bash tools/check-publish-order.sh --version "$VERSION"
