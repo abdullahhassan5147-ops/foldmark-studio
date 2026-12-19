@@ -1,4 +1,4 @@
-// Foldmark Studio VS Code extension — ALPHA (10.0 surfaces).
+// Foldmark Studio VS Code extension — ALPHA.
 // Thin by design: intelligence lives in the local `foldmark` CLI. Shells out
 // with execFile (no shell; goals are single arguments), copies the cited
 // package, and surfaces the Proof Mode receipt (tokens_saved / masked /
@@ -70,7 +70,7 @@ function runFoldmark(args, cwd) {
         if (err) {
           reject(new Error(err.code === "ENOENT"
             ? `Could not find the foldmark binary ("${binary}"). Install Foldmark ` +
-              'Studio 10.0, then set "foldmark.binaryPath" if it is not on your PATH.'
+              'Studio 10.2, then set "foldmark.binaryPath" if it is not on your PATH.'
             : (stderr || err.message || "foldmark failed").trim()));
           return;
         }
@@ -245,7 +245,7 @@ async function openSupport() {
     "https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml"));
   vscode.window.showInformationMessage(
     "Support opens GitHub Issues — they are public, so no passwords or " +
-    "private code. Complaints are checked every few hours and answered.");
+    "private code. Complaints are checked regularly (aim: every few hours; best-effort).");
 }
 
 function activate(context) {

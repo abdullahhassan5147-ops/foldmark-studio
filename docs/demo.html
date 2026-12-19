@@ -217,12 +217,10 @@ footer .spacer{flex:1}
   font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
 .lang-btn:hover{border-color:var(--muted);color:var(--ink)}
 .lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
-  border-radius:6px;padding:18px 20px;margin:0 0 30px}
-  color:var(--muted);margin:0 0 10px;padding:0}
-.tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  padding:14px 16px;cursor:pointer;min-height:44px}
-  text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
-.tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
+.onboard{border:1px solid var(--rule);border-radius:6px;padding:18px 20px;margin:0 0 30px}
+.onboard ol{color:var(--muted);margin:0 0 10px;padding-inline-start:20px}
+.stamp{text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
+.pack-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
 .receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
   padding:16px 18px;margin:18px 0 4px}
 .receipt h3{font:600 16px var(--serif);margin:0 0 4px}
@@ -255,7 +253,6 @@ footer .spacer{flex:1}
 [dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
 [dir="rtl"] .contents ol{padding-right:0}
 @media (max-width:640px){
-  .tier-grid{grid-template-columns:1fr}
   .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .doors{grid-template-columns:1fr}
   [dir="rtl"] section.block{padding-right:0}
@@ -303,12 +300,12 @@ footer .spacer{flex:1}
    margin line. Rust stays rationed to margin notes. No gradients (the
    meter's tick marks aside), no glass, no emoji, no floating cards. */
 h1,h2,h3,.wordmark{text-wrap:balance}
-p,li,.lede,.sec-sub,.tier-note{text-wrap:pretty}
+p,li,.lede,.sec-sub,.pack-note{text-wrap:pretty}
 a.btn,.btn{text-decoration:none}
 .btn:hover{text-decoration:none}
 ::selection{color:var(--ink)}
 :focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
-  white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
+.stamp{display:inline-block;white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
 .modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
 [dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
 .receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -426,7 +423,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
           <li class="pack-row"><b>Multilingual Urdu + English</b><span class="stamp optional">Optional · 42.5 MB</span>
             <span class="desc">Urdu script, Roman Urdu and English in one meaning space; vocabulary pruned to Latin + Arabic-Urdu scripts. New in 10.0.</span></li>
         </ul>
-        <p class="tier-note">Packs are a ledger list, not tiers. Nothing downloads from this page; install a pack with <code>foldmark pack install &lt;file&gt;</code>.</p>
+        <p class="pack-note">Packs are a ledger list, not tiers. Nothing downloads from this page; install a pack with <code>foldmark pack install &lt;file&gt;</code>.</p>
 
       <div class="row-actions">
         <a class="btn" href="#goal" data-i18n="start-goal">Write the goal</a>
@@ -445,7 +442,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
     <section class="block" aria-labelledby="folder-h">
       <span class="sec-no" aria-hidden="true">1.</span>
       <h2 class="sec" id="folder-h" data-i18n="sample-folder">The sample folder</h2>
-      <p class="sec-sub">Seven documents a small studio might actually have — decisions, code,
+      <p class="sec-sub">Ten documents a small studio might actually have — decisions, code,
         a budget, meeting notes. Open any of them to read the source the citations point into.</p>
       <div class="folder" id="folder"></div>
       <p class="folder-total" id="folder-total"></p>
@@ -814,11 +811,12 @@ const STOP = new Set(("the a an and or of to in is are was were be been for on w
   "what why how when where which who whom do does did can could should would we our you your i me my " +
   "if then than so such into from about over under more most other some any no not only own same too very").split(" "));
 function stem(w){
+  if(!/^[a-z]+$/.test(w)) return w;
   return w.replace(/(ing|edly|ed|es|s)$/, m => w.length - m.length >= 3 ? "" : m)
           .replace(/ies$/, "y");
 }
 function terms(text){
-  return (text.toLowerCase().match(/[a-z0-9]+/g) || [])
+  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
     .filter(w => w.length > 2 && !STOP.has(w)).map(stem);
 }
 const DF = new Map();
@@ -961,7 +959,7 @@ function budgetHint(){
 }
 function profileNote(){
   const sel = $("model-profile");
-  const margin = Number(sel.options[sel.selectedIndex].dataset.margin) || 8;
+  const margin = Number.isFinite(Number(sel.options[sel.selectedIndex].dataset.margin)) ? Number(sel.options[sel.selectedIndex].dataset.margin) : 15;
   const requested = Number(budgetEl.value) || 900;
   const effective = Math.max(100, Math.floor(requested * (1 - margin / 100)));
   $("profile-note").textContent =
@@ -1014,7 +1012,10 @@ document.querySelectorAll(".modes button[data-mode]").forEach(btn => {
   });
 });
 function assembleMode(mode, budget){
-  const header = `# Foldmark ${mode} package (sample demo)\nBudget: ${fmt(budget)} tokens (estimated)\n` +
+  const header = `# Foldmark ${mode} package (sample demo)\n` +
+    (mode === "convert"
+      ? `Complete conversion — nothing dropped; budget ${fmt(budget)} tokens shown for scale and exceeded by design if the folder is larger.\n`
+      : `Budget: ${fmt(budget)} tokens (estimated)\n`) +
     "Cite passages inline as [n]. Say plainly where evidence runs out.\n";
   const footer = "\n— Assembled locally in your browser by the Foldmark sample demo. Nothing was uploaded.";
   const overhead = estTokens(header + footer) + 12;
@@ -1036,7 +1037,7 @@ function assembleMode(mode, budget){
       if(bestI < 0) break;
       const cand = pool.splice(bestI,1)[0];
       const cost = cand.chunk.tokens + 14;
-      if(used + cost > budget && chosen.length){
+      if(used + cost > budget){
         omitted.push({r:{chunk:cand.chunk,score:bestGain,matched:[],headingHits:[],phraseHit:false},
                       reason:"would have crossed the budget; lower coverage per token"});
         continue;
@@ -1145,21 +1146,23 @@ function run(){
   }
   const requested = Math.max(100, Number(budgetEl.value) || 900);
   const profileSel = $("model-profile");
-  const margin = Number(profileSel.options[profileSel.selectedIndex].dataset.margin) || 8;
+  const margin = Number.isFinite(Number(profileSel.options[profileSel.selectedIndex].dataset.margin)) ? Number(profileSel.options[profileSel.selectedIndex].dataset.margin) : 15;
   const budget = Math.max(100, Math.floor(requested * (1 - margin / 100)));
-  lastGoalWords = goal.toLowerCase().match(/[a-z0-9]+/g) || [];
+  lastGoalWords = goal.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   const t0 = performance.now();
   const r = fmMode === "goal" ? assemble(goal, budget) : assembleMode(fmMode, budget);
   const ms = Math.max(1, Math.round(performance.now() - t0));
   lastPackage = r.pkg;
   note.textContent = ""; note.className = "note";
 
-  const pct = Math.min(100, Math.round(r.used / r.budget * 100));
+  const pct = Math.round(r.used / r.budget * 100);
   $("meter-used").textContent = fmt(r.used) + " tokens";
-  $("meter-of").textContent = "of " + fmt(r.budget) + " budget · " + pct +
-    "% · estimated, as in the real app";
-  $("meter").setAttribute("aria-valuenow", pct);
-  $("meter-fill").style.width = pct + "%";
+  $("meter-of").textContent = "of " + fmt(r.budget) + " budget · " + pct + "%" +
+    (pct > 100 ? " — over budget by design (complete conversion; nothing dropped)" : "") +
+    " · estimated, as in the real app";
+  $("meter").setAttribute("aria-valuenow", Math.min(100, pct));
+  $("meter").setAttribute("aria-valuetext", pct + "% of budget" + (pct > 100 ? ", over budget by design" : ""));
+  $("meter-fill").style.width = Math.min(100, pct) + "%";
   $("manifest").innerHTML =
     `<span>Assembled in <b>${ms} ms</b>, in this tab</span>` +
     `<span><b>${r.included.length}</b> passages in · <b>${r.omitted.length}</b> set aside · ` +
@@ -1273,7 +1276,7 @@ var UR = {
  "tier-smart-desc":"اختیاری ماڈل پیک (تقریباً 25–40 MB) الگ سے ڈاؤن لوڈ ہوگا۔ اس صفحے میں شامل نہیں، اور کور اس کے بغیر بھی کام کرتا ہے۔",
  "tier-pro-desc":"اختیاری بڑا پیک (کثیر لسانی/OCR، تقریباً 120–180 MB) الگ سے ڈاؤن لوڈ ہوگا۔ شامل نہیں۔",
  "onboard-h":"ایک منٹ سے کم میں پہلا پیکج",
- "onboard-1":"درجہ منتخب کریں (کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں)۔",
+ "onboard-1":"کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں۔ پیک اختیاری ہیں۔",
  "onboard-2":"فولڈر منتخب کریں، یا نمونہ فولڈر استعمال کریں۔",
  "onboard-3":"ایک مقصد لکھیں، بجٹ مقرر کریں، اور رسید سمیت حوالہ جات والا پیکج حاصل کریں۔",
  "start-folder":"فولڈر سے شروع کریں","start-goal":"مقصد لکھیں","dismiss":"ٹھیک ہے، چھپائیں",

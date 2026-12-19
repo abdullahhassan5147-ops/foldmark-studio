@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Foldmark 10.0 budget gate — resource discipline without size panic.
+# Foldmark budget gate — resource discipline without size panic.
 #
 # Abdullah 2026-12-19: usability first, go big if needed, try stay
 # under 10-20 MB total. Budgets: installer/APK/exe <= 20 MiB soft ceiling,
 # Core complete offline; Optional packs are separate downloads and must
 # never be bundled into Core artifacts. This gate checks what exists in
 # dist/ (and the repo surfaces) and fails loudly on regressions.
-# Missing artifacts are reported as SKIP, not silently passed, so a
-# release run that forgot the APK cannot look green.
+# Missing release artifacts FAIL by default. For a dev-only surface
+# check set FM_BUDGET_ALLOW_MISSING=1 (explicitly NOT a release pass).
 #
 # Usage:  bash packaging/budget-gate.sh [dist-dir]
 # Waive a specific check with a reason, e.g.:
@@ -28,12 +28,17 @@ WAIVE="${FM_BUDGET_WAIVE:-}"
 FAIL=0
 
 note() { printf '%s\n' "$*"; }
-waived() { case ",$WAIVE," in *",$1:"*|*",$1,"*) return 0;; *) return 1;; esac; }
+waived() { case ",$WAIVE," in *",$1:"?*) return 0;; *) return 1;; esac; }
 
 check_size() { # name path max
   local name="$1" path="$2" max="$3"
   if [ ! -f "$path" ]; then
-    note "SKIP  $name — not present ($path)"
+    if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
+      note "SKIP  $name — not present ($path) [dev allowance, not a release pass]"
+    else
+      note "FAIL  $name — missing release artifact ($path)"
+      FAIL=1
+    fi
     return
   fi
   local size
@@ -50,7 +55,14 @@ check_size() { # name path max
 
 check_absent() { # name pattern files...
   local name="$1" pattern="$2"; shift 2
-  if grep -RIn -- "$pattern" "$@" >/dev/null 2>&1; then
+  local _f; for _f in "$@"; do
+    if [ ! -e "$_f" ]; then note "FAIL  $name — path missing: $_f"; FAIL=1; return; fi
+  done
+  grep -RIn -- "$pattern" "$@" >/dev/null 2>&1; local _rc=$?
+  if [ "$_rc" -gt 1 ]; then
+    note "FAIL  $name — grep error (rc=$_rc)"; FAIL=1; return
+  fi
+  if [ "$_rc" -eq 0 ]; then
     if waived "$name"; then
       note "WAIVED $name — pattern present (waiver: $WAIVE)"
     else
@@ -70,6 +82,9 @@ check_size exe       "$DIST/foldmark.exe"                       "$MAX_EXE"
 check_size ui-html   "$ROOT/ui/index.html"                      "$MAX_HTML"
 check_size site-html "$ROOT/docs/index.html"                    "$MAX_HTML"
 check_size demo-html "$ROOT/docs/demo.html"                     "$MAX_HTML"
+check_size mobile-html "$ROOT/mobile/index.html"               "$MAX_HTML"
+check_size source-zip "$DIST/foldmark-studio-$VERSION-source.zip" 52428800
+check_size sha256sums "$DIST/SHA256SUMS.txt" 1048576
 
 # Correct loopback only (a wrong-loopback typo shipped in surfaces once).
 check_absent loopback-typo "128\.0\.0\.1" \
@@ -115,15 +130,24 @@ AAPT2="$(command -v aapt2 || true)"
 if [ -z "$AAPT2" ] && [ -n "${ANDROID_HOME:-}" ]; then
   AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort | tail -n 1)
 fi
-if [ -f "$APK" ] && [ -n "$AAPT2" ] && [ -x "$AAPT2" ]; then
-  if "$AAPT2" dump permissions "$APK" | grep -q "uses-permission"; then
+if [ -f "$APK" ]; then
+  if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
+    note "FAIL  apk-permissions — aapt2 not available to verify zero permissions"
+    FAIL=1
+  elif ! PERMS_OUT="$("$AAPT2" dump permissions "$APK")"; then
+    note "FAIL  apk-permissions — aapt2 dump permissions failed"
+    FAIL=1
+  elif printf '%s' "$PERMS_OUT" | grep -q "uses-permission"; then
     note "FAIL  apk-permissions — APK declares permissions; must be zero"
     FAIL=1
   else
     note "PASS  apk-permissions — zero permissions"
   fi
+elif [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
+  note "SKIP  apk-permissions — APK not present [dev allowance]"
 else
-  note "SKIP  apk-permissions — APK or aapt2 not available here"
+  note "FAIL  apk-permissions — APK missing"
+  FAIL=1
 fi
 
 # The MiniLM smart pack ships as a SEPARATE optional asset (9.1), never
@@ -139,7 +163,12 @@ if [ -f "$PACK" ]; then
     FAIL=1
   fi
 else
-  note "SKIP  smart-pack — pack asset not present"
+  if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
+    note "SKIP  smart-pack — pack asset not present [dev allowance]"
+  else
+    note "FAIL  smart-pack — pack asset missing (release asset)"
+    FAIL=1
+  fi
 fi
 
 # Multilingual pack: separate optional asset, pinned hash/size (10.0).
@@ -154,8 +183,22 @@ if [ -f "$MPACK" ]; then
     FAIL=1
   fi
 else
-  note "SKIP  multilingual-pack — pack asset not present"
+  if [ "${FM_BUDGET_ALLOW_MISSING:-}" = "1" ]; then
+    note "SKIP  multilingual-pack — pack asset not present [dev allowance]"
+  else
+    note "FAIL  multilingual-pack — pack asset missing (release asset)"
+    FAIL=1
+  fi
 fi
+
+# Packs must never be bundled inside Core artifacts.
+for _art in "$DIST/Foldmark-Studio-$VERSION-Setup.exe" "$DIST/foldmark.exe" "$APK"; do
+  if [ -f "$_art" ] && grep -a -q "foldmark-minilm-l6-v2.fmpack\|foldmark-multilingual-l12.fmpack" "$_art"; then
+    note "FAIL  pack-not-bundled — pack filename found inside $_art"
+    FAIL=1
+  fi
+done
+note "PASS  pack-not-bundled (checked present core artifacts)"
 
 # No tier picker in shipped surfaces (packs are a ledger list, 10.0).
 check_absent tier-picker 'name="fm-tier"' "$ROOT/ui" "$ROOT/docs" "$ROOT/mobile"
@@ -164,4 +207,4 @@ if [ "$FAIL" -ne 0 ]; then
   note "Budget gate FAILED. Fix it, or waive explicitly with FM_BUDGET_WAIVE=name:reason."
   exit 1
 fi
-note "Budget gate passed (skips listed above are not passes)."
+note "Budget gate passed."

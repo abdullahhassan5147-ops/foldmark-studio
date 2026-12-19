@@ -12,7 +12,7 @@ under a minute to install and under a minute to a first cited package.
 | [Browser bookmarklet](bookmarklet.md) | Copies page title, URL, date, estimated tokens and your selection as Markdown to save into an indexed folder. | Works today; clipboard only |
 | [Obsidian plugin](obsidian-plugin/README.md) | Desktop plugin: index vault, goal package saved as a note + copied, receipt shown. | 0.2.0, install from source; not in Community Plugins |
 | [Obsidian workflow](obsidian.md) | Index your vault, export packages as plain Markdown notes (`foldmark goal --out`). | Works today; no plugin needed |
-| Android share sheet / widget | "Share to Foldmark" target + quick-goal widget in the Android app. | In the 10.1 APK; zero permissions |
+| Android share sheet / widget | "Share to Foldmark" target + quick-goal widget in the Android app. | In the Android APK; zero permissions |
 
 Also built into Foldmark itself (see the main documentation): an **MCP
 server** (`foldmark mcp`) for AI agents and editors (Cursor/Windsurf/

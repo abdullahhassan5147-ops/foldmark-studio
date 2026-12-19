@@ -160,7 +160,7 @@ triggers the workflow, which tests, builds the Windows installer,
 |---|---|
 | `Foldmark-Studio-10.2.0-Setup.exe` | NSIS (`packaging/windows/foldmark.nsi`, default VERSION 10.2.0) |
 | `foldmark.exe` | `cargo build --release -p foldmark --target x86_64-pc-windows-gnu` (static CRT) |
-| `foldmark-studio-10.2.0.apk` | `bash android/build-apk.sh` (versionCode 1010, zero permissions, debug-signed) |
+| `foldmark-studio-10.2.0.apk` | `bash android/build-apk.sh` (versionCode 1020, zero permissions, debug-signed) |
 | `foldmark-studio-10.2.0-source.zip` | `git archive --format=zip --prefix="foldmark-studio-10.2.0/" HEAD` |
 | `foldmark-minilm-l6-v2.fmpack` | Optional English pack, pinned hash |
 | `foldmark-multilingual-l12.fmpack` | Optional Urdu+English pack, pinned hash |

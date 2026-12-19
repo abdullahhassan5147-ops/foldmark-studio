@@ -1,13 +1,15 @@
-# Foldmark 10.2 plan — Browser integration and seamless AI integration
+# Browser integration plan (originally 10.2; carried to 10.3)
 
-Status: prepared 2026-12-19 after the 10.1 consistency audit. No half-built
+Status: prepared 2026-12-19 after the 10.1 consistency audit. 10.2 shipped
+as Processing Intelligence instead; this plan's unchecked acceptance
+criteria are the 10.3 gate. No half-built
 features: every item ships only when its acceptance criteria pass, or it is
 labelled experimental with the gap stated.
 
 ## Why this next
 10.1 proved reliability (math preservation 99.95%, tests 67/67, failures
 published). The adoption bottleneck is friction at the moment of use:
-students live in ChatGPT/Gemini/Claude tabs. 10.2 puts Foldmark there.
+students live in ChatGPT/Gemini/Claude tabs. This puts Foldmark there.
 
 ## Scope
 1. **Extension verified in real sites** (ChatGPT, Gemini, Claude, Muse):

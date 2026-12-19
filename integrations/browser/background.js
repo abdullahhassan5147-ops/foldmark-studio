@@ -1,4 +1,4 @@
-// Foldmark browser extension (MV3, 10.1 workflow) — background service worker.
+// Foldmark browser extension (MV3) — background service worker.
 // Deliberately minimal: the keyboard command clips the selection (or page
 // title/URL) from the ACTIVE tab into extension storage. Packaging, preview,
 // approval and insert all live in the popup. No host access to arbitrary

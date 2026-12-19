@@ -1,0 +1,47 @@
+{
+  "_comment": "Single source for cross-surface contracts. tools/check-consistency.py verifies code and surfaces against this file; change values here AND in code, or the gate fails.",
+  "version": "10.2.0",
+  "version_code": 1020,
+  "profiles": {
+    "generic": {
+      "margin_pct": 15,
+      "exact": false
+    },
+    "gpt-o200k": {
+      "margin_pct": 0,
+      "exact": true
+    },
+    "gpt-cl100k": {
+      "margin_pct": 0,
+      "exact": true
+    },
+    "claude": {
+      "margin_pct": 12,
+      "exact": false
+    },
+    "gemini": {
+      "margin_pct": 10,
+      "exact": false
+    },
+    "llama": {
+      "margin_pct": 12,
+      "exact": false
+    }
+  },
+  "packs": {
+    "foldmark-minilm-l6-v2.fmpack": {
+      "model_id": "all-minilm-l6-v2-int8",
+      "bytes": 23252641,
+      "sha256": "deb41cf53184d934520db54577187ea582c1aadb101b32ed95dc359a2e9e8164",
+      "mb_label": "23.3 MB"
+    },
+    "foldmark-multilingual-l12.fmpack": {
+      "model_id": "paraphrase-multilingual-minilm-l12-v2-pruned-int8",
+      "bytes": 42550799,
+      "sha256": "507a1ddd92ddb567e196365fd5453880c106af2736e9b9acaf92fc354ecb1d33",
+      "mb_label": "42.5 MB"
+    }
+  },
+  "support_promise": "Complaints are checked regularly (aim: every few hours), verified, and genuine problems fixed as soon as possible; this is a best-effort aim, not a guaranteed response time.",
+  "demo_documents": 10
+}

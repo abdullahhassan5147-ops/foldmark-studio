@@ -12,7 +12,7 @@ without this.
 
 ## Install from source
 
-1. Install Foldmark Studio 10.1 (the `foldmark` binary must be on PATH, or set
+1. Install Foldmark Studio 10.2 (the `foldmark` binary must be on PATH, or set
    its path in plugin settings).
 2. Copy this folder to `<vault>/.obsidian/plugins/foldmark-studio/`
    (contains `manifest.json`, `main.js`, `styles.css`).

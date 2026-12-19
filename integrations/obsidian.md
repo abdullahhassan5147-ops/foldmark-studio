@@ -1,6 +1,6 @@
 # Foldmark + Obsidian
 
-Foldmark 9.0 adds an **Obsidian plugin skeleton** ([obsidian-plugin/](obsidian-plugin/README.md),
+Foldmark includes an **Obsidian plugin** ([obsidian-plugin/](obsidian-plugin/README.md),
 desktop-only, install from source, not in Community Plugins yet) — and for
 the core workflow it doesn't need one. An Obsidian vault is just a folder of Markdown files, and
 Foldmark indexes folders of Markdown files. This page documents the two

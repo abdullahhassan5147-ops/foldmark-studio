@@ -16,11 +16,12 @@ afterthought.
 
 1. **Add sources** — drop/choose text files (read in the popup only), or clip
    the current selection/page. Or switch to daemon mode (below).
-2. **Goal, AI, budget** — the AI choice sets the popup's own local token
-   safety margin (ChatGPT 4%, Claude/Gemini 6%, Muse/other 8%). These are
-   the extension's local-mode margins, not the engine's model profiles
-   (exact GPT 0%, Gemini 10%, Claude/Llama 12%, generic 15% — see
-   documentation/token-accuracy.md). The popup pre-selects
+2. **Goal, AI, budget** — the AI choice sets the token safety margin,
+   the same values as the engine's model profiles (exact GPT 0%,
+   Gemini 10%, Claude/Llama 12%, Muse/other generic 15% — see
+   documentation/token-accuracy.md and contracts.json). Local-mode
+   token counts are still rough estimates; the margin is withheld
+   from the ceiling before assembly. The popup pre-selects
    ChatGPT/Gemini/Claude when the current tab is one of those sites.
 3. **Preview, then approve** — the package, before/after token figures,
    passages in vs removed (with reasons, inside the package), and a

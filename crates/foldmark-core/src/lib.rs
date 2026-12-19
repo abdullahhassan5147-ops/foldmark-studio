@@ -841,6 +841,11 @@ impl Index {
         // passed through to the processor so it does not stat again)
         let mut to_process: Vec<(PathBuf, u64, u64)> = Vec::new();
         let mut reused: Vec<(Document, Vec<Chunk>)> = Vec::new();
+        // Prior versions of changed documents, retained until the run
+        // completes: cancelling must restore them, not delete them
+        // (previously changed docs were dropped before processing and
+        // a cancel lost them from the index entirely).
+        let mut prior_changed: Vec<(Document, Vec<Chunk>)> = Vec::new();
         let mut changed_present = 0usize;
         for (file, &(size, modified)) in files.iter().zip(file_meta.iter()) {
             let path_str = file.to_string_lossy();
@@ -851,13 +856,15 @@ impl Index {
                     continue;
                 }
                 changed_present += 1;
+                prior_changed.push((doc, chunks));
             }
             to_process.push((file.clone(), size, modified));
         }
         // whatever is left in `existing` was deleted (changed files were
-        // already removed from it above and counted separately)
+        // already removed from it above and counted separately). It is
+        // retained until the end so a cancelled run restores prior
+        // state instead of applying deletions it never confirmed.
         stats.removed = existing.len();
-        drop(existing);
 
         for (doc, chunks) in reused {
             self.documents.push(doc);
@@ -946,6 +953,27 @@ impl Index {
             self.skipped_files.retain(|path, _|
                 !under_root(path) || present.contains(path));
         }
+        if opts.cancelled() {
+            // Transactional cancel: restore every prior document under
+            // this root that this run did not successfully reindex
+            // (changed files keep their old version; deletions are
+            // not applied). Newly indexed files stay — they are
+            // complete, not partial.
+            let present: std::collections::HashSet<String> =
+                self.documents.iter().map(|d| d.path.clone()).collect();
+            for (doc, chunks) in prior_changed.into_iter()
+                .chain(existing.into_values())
+            {
+                if !present.contains(&doc.path) {
+                    self.documents.push(doc);
+                    self.chunks.extend(chunks);
+                }
+            }
+            stats.removed = 0;
+        } else {
+            drop(prior_changed);
+            drop(existing);
+        }
         // stable order: documents by path, chunks grouped by document
         self.documents.sort_by(|a, b| a.path.cmp(&b.path));
         let order: FastMap<&str, usize> = self.documents.iter().enumerate()
@@ -955,6 +983,7 @@ impl Index {
         // Rebuild only when the corpus actually changed: a file that
         // was skipped before and is skipped again changes nothing.
         let corpus_changed = stats.indexed > 0 || stats.removed > 0
+            || opts.cancelled()
             || (changed_present > 0 && stats.skipped > 0);
         if corpus_changed || !self.stats_current {
             // IDF changed (or first build): concept vectors are rebuilt
@@ -1317,43 +1346,71 @@ pub fn decompose_query(goal: &str) -> Vec<SubQuery> {
 }
 
 /// Goal intent, for package framing and prerequisite weighting.
+/// Matching is word-boundary based: "example" is not study (exam),
+/// "candidate/update/validate" are not when (date), "however" is not
+/// how-to, "convertible bonds" is not conversion. An explicit
+/// GoalOptions::intent_override always wins over classification.
 pub fn goal_intent(goal: &str) -> &'static str {
     let l = goal.to_ascii_lowercase();
-    // 10.2 Processing Intelligence: intent decides the pipeline.
-    // Conversion/preservation instructions must never be treated as
-    // retrieval queries (calculus export failure: 36565 -> 3007).
-    if ["convert ", "convert this", "transcribe", "extract all", "full text",
-        "complete text", "preserve complete", "preserve everything",
-        "verbatim", "everything in", "entire document", "whole document",
-        "complete document", "export to markdown", "all of it"]
-        .iter().any(|k| l.contains(k)) || l.starts_with("convert") && !l.contains("convertible") {
+    let words: Vec<&str> = l.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty()).collect();
+    let has_word = |ws: &[&str]| words.iter().any(|w| ws.contains(w));
+    let has_phrase = |phrases: &[&str]| {
+        let padded = format!(" {} ", words.join(" "));
+        phrases.iter().any(|p| padded.contains(&format!(" {p} ")))
+    };
+    if has_phrase(&["convert this", "convert the", "convert to", "convert into",
+                    "extract all", "full text", "complete text",
+                    "preserve complete", "preserve everything",
+                    "entire document", "whole document", "complete document",
+                    "export to markdown", "all of it", "everything in"])
+        || has_word(&["convert", "transcribe", "verbatim"])
+            && !has_word(&["convertible"]) {
         "conversion"
-    } else if ["optimise", "optimize", "compress", "shrink", "reduce tokens"]
-        .iter().any(|k| l.contains(k)) {
+    } else if has_word(&["optimise", "optimize", "compress", "shrink"])
+        || has_phrase(&["reduce tokens"]) {
         "optimization"
-    } else if ["summarise", "summarize", "summary", "tl;dr"]
-        .iter().any(|k| l.contains(k)) {
+    } else if has_word(&["summarise", "summarize", "summary"]) || l.contains("tl;dr") {
         "summarization"
-    } else if ["exam", "study", "revise", "revision", "prepare me", "quiz"]
-        .iter().any(|k| l.contains(k)) {
+    } else if has_word(&["exam", "exams", "study", "revise", "revision", "quiz"])
+        || has_phrase(&["prepare me"]) {
         "study"
-    } else if ["repository", "codebase", "repo ", "architecture of"]
-        .iter().any(|k| l.contains(k)) {
+    } else if has_word(&["repository", "codebase", "repo"])
+        || has_phrase(&["architecture of"]) {
         "repository"
-    } else if l.contains("compare") || l.contains("difference") || l.contains(" vs ") {
+    } else if has_word(&["compare", "comparison", "difference", "versus", "vs"]) {
         "compare"
-    } else if l.starts_with("why") || l.contains(" why ") {
+    } else if words.first() == Some(&"why") || has_word(&["why"]) {
         "explain-why"
-    } else if l.starts_with("how") || l.contains(" how ") {
+    } else if words.first() == Some(&"how") {
         "how-to"
-    } else if l.starts_with("when") || l.contains("deadline") || l.contains("date") {
+    } else if words.first() == Some(&"when") || has_word(&["deadline", "date"]) {
         "when"
-    } else if l.starts_with("list") || l.contains("what are") {
+    } else if words.first() == Some(&"list") || has_phrase(&["what are"]) {
         "list"
-    } else if l.contains("define") || l.contains("definition") || l.contains("meaning") {
+    } else if has_word(&["define", "definition", "meaning"]) {
         "define"
     } else {
         "explain"
+    }
+}
+
+/// Valid explicit intent overrides (GoalOptions::intent_override).
+pub fn valid_intent(s: &str) -> Option<&'static str> {
+    match s {
+        "conversion" => Some("conversion"),
+        "optimization" => Some("optimization"),
+        "summarization" => Some("summarization"),
+        "study" => Some("study"),
+        "repository" => Some("repository"),
+        "compare" => Some("compare"),
+        "explain-why" => Some("explain-why"),
+        "how-to" => Some("how-to"),
+        "when" => Some("when"),
+        "list" => Some("list"),
+        "define" => Some("define"),
+        "explain" => Some("explain"),
+        _ => None,
     }
 }
 
@@ -1947,6 +2004,9 @@ pub struct GoalOptions {
     pub low_memory: bool,
     /// Cooperative cancellation, checked in the selection loop.
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Explicit intent override (see valid_intent); None = classify.
+    /// A misclassified goal must have a documented recourse.
+    pub intent_override: Option<String>,
 }
 
 impl Default for GoalOptions {
@@ -1955,7 +2015,7 @@ impl Default for GoalOptions {
             budget: 8000, model: "any".into(), pinned: Vec::new(),
             excluded: Vec::new(), already_sent: HashSet::new(), session_id: None,
             dense_query: None, model_profile: None,
-            low_memory: false, cancel: None,
+            low_memory: false, cancel: None, intent_override: None,
         }
     }
 }
@@ -2021,7 +2081,9 @@ impl Index {
         }
         let reserve = 460usize.min(budget / 2); // package header + proof receipt
         let content_budget = budget - reserve;
-        let intent = goal_intent(goal);
+        let intent = opts.intent_override.as_deref()
+            .and_then(valid_intent)
+            .unwrap_or_else(|| goal_intent(goal));
         let conversion = intent == "conversion";
         let pinned_set: HashSet<&str> = opts.pinned.iter().map(|s| s.as_str()).collect();
         let excluded_set: HashSet<&str> = opts.excluded.iter().map(|s| s.as_str()).collect();
@@ -2058,19 +2120,22 @@ impl Index {
         } else if opts.low_memory { 24 } else { 48 };
         let subqueries = decompose_query(goal);
         let mut pool: Vec<usize> = Vec::new();
+        let mut in_pool: HashSet<usize> = HashSet::new();
         let mut extra_why: FastMap<usize, String> = FastMap::default();
         if !pinned_set.is_empty() {
             for (i, c) in self.chunks.iter().enumerate() {
-                if pinned_set.contains(c.id.as_str()) || pinned_set.contains(c.doc_id.as_str()) { pool.push(i); }
+                if pinned_set.contains(c.id.as_str()) || pinned_set.contains(c.doc_id.as_str()) {
+                    if in_pool.insert(i) { pool.push(i); }
+                }
             }
         }
         if preserve_complete || conversion {
             for i in 0..self.chunks.len() {
-                if !pool.contains(&i) { pool.push(i); }
+                if in_pool.insert(i) { pool.push(i); }
             }
         } else {
             for h in hits.iter().take(pool_cap) {
-                if !pool.contains(&h.chunk_index) { pool.push(h.chunk_index); }
+                if in_pool.insert(h.chunk_index) { pool.push(h.chunk_index); }
             }
         }
         // Decomposition: a compound goal's parts each get their own
@@ -2079,7 +2144,7 @@ impl Index {
             for sub in &subqueries {
                 for h in self.search_hits_top(&sub.text, 12) {
                     if pool.len() >= pool_cap + 24 { break; }
-                    if !pool.contains(&h.chunk_index) {
+                    if in_pool.insert(h.chunk_index) {
                         extra_why.insert(h.chunk_index,
                             format!("matches {} of the goal", sub.label));
                         pool.push(h.chunk_index);
@@ -2096,11 +2161,12 @@ impl Index {
                 for neighbour in [ci.wrapping_sub(1), ci + 1] {
                     if neighbour < self.chunks.len()
                         && self.chunk_doc.get(neighbour) == self.chunk_doc.get(ci)
-                        && !pool.contains(&neighbour)
+                        && !in_pool.contains(&neighbour)
                         && pool.len() < pool_cap + 32
                     {
                         extra_why.entry(neighbour).or_insert_with(||
                             "neighbouring context of a top match (parent section)".into());
+                        in_pool.insert(neighbour);
                         pool.push(neighbour);
                     }
                 }
@@ -2118,7 +2184,7 @@ impl Index {
                 if prereq_added >= 6 || pool.len() >= pool_cap + 38 {
                     break;
                 }
-                if pool.contains(&ci) {
+                if in_pool.contains(&ci) {
                     continue;
                 }
                 let heading_lower = chunk.heading.to_ascii_lowercase();
@@ -2134,6 +2200,7 @@ impl Index {
                 if shares {
                     extra_why.insert(ci,
                         "prerequisite/definition for this goal".into());
+                    in_pool.insert(ci);
                     pool.push(ci);
                     prereq_added += 1;
                 }
@@ -2181,6 +2248,49 @@ impl Index {
         let mut alive_count = pool.len();
         let mut max_sim = vec![0.0f64; pool.len()];
         let mut cancelled = false;
+        if preserve_complete {
+            // Source order IS the answer: no MMR scan, no cosine
+            // updates (the old path was O(n^2 * 256) on exactly the
+            // large-corpus conversion it advertised).
+            for ci in 0..self.chunks.len() {
+                if opts.cancel.as_ref()
+                    .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+                    .unwrap_or(false)
+                {
+                    cancelled = true;
+                    warnings.push("goal package cancelled; evidence is partial".into());
+                    break;
+                }
+                let chunk = &self.chunks[ci];
+                let Some(doc) = self.documents.get(self.chunk_doc[ci] as usize)
+                    else { continue };
+                if excluded_set.contains(chunk.id.as_str())
+                    || excluded_set.contains(chunk.doc_id.as_str()) {
+                    omit(&mut omitted, ci, "excluded by you");
+                    continue;
+                }
+                used = used.saturating_add(chunk.tokens.saturating_add(28));
+                if !opts.already_sent.contains(&chunk.content_hash) {
+                    delta_chunks += 1;
+                }
+                let is_pinned = pinned_set.contains(chunk.id.as_str())
+                    || pinned_set.contains(chunk.doc_id.as_str());
+                evidence.push(Evidence {
+                    chunk_id: chunk.id.clone(), doc_id: doc.id.clone(),
+                    title: doc.title.clone(), path: doc.path.clone(),
+                    citation: citation(doc, chunk),
+                    heading: chunk.heading.clone(),
+                    text: chunk.text.clone(), tokens: chunk.tokens,
+                    score: norm_score(ci), pinned: is_pinned,
+                    why: vec!["preserved complete (conversion)".into()],
+                    content_hash: chunk.content_hash.clone(),
+                    masked_count: chunk.masked_count,
+                    injection_flags: injection_flags(&chunk.text),
+                });
+            }
+            alive.iter_mut().for_each(|a| *a = false);
+            alive_count = 0;
+        }
         while alive_count > 0 {
             if opts.cancel.as_ref()
                 .map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
@@ -2289,7 +2399,7 @@ impl Index {
             used = used.saturating_add(cost);
             seen_keys.insert(chunk.content_hash.as_str());
             per_doc[doc_idx] += 1;
-            update_max_sim(self, &pool, &alive, &mut max_sim, ci);
+            if !conversion { update_max_sim(self, &pool, &alive, &mut max_sim, ci); }
             if !opts.already_sent.contains(&chunk.content_hash) { delta_chunks += 1; }
             let mut why = hit_of.get(&ci).map(|h| h.why.clone()).unwrap_or_default();
             if let Some(extra) = extra_why.get(&ci) {
@@ -2452,20 +2562,30 @@ impl Index {
             let count = tokens::count_tokens(&package, profile);
             used_tokens = count.tokens;
             if count.upper_bound > budget {
-                match evidence.iter().rposition(|e| !e.pinned) {
-                    Some(pos) => {
-                        let dropped = evidence.remove(pos);
-                        omitted.insert(0, Omitted {
-                            chunk_id: dropped.chunk_id, title: dropped.title,
-                            citation: dropped.citation, tokens: dropped.tokens,
-                            score: dropped.score,
-                            reason: "over token budget (package overhead)".into(),
-                        });
-                        receipt_tokens = used_tokens;
-                        continue;
-                    }
-                    None => break,
+                // Drop enough trailing non-pinned evidence to cover the
+                // excess in ONE pass (was: drop one, re-render and
+                // re-count the whole package, O(n^2) BPE recounts).
+                let excess = count.upper_bound - budget;
+                let mut freed = 0usize;
+                let mut dropped_any = false;
+                while freed < excess {
+                    let Some(pos) = evidence.iter().rposition(|e| !e.pinned)
+                        else { break };
+                    let dropped = evidence.remove(pos);
+                    freed += dropped.tokens + 28;
+                    dropped_any = true;
+                    omitted.insert(0, Omitted {
+                        chunk_id: dropped.chunk_id, title: dropped.title,
+                        citation: dropped.citation, tokens: dropped.tokens,
+                        score: dropped.score,
+                        reason: "over token budget (package overhead)".into(),
+                    });
                 }
+                if dropped_any {
+                    receipt_tokens = used_tokens;
+                    continue;
+                }
+                break;
             }
             if receipt_tokens == used_tokens { break; }
             receipt_tokens = used_tokens;
@@ -4087,6 +4207,51 @@ mod tests {
                 .collect::<Vec<_>>()));
         assert!(loaded.loaded_from.contains("recovered"), "{}", loaded.loaded_from);
         std::env::remove_var("FOLDMARK_HOME");
+    }
+
+    #[test]
+    fn intent_word_boundaries_and_override() {
+        assert_eq!(goal_intent("give an example"), "explain");
+        assert_eq!(goal_intent("candidate update validate"), "explain");
+        assert_eq!(goal_intent("however does this work"), "explain");
+        assert_ne!(goal_intent("convertible bonds explained"), "conversion");
+        assert_eq!(goal_intent("what is the exam date"), "study");
+        assert_eq!(goal_intent("when is the deadline"), "when");
+        assert_eq!(goal_intent("convert this document completely"), "conversion");
+        // override wins over classification
+        let mut idx = Index::new();
+        idx.add_text_document("a.md", "markdown",
+            "# Alpha\nAlpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau.");
+        let r = idx.goal_with("explain alpha", &GoalOptions {
+            budget: 4000, intent_override: Some("conversion".into()),
+            ..Default::default()
+        });
+        assert_eq!(r.intent, "conversion");
+        assert!(r.warnings.iter().any(|w| w.contains("preserved complete")));
+        // retrieval intent on a small corpus must NOT dump everything
+        let r2 = idx.goal("explain alpha", 4000, "gpt-5", &[], &[]);
+        assert!(!r2.warnings.iter().any(|w| w.contains("preserved complete")));
+    }
+
+    #[test]
+    fn cancelled_reindex_restores_prior_documents() {
+        let dir = sample_dir("cancel-restore");
+        let mut idx = Index::new();
+        idx.index_path(&dir);
+        let before = idx.documents.len();
+        assert!(before >= 3);
+        // change a file, then reindex with cancel already set
+        std::fs::write(dir.join("databases.md"),
+            "# Changed\nCompletely new changed content about sharding and replication factors here.\n").unwrap();
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let stats = idx.index_path_with(&dir, &IndexOptions {
+            low_memory: false, cancel: Some(cancel),
+        });
+        assert!(stats.cancelled);
+        assert_eq!(idx.documents.len(), before,
+            "cancelled reindex must not delete prior documents");
+        assert!(!idx.search_hits("normalization redundancy").is_empty(),
+            "prior version of changed document must survive cancel");
     }
 
     #[test]

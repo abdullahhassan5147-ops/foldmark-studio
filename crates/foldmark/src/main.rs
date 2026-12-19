@@ -1,19 +1,22 @@
-//! Foldmark Studio 10.0 — one binary: CLI, local daemon + UI, MCP server.
+//! Foldmark Studio — one binary: CLI, local daemon + UI, MCP server.
 //!
 //! Three modes: Convert (faithful extraction), Optimize (no-question
 //! token optimisation with measured preservation), Goal (cited
 //! evidence package with Proof Mode receipt + confidence).
 //!
 //! The living context layer under any AI. Everything runs on this machine;
-//! the daemon binds 127.0.0.1 only and there is no account, cloud or
-//! telemetry anywhere in this program.
+//! the daemon binds 127.0.0.1 only AND validates Host/Origin (loopback
+//! binding alone is not a security boundary: any website can POST to
+//! 127.0.0.1, and DNS rebinding can read responses). Cross-origin and
+//! non-loopback-Host requests are refused. There is no account, cloud
+//! or telemetry anywhere in this program.
 
 use foldmark_core::json::Value;
 use foldmark_core::tokens::ModelProfile;
 use foldmark_core::{
     audit_append, audit_count, audit_read, data_dir, doctor, embed, eval, git_context, media, modes,
     now_secs, support, tokens, vault, AuditEntry, GoalOptions, GoalResult, Index,
-    SessionStore, VERSION,
+    IndexOptions, SessionStore, VERSION,
 };
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -23,6 +26,41 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const UI_HTML: &str = include_str!("../../../ui/index.html");
+
+/// Cooperative cancellation for daemon index/goal work. POST
+/// /api/cancel sets both; each operation clears its flag at start.
+/// The cancel endpoint does not take the index mutex, so it works
+/// while an index/goal holds it.
+static INDEX_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static GOAL_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+fn cancel_flag(flag: &'static std::sync::atomic::AtomicBool)
+    -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    // GoalOptions/IndexOptions take an Arc; bridge by mirroring the
+    // static into a fresh Arc at operation start and having
+    // /api/cancel set the statics that a watcher thread mirrors.
+    // Simpler: operations pass this Arc and /api/cancel sets every
+    // registered Arc.
+    let arc = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+        flag.load(std::sync::atomic::Ordering::Relaxed)));
+    if let Ok(mut reg) = CANCEL_REGISTRY.lock() {
+        reg.retain(|a| std::sync::Arc::strong_count(a) > 1);
+        reg.push(std::sync::Arc::clone(&arc));
+    }
+    arc
+}
+static CANCEL_REGISTRY: Mutex<Vec<std::sync::Arc<std::sync::atomic::AtomicBool>>> =
+    Mutex::new(Vec::new());
+fn request_cancel() {
+    INDEX_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+    GOAL_CANCEL.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(reg) = CANCEL_REGISTRY.lock() {
+        for a in reg.iter() {
+            a.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
 
 fn main() {
     // Piping into `head` must not panic with Broken pipe (zero crates,
@@ -193,8 +231,13 @@ fn pack_file_path() -> PathBuf {
     // when both are installed and no active file exists.
     let dir = data_dir().join("packs");
     if let Ok(active) = std::fs::read_to_string(dir.join("active.txt")) {
-        let name = active.trim();
-        if !name.is_empty() { return dir.join(name); }
+        // Only known pack filenames: a planted active.txt must not
+        // traverse to an arbitrary path.
+        match active.trim() {
+            "foldmark-minilm-l6-v2.fmpack" => return dir.join("foldmark-minilm-l6-v2.fmpack"),
+            "foldmark-multilingual-l12.fmpack" => return dir.join("foldmark-multilingual-l12.fmpack"),
+            _ => {}
+        }
     }
     let ml = dir.join("foldmark-multilingual-l12.fmpack");
     if ml.exists() { return ml; }
@@ -218,9 +261,9 @@ fn load_pack() -> Option<&'static embed::bert::BertPack> {
     PACK.get_or_init(|| {
         let path = pack_file_path();
         let bytes = std::fs::read(&path).ok()?;
-        // Full SHA-256 verification happens at install time; load
-        // checks exact size + manifest pins (BertPack::load) so CLI
-        // search does not re-hash 23 MB on every invocation.
+        // BertPack::load verifies the FULL pack SHA-256 against the
+        // compiled pins on every load; a same-size tampered pack is
+        // refused, not merely size-checked.
         if bytes.len() as u64 != embed::bert::MINILM_PACK_BYTES
             && bytes.len() as u64 != embed::bert::ML_PACK_BYTES
         {
@@ -313,6 +356,16 @@ fn run_goal_profile(idx: &Index, goal: &str, budget: usize, model: &str,
             pinned: Vec<String>, excluded: Vec<String>,
             session_id: Option<String>, tool: &str,
             profile: Option<ModelProfile>) -> (GoalResult, Option<String>) {
+    run_goal_profile_intent(idx, goal, budget, model, pinned, excluded,
+                            session_id, tool, profile, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_goal_profile_intent(idx: &Index, goal: &str, budget: usize, model: &str,
+            pinned: Vec<String>, excluded: Vec<String>,
+            session_id: Option<String>, tool: &str,
+            profile: Option<ModelProfile>,
+            intent_override: Option<String>) -> (GoalResult, Option<String>) {
     let mut store = SessionStore::load();
     let (already_sent, sid) = match &session_id {
         Some(id) => {
@@ -328,7 +381,8 @@ fn run_goal_profile(idx: &Index, goal: &str, budget: usize, model: &str,
         already_sent, session_id: sid.clone(), dense_query: dense_query_for(idx, goal),
         model_profile: profile,
         low_memory: std::env::var_os("FOLDMARK_LOW_MEMORY").is_some(),
-        cancel: None,
+        cancel: Some(cancel_flag(&GOAL_CANCEL)),
+        intent_override,
     });
     if let Some(id) = &sid {
         if let Some(session) = store.sessions.get_mut(id) {
@@ -688,6 +742,18 @@ fn cli_pack(args: &[String]) {
                 eprintln!("{}", embed::install_hint(arg));
                 std::process::exit(5);
             }
+            // Size precheck before reading: a multi-GB file must not
+            // be loaded into RAM to discover it is not a pack.
+            match std::fs::metadata(arg) {
+                Ok(m) if m.len() != embed::bert::MINILM_PACK_BYTES
+                    && m.len() != embed::bert::ML_PACK_BYTES => {
+                    eprintln!("Refusing pack: {} bytes matches no pinned artefact ({} / {}). Nothing installed.",
+                        m.len(), embed::bert::MINILM_PACK_BYTES, embed::bert::ML_PACK_BYTES);
+                    std::process::exit(5);
+                }
+                Ok(_) => {}
+                Err(e) => { eprintln!("Could not read {arg}: {e}"); std::process::exit(1); }
+            }
             let bytes = match std::fs::read(arg) {
                 Ok(b) => b,
                 Err(e) => { eprintln!("Could not read {arg}: {e}"); std::process::exit(1); }
@@ -709,9 +775,14 @@ fn cli_pack(args: &[String]) {
                     std::process::exit(6);
                 }
             }
-            match std::fs::write(&dest, &bytes) {
+            let tmp_dest = dest.with_extension("fmpack.tmp");
+            match std::fs::write(&tmp_dest, &bytes)
+                .and_then(|()| std::fs::rename(&tmp_dest, &dest)) {
                 Ok(()) => {
-                    let _ = std::fs::write(data_dir().join("packs").join("active.txt"), filename);
+                    if let Err(e) = std::fs::write(
+                        data_dir().join("packs").join("active.txt"), filename) {
+                        eprintln!("Warning: pack installed but active.txt not written: {e}");
+                    }
                     println!("Installed {} ({} bytes, pinned hash verified) to {}. Dense retrieval is now active for goal/search after indexing.",
                         model_id, bytes.len(), dest.display());
                 }
@@ -1036,26 +1107,34 @@ fn sessions_cached() -> usize {
         || SessionStore::load().sessions.len())
 }
 
-/// Is a smart pack present, without loading it? Exact known size +
-/// 8-byte magic only — status must not read 23-42 MB of weights (the
-/// old status_json called load_pack() via pack_json() on every UI
-/// refresh). Full hash verification happens at install; /api/pack
-/// still reports the actually-loaded pack.
+/// Is a verified smart pack present? Size+magic alone proved
+/// nothing (a same-size tampered file reported as a live model), so
+/// this verifies the full SHA-256, cached by (path, size, mtime) so
+/// status refreshes do not re-hash 23-42 MB every time.
 fn pack_present_light() -> Option<&'static str> {
+    static CACHE: Mutex<Option<(PathBuf, u64, u64, Option<&'static str>)>> =
+        Mutex::new(None);
     let path = pack_file_path();
-    let size = std::fs::metadata(&path).ok()?.len();
-    let model = if size == embed::bert::MINILM_PACK_BYTES {
-        embed::bert::MINILM_MODEL_ID
-    } else if size == embed::bert::ML_PACK_BYTES {
-        embed::bert::ML_MODEL_ID
-    } else {
-        return None;
-    };
-    let mut magic = [0u8; 8];
-    let mut f = std::fs::File::open(&path).ok()?;
-    use std::io::Read as _;
-    f.read_exact(&mut magic).ok()?;
-    if &magic == b"FMPACK1\n" { Some(model) } else { None }
+    let meta = std::fs::metadata(&path).ok()?;
+    let size = meta.len();
+    let mtime = meta.modified().ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(cache) = CACHE.lock() {
+        if let Some((p, s, m, model)) = &*cache {
+            if *p == path && *s == size && *m == mtime {
+                return *model;
+            }
+        }
+    }
+    let model = std::fs::read(&path).ok().and_then(|bytes| {
+        let sha = foldmark_core::sha256::sha256_hex(&bytes);
+        known_pack(bytes.len() as u64, &sha).map(|(id, _)| id)
+    });
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((path, size, mtime, model));
+    }
+    model
 }
 
 fn pack_registry_json() -> Value {
@@ -1497,31 +1576,156 @@ fn serve(args: &[String]) {
     }
 }
 
+/// Loopback Host/Origin validation. Binding 127.0.0.1 does not stop
+/// a website POSTing to the daemon (simple request, no CORS preflight)
+/// or DNS rebinding reading responses; Host must be loopback and any
+/// Origin must be loopback (or absent, for curl/CLI clients).
+fn host_is_loopback(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    let name = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        h.split(':').next().unwrap_or("")
+    };
+    matches!(name, "127.0.0.1" | "localhost" | "::1")
+}
+fn origin_is_loopback(origin: &str) -> bool {
+    let o = origin.trim().to_ascii_lowercase();
+    if o == "null" { return false; }
+    let Some(rest) = o.strip_prefix("http://").or_else(|| o.strip_prefix("https://"))
+        else { return false };
+    host_is_loopback(rest.split('/').next().unwrap_or(""))
+}
+fn request_allowed(host: Option<&str>, origin: Option<&str>,
+                   sec_fetch_site: Option<&str>) -> Result<(), &'static str> {
+    match host {
+        Some(h) if host_is_loopback(h) => {}
+        _ => return Err("non-loopback Host refused"),
+    }
+    if let Some(o) = origin {
+        if !origin_is_loopback(o) {
+            return Err("cross-origin request refused");
+        }
+    }
+    if let Some(s) = sec_fetch_site {
+        if s.eq_ignore_ascii_case("cross-site") {
+            return Err("cross-site request refused");
+        }
+    }
+    Ok(())
+}
+
+const MAX_HEADER_LINE: usize = 8192;
+const MAX_HEADERS: usize = 64;
+const MAX_BODY: usize = 4 * 1024 * 1024;
+
+fn read_bounded_line(reader: &mut BufReader<TcpStream>, buf: &mut String)
+    -> Option<usize> {
+    // Read at most MAX_HEADER_LINE+1 bytes for one line.
+    let mut limited = reader.by_ref().take((MAX_HEADER_LINE + 1) as u64);
+    match limited.read_line(buf) {
+        Ok(n) if n <= MAX_HEADER_LINE => Some(n),
+        _ => None,
+    }
+}
+
 fn handle_http(mut stream: TcpStream, shared: Arc<Mutex<Index>>,
                watcher: Arc<Mutex<WatcherState>>, started: Instant) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
         Err(_) => return,
     });
+    let respond = |stream: &mut TcpStream, status: u16, ctype: &str, payload: &str| {
+        let response = format!(
+            "HTTP/1.1 {status} {}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
+            if status == 200 { "OK" } else { "Error" }, payload.len(), payload);
+        let _ = stream.write_all(response.as_bytes());
+    };
     let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() { return; }
+    if read_bounded_line(&mut reader, &mut request_line).is_none() { return; }
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let target = parts.next().unwrap_or("/").to_string();
-    let mut content_length = 0usize;
+    let mut content_length: Option<usize> = None;
+    let mut host: Option<String> = None;
+    let mut origin: Option<String> = None;
+    let mut sec_fetch_site: Option<String> = None;
+    let mut content_type: Option<String> = None;
+    let mut headers = 0usize;
     loop {
         let mut line = String::new();
-        if reader.read_line(&mut line).is_err() { return; }
+        match read_bounded_line(&mut reader, &mut line) {
+            Some(0) | None => return,
+            _ => {}
+        }
         if line.trim().is_empty() { break; }
+        headers += 1;
+        if headers > MAX_HEADERS {
+            respond(&mut stream, 431, "application/json",
+                    "{\"error\":\"too many headers\"}");
+            return;
+        }
         if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                content_length = v.trim().parse().unwrap_or(0);
+            let (k, v) = (k.trim(), v.trim());
+            if k.eq_ignore_ascii_case("content-length") {
+                if content_length.is_some() {
+                    respond(&mut stream, 400, "application/json",
+                            "{\"error\":\"duplicate Content-Length\"}");
+                    return;
+                }
+                match v.parse::<usize>() {
+                    Ok(n) => content_length = Some(n),
+                    Err(_) => {
+                        respond(&mut stream, 400, "application/json",
+                                "{\"error\":\"bad Content-Length\"}");
+                        return;
+                    }
+                }
+            } else if k.eq_ignore_ascii_case("host") {
+                host = Some(v.to_string());
+            } else if k.eq_ignore_ascii_case("origin") {
+                origin = Some(v.to_string());
+            } else if k.eq_ignore_ascii_case("sec-fetch-site") {
+                sec_fetch_site = Some(v.to_string());
+            } else if k.eq_ignore_ascii_case("content-type") {
+                content_type = Some(v.to_ascii_lowercase());
+            } else if k.eq_ignore_ascii_case("transfer-encoding") {
+                respond(&mut stream, 400, "application/json",
+                        "{\"error\":\"chunked transfer-encoding not supported\"}");
+                return;
             }
         }
     }
-    let mut body = vec![0u8; content_length.min(4 * 1024 * 1024)];
-    if !body.is_empty() { let _ = reader.read_exact(&mut body); }
+    if let Err(why) = request_allowed(host.as_deref(), origin.as_deref(),
+                                       sec_fetch_site.as_deref()) {
+        respond(&mut stream, 403, "application/json",
+                &format!("{{\"error\":\"{why}\"}}"));
+        return;
+    }
+    let content_length = content_length.unwrap_or(0);
+    if content_length > MAX_BODY {
+        respond(&mut stream, 413, "application/json",
+                "{\"error\":\"request body too large\"}");
+        return;
+    }
+    if method == "POST" && content_length > 0 {
+        match content_type.as_deref() {
+            Some(ct) if ct.starts_with("application/json") => {}
+            _ => {
+                respond(&mut stream, 415, "application/json",
+                        "{\"error\":\"POST requires application/json\"}");
+                return;
+            }
+        }
+    }
+    let mut body = vec![0u8; content_length];
+    if !body.is_empty() && reader.read_exact(&mut body).is_err() {
+        respond(&mut stream, 400, "application/json",
+                "{\"error\":\"truncated body\"}");
+        return;
+    }
     let body_text = String::from_utf8_lossy(&body).to_string();
 
     let (path, query) = match target.split_once('?') {
@@ -1531,10 +1735,7 @@ fn handle_http(mut stream: TcpStream, shared: Arc<Mutex<Index>>,
 
     let (status, content_type, payload) = route(
         &method, &path, &query, &body_text, &shared, &watcher, started);
-    let response = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}",
-        if status == 200 { "OK" } else { "Error" }, payload.len(), payload);
-    let _ = stream.write_all(response.as_bytes());
+    respond(&mut stream, status, content_type, &payload);
 }
 
 fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
@@ -1615,6 +1816,10 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             });
             json_ok(Value::obj(vec![("sessions", Value::Arr(sessions))]))
         }
+        ("POST", "/api/cancel") => {
+            request_cancel();
+            json_ok(Value::obj(vec![("cancelled", Value::Bool(true))]))
+        }
         ("POST", "/api/index") => {
             let Ok(v) = foldmark_core::json::parse(body) else {
                 return (400, "application/json", "{\"error\":\"bad json\"}".into());
@@ -1626,8 +1831,12 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 return (400, "application/json",
                     "{\"error\":\"that folder does not exist — check the path and try again\"}".into());
             }
+            INDEX_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
             let mut idx = shared.lock().unwrap();
-            let stats = idx.index_path(Path::new(path));
+            let stats = idx.index_path_with(Path::new(path), &IndexOptions {
+                low_memory: false,
+                cancel: Some(cancel_flag(&INDEX_CANCEL)),
+            });
             let _ = idx.save();
             json_ok(Value::obj(vec![
                 ("indexed", Value::n(stats.indexed as f64)),
@@ -1638,6 +1847,7 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                 ("chunks", Value::n(stats.chunks as f64)),
                 ("tokens", Value::n(stats.tokens as f64)),
                 ("ms", Value::n(stats.ms as f64)),
+                ("cancelled", Value::Bool(stats.cancelled)),
             ]))
         }
         ("POST", "/api/goal") | ("POST", "/api/export") => {
@@ -1722,8 +1932,12 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
                     ("preservation", preservation_json(&r.preservation)),
                 ]));
             }
-            let (result, _sid) = run_goal_profile(&idx, &goal, budget, &model,
-                v.str_list("pin"), v.str_list("exclude"), session_id, "api", profile);
+            GOAL_CANCEL.store(false, std::sync::atomic::Ordering::Relaxed);
+            let intent_override = v.get("intent").and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            let (result, _sid) = run_goal_profile_intent(&idx, &goal, budget, &model,
+                v.str_list("pin"), v.str_list("exclude"), session_id, "api", profile,
+                intent_override);
             if path == "/api/export" {
                 json_ok(Value::obj(vec![
                     ("filename", Value::s("foldmark-package.md")),
@@ -1973,7 +2187,7 @@ fn mcp() {
                         match std::fs::read_to_string(path) {
                             Ok(bundle) => match vault::inspect_vault(&bundle) {
                                 Ok(m) => mcp_text(&format!(
-                                    "Vault '{}': role {}, {}, {} documents, {} chunks, ~{} tokens, expired={}, injection-flagged: {}",
+                                    "Vault '{}' (UNAUTHENTICATED manifest — verified only on import): role {}, {}, {} documents, {} chunks, ~{} tokens, expired={}, injection-flagged: {}",
                                     m.name, m.role.label(),
                                     if m.encrypted { "encrypted" } else { "signed only, NOT private" },
                                     m.documents, m.chunks, m.tokens, m.expired(),
@@ -2089,7 +2303,10 @@ fn cli_vault(args: &[String]) {
             let expires: u64 = flag(args, "--expires-days")
                 .and_then(|v| v.parse().ok()).unwrap_or(0);
             let pass = passphrase_from(args);
-            let exp = vault::export_vault(&idx, &name, role, expires, pass.as_deref());
+            let exp = match vault::export_vault(&idx, &name, role, expires, pass.as_deref()) {
+                Ok(e) => e,
+                Err(e) => { eprintln!("{e}"); std::process::exit(6); }
+            };
             if let Err(e) = std::fs::write(file, &exp.bundle_json) {
                 eprintln!("Could not write {file}: {e}");
                 std::process::exit(6);
@@ -2129,9 +2346,10 @@ fn cli_vault(args: &[String]) {
                             ("tokens", Value::n(m.tokens as f64)),
                             ("doc_titles", Value::Arr(m.doc_titles.iter().cloned().map(Value::s).collect())),
                             ("injection_flagged_docs", Value::Arr(m.injection_flagged_docs.iter().cloned().map(Value::s).collect())),
+                            ("authenticated", Value::Bool(m.authenticated)),
                         ]).to_string_compact());
                     } else {
-                        println!("Vault '{}' — role {}, {}, {} documents, {} chunks, ~{} tokens{}",
+                        println!("Vault '{}' (manifest UNAUTHENTICATED until import verifies it) — role {}, {}, {} documents, {} chunks, ~{} tokens{}",
                             m.name, m.role.label(),
                             if m.encrypted { "encrypted" } else { "signed only, NOT private" },
                             m.documents, m.chunks, m.tokens,
@@ -2305,5 +2523,35 @@ fn cli_image(args: &[String]) {
     }
     if let Some(ocr) = &plan.ocr_text {
         println!("\nOCR text (local tesseract):\n{ocr}");
+    }
+}
+
+#[cfg(test)]
+mod http_guard_tests {
+    use super::{host_is_loopback, origin_is_loopback, request_allowed};
+
+    #[test]
+    fn loopback_host_and_origin_only() {
+        assert!(host_is_loopback("127.0.0.1:8765"));
+        assert!(host_is_loopback("localhost:8765"));
+        assert!(host_is_loopback("[::1]:8765"));
+        assert!(!host_is_loopback("evil.example.com"));
+        assert!(!host_is_loopback("127.0.0.1.evil.com"));
+        assert!(origin_is_loopback("http://127.0.0.1:8765"));
+        assert!(!origin_is_loopback("https://evil.example.com"));
+        assert!(!origin_is_loopback("null"));
+        // DNS rebinding: loopback IP but attacker Host
+        assert!(request_allowed(Some("evil.example.com"), None, None).is_err());
+        // cross-origin POST from a website
+        assert!(request_allowed(Some("127.0.0.1:8765"),
+                                Some("https://evil.example.com"), None).is_err());
+        assert!(request_allowed(Some("127.0.0.1:8765"), None,
+                                Some("cross-site")).is_err());
+        // own UI and curl
+        assert!(request_allowed(Some("127.0.0.1:8765"),
+                                Some("http://127.0.0.1:8765"),
+                                Some("same-origin")).is_ok());
+        assert!(request_allowed(Some("localhost"), None, None).is_ok());
+        assert!(request_allowed(None, None, None).is_err());
     }
 }

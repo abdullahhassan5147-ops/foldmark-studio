@@ -145,10 +145,8 @@ html[data-theme="dark"] .btn.quiet{color:var(--green)}
 .hit .why{font-size:11.5px;color:var(--muted);font-style:italic}
 
 /* ---------- first-run steps: pick, set, copy ---------- */
-  margin:0 0 34px;padding:0;border-top:2px solid var(--ink)}
-  font:italic 600 23px var(--serif);color:var(--muted)}
-@media (max-width:640px){
-}
+.steps{margin:0 0 34px;padding:0;border-top:2px solid var(--ink)}
+.step-head .n{font:italic 600 23px var(--serif);color:var(--muted)}
 
 /* ---------- main sheet ---------- */
 .sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;box-shadow:var(--shadow);
@@ -323,12 +321,10 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
   font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
 .lang-btn:hover{border-color:var(--muted);color:var(--ink)}
 .lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
-  border-radius:6px;padding:18px 20px;margin:0 0 30px}
-  color:var(--muted);margin:0 0 10px;padding:0}
-.tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  padding:14px 16px;cursor:pointer;min-height:44px}
-  text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
-.tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
+.onboard{border:1px solid var(--rule);border-radius:6px;padding:18px 20px;margin:0 0 30px}
+.onboard ol{color:var(--muted);margin:0 0 10px;padding-inline-start:20px}
+.stamp{text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
+.pack-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
 .receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
   padding:16px 18px;margin:18px 0 4px}
 .receipt h3{font:600 16px var(--serif);margin:0 0 4px}
@@ -358,7 +354,6 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
 [dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
 [dir="rtl"] .contents ol{padding-right:0}
 @media (max-width:640px){
-  .tier-grid{grid-template-columns:1fr}
   .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .doors{grid-template-columns:1fr}
   [dir="rtl"] section.block{padding-right:0}
@@ -402,12 +397,12 @@ footer a{display:inline-flex;align-items:center;min-height:32px}
    a 3px clothbound spine on the selected tier and mode, echoing the sheet's
    margin line. Rust stays rationed to margin notes. No gradients, no glass, no emoji, no floating cards. */
 h1,h2,h3,.wordmark{text-wrap:balance}
-p,li,.lede,.sec-sub,.tier-note{text-wrap:pretty}
+p,li,.lede,.sec-sub,.pack-note{text-wrap:pretty}
 a.btn,.btn{text-decoration:none}
 .btn:hover{text-decoration:none}
 ::selection{color:var(--ink)}
 :focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
-  white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
+.stamp{display:inline-block;white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
 .modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
 [dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
 .receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -843,7 +838,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
         <span class="sec-no" id="complaints-no" aria-hidden="true">7.</span>
         <h2 class="sec" id="complaints-h" data-i18n="complaints-h">Write to us — complaints &amp; feedback</h2>
         <p class="sec-sub">Something broken, something annoying, an idea, a question — write it here.
-          Support comes first: messages are checked every few hours, read and verified,
+          Support comes first: messages are checked regularly (aim: every few hours; best-effort), read and verified,
           genuine faults are fixed as soon as possible, and every message gets an answer.
           Sending opens a GitHub issue with this filled in; nothing leaves this page until
           you review it there and press “Submit new issue”.</p>
@@ -988,7 +983,7 @@ function demoGoal(body){
   return {package:pkg,used,budget,session_id:body.session_id||"preview-session",evidence:ev,
     omitted:[{citation:"design-diary.md §1, lines 4–19",reason:"below the relevance bar for this goal",score:0.31},
              {citation:"reading-list.txt, lines 60–88",reason:"would have crossed the budget",score:0.58}],
-    receipt:{tokens_saved:96480-used,masked:2,engine:"core (sample preview)",model_profile:(body.model_profile||"any"),safety_margin_pct:(body.safety_margin_pct??8)},manifest:{sha256:"9f2c41aa07b3d5e18c6f04a2b7d9135e6a08c4f27b1d593e6a0c8f4b27d1953e6",created_secs:Math.floor(Date.now()/1000),delta_chunks:body.session_id?2:0}};
+    receipt:{tokens_saved:96480-used,masked:2,engine:"core (sample preview)",model_profile:(body.model_profile||"any"),safety_margin_pct:(body.safety_margin_pct??15)},manifest:{sha256:"9f2c41aa07b3d5e18c6f04a2b7d9135e6a08c4f27b1d593e6a0c8f4b27d1953e6",created_secs:Math.floor(Date.now()/1000),delta_chunks:body.session_id?2:0}};
 }
 
 /* ---------- state + API ---------- */
@@ -1304,7 +1299,7 @@ function modelProfile(){
   const sel = $("model-profile");
   const opt = sel.options[sel.selectedIndex];
   return { id: sel.value, label: opt.textContent.split(" (")[0],
-           margin: Number(opt.dataset.margin) || 8 };
+           margin: Number.isFinite(Number(opt.dataset.margin)) ? Number(opt.dataset.margin) : 15 };
 }
 function profileNote(){
   const p = modelProfile();
@@ -1554,6 +1549,9 @@ function stopProgress(){
 $("cancel-btn").addEventListener("click", () => {
   localCancel = true;
   if(goalAbort) goalAbort.abort();
+  // Tell the daemon too: aborting the fetch alone leaves index/goal
+  // work running server-side.
+  fetch("/api/cancel", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).catch(()=>{});
 });
 $("undo-btn").addEventListener("click", () => {
   const prev = resultStack.pop();
@@ -1757,11 +1755,16 @@ async function localPackage(body){
     const hits = matched.reduce((a,t)=>a + low.split(t).length - 1, 0);
     return {...c, matched, score: goalTerms.length ? hits / Math.sqrt(c.tokens) : 1,
             coverage: goalTerms.length ? matched.length / goalTerms.length : 1};
-  }).sort((a,b)=>b.score-a.score);
+  });
+  if(fmMode === "goal") scored.sort((a,b)=>b.score-a.score);
+  /* convert/optimize keep source order: reordering by goal score is
+     not conversion. */
   const topCoverage = scored.length ? Math.max(...scored.map(c=>c.coverage)) : 0;
-  const budget = body.budget;
+  const margin = Number.isFinite(Number(body.safety_margin_pct))
+    ? Number(body.safety_margin_pct) : 15;
+  const budget = Math.max(100, Math.floor(body.budget * (1 - margin / 100)));
   const header = "# Context package (browser-local, dropped files)\nGoal: " + body.goal +
-    "\nBudget: " + fmt(budget) + " tokens (estimated)\n" +
+    "\nBudget: " + fmt(body.budget) + " tokens, " + margin + "% safety margin withheld, built to " + fmt(budget) + " (estimated)\n" +
     "Answer only from the evidence below, cite passages inline as [n], and say plainly where evidence runs out.\n";
   let used = estTok(header) + 16;
   const included = [], omitted = [];
@@ -1773,7 +1776,7 @@ async function localPackage(body){
     const c = scored[i], cost = c.tokens + 14;
     const cite = `${c.file}, lines ${c.start}–${c.end}`;
     if(fmMode === "goal" && c.score <= 0){ omitted.push({citation:cite, reason:"no goal terms matched", score:0}); continue; }
-    if(used + cost > budget && included.length){ omitted.push({citation:cite, reason:"would have crossed the budget", score:Math.min(1,c.coverage)}); continue; }
+    if(used + cost > budget){ omitted.push({citation:cite, reason:"would have crossed the budget", score:Math.min(1,c.coverage)}); continue; }
     included.push({...c, citation:cite}); used += cost;
   }
   const pkg = header + "\n" + included.map((c,i)=>`## [${i+1}] ${c.citation}\n${c.text}`).join("\n\n") +
@@ -1784,9 +1787,9 @@ async function localPackage(body){
     evidence: included.map(c => ({citation:c.citation, score:Math.min(1, c.coverage || 0.5),
       tokens:c.tokens, why: c.matched.length ? ["matches " + c.matched.slice(0,4).join(", ")] : ["included in full (convert/optimize)"],
       text:c.text})),
-    omitted: omitted.slice(0, 40),
+    omitted,
     receipt:{tokens_saved: Math.max(0, before - used), masked:null,
-      engine:"browser-local ranker (dropped files)", model_profile:body.model_profile,
+      engine:"browser-local ranker (dropped files only — pins, session and indexed folder not used)", model_profile:body.model_profile,
       safety_margin_pct:body.safety_margin_pct},
     manifest:{}};
 }

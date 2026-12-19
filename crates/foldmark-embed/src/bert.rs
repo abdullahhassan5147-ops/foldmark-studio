@@ -6,8 +6,10 @@
 //! `tools/make-minilm-pack.py` from the official
 //! sentence-transformers/all-MiniLM-L6-v2 weights (Apache-2.0).
 //! The pack manifest pins the SHA-256 of the upstream safetensors and
-//! vocab; loading refuses packs whose manifest does not match the
-//! pins compiled in here. Mean pooling + L2 normalize, as the
+//! vocab; loading verifies the FULL pack SHA-256 + size against the
+//! compiled pins on every load (not only at install), so a same-size
+//! tampered pack is refused. Tensor shapes are fully validated:
+//! malformed packs return errors, never panic. Mean pooling + L2 normalize, as the
 //! sentence-transformers model defines.
 //!
 //! This is genuine transformer inference — attention, LayerNorm,
@@ -48,7 +50,7 @@ const INTER: usize = 1536;
 const MAX_POS: usize = 512;
 
 enum Tensor {
-    F32(Vec<f32>),
+    F32 { dims: Vec<usize>, data: Vec<f32> },
     /// rows x cols int8 with per-row scale.
     I8 { rows: usize, cols: usize, scale: Vec<f32>, data: Vec<i8> },
 }
@@ -56,8 +58,14 @@ enum Tensor {
 impl Tensor {
     fn as_f32(&self) -> &[f32] {
         match self {
-            Tensor::F32(v) => v,
+            Tensor::F32 { data, .. } => data,
             Tensor::I8 { .. } => &[],
+        }
+    }
+    fn dims(&self) -> Vec<usize> {
+        match self {
+            Tensor::F32 { dims, .. } => dims.clone(),
+            Tensor::I8 { rows, cols, .. } => vec![*rows, *cols],
         }
     }
     /// y = W x + b, W row-major [out x in]. Dequantizes on the fly.
@@ -84,7 +92,7 @@ impl Tensor {
                     out[r] = acc * scale[r] + bias.get(r).copied().unwrap_or(0.0);
                 }
             }
-            Tensor::F32(w) => {
+            Tensor::F32 { data: w, .. } => {
                 let cols = x.len();
                 for (r, o) in out.iter_mut().enumerate() {
                     let row = &w[r * cols..(r + 1) * cols];
@@ -105,7 +113,7 @@ impl Tensor {
                     out[c] = data[r * cols + c] as f32 * s;
                 }
             }
-            Tensor::F32(w) => {
+            Tensor::F32 { data: w, .. } => {
                 let cols = out.len();
                 out.copy_from_slice(&w[r * cols..(r + 1) * cols]);
             }
@@ -131,7 +139,7 @@ struct Reader<'a> {
 }
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        if self.pos + n > self.buf.len() {
+        if self.pos.checked_add(n).map(|e| e > self.buf.len()).unwrap_or(true) {
             return Err("pack truncated".into());
         }
         let s = &self.buf[self.pos..self.pos + n];
@@ -154,6 +162,14 @@ impl BertPack {
     /// Parse and verify a .fmpack. Refuses anything whose manifest
     /// pins do not match the compiled-in upstream hashes.
     pub fn load(bytes: &[u8]) -> Result<BertPack, String> {
+        // Full-artefact pin check on EVERY load. Manifest strings are
+        // self-asserted; only the whole-file hash proves provenance.
+        let sha = crate::sha256::sha256_hex(bytes);
+        let pinned = (bytes.len() as u64 == MINILM_PACK_BYTES && sha == MINILM_PACK_SHA256)
+            || (bytes.len() as u64 == ML_PACK_BYTES && sha == ML_PACK_SHA256);
+        if !pinned {
+            return Err("pack size/SHA-256 matches no pinned artefact; refusing (reinstall the pack)".into());
+        }
         let mut r = Reader { buf: bytes, pos: 0 };
         if r.take(8)? != b"FMPACK1\n" {
             return Err("not a Foldmark pack (bad magic)".into());
@@ -210,7 +226,13 @@ impl BertPack {
         let mut tensors = HashMap::new();
         for _ in 0..count {
             let name = String::from_utf8_lossy(r.bytes()?).to_string();
+            if tensors.contains_key(&name) {
+                return Err(format!("pack corrupt: duplicate tensor {name}"));
+            }
             let ndim = r.u32()? as usize;
+            if ndim == 0 || ndim > 4 {
+                return Err("pack corrupt: tensor rank".into());
+            }
             let mut dims = Vec::new();
             for _ in 0..ndim {
                 dims.push(r.u32()? as usize);
@@ -218,27 +240,33 @@ impl BertPack {
             let kind = r.take(1)?[0];
             let tensor = match kind {
                 0 => {
-                    let n: usize = dims.iter().product();
-                    let raw = r.take(n * 4)?;
+                    let n: usize = dims.iter().try_fold(1usize, |a, &d| a.checked_mul(d))
+                        .ok_or("pack corrupt: tensor size overflow")?;
+                    let raw = r.take(n.checked_mul(4).ok_or("pack corrupt: tensor size overflow")?)?;
                     let mut v = Vec::with_capacity(n);
                     for i in 0..n {
-                        v.push(f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap()));
+                        let x = f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
+                        if !x.is_finite() { return Err("pack corrupt: non-finite weight".into()); }
+                        v.push(x);
                     }
-                    Tensor::F32(v)
+                    Tensor::F32 { dims, data: v }
                 }
                 1 => {
                     if dims.len() != 2 {
                         return Err("pack corrupt: int8 tensor not 2-D".into());
                     }
                     let (rows, cols) = (dims[0], dims[1]);
-                    let raw_scale = r.take(rows * 4)?;
+                    let raw_scale = r.take(rows.checked_mul(4).ok_or("pack corrupt: tensor size overflow")?)?;
                     let mut scale = Vec::with_capacity(rows);
                     for i in 0..rows {
-                        scale.push(f32::from_le_bytes(
-                            raw_scale[i * 4..i * 4 + 4].try_into().unwrap(),
-                        ));
+                        let s = f32::from_le_bytes(
+                            raw_scale[i * 4..i * 4 + 4].try_into().unwrap());
+                        if !s.is_finite() || s == 0.0 {
+                            return Err("pack corrupt: bad quantization scale".into());
+                        }
+                        scale.push(s);
                     }
-                    let raw = r.take(rows * cols)?;
+                    let raw = r.take(rows.checked_mul(cols).ok_or("pack corrupt: tensor size overflow")?)?;
                     Tensor::I8 {
                         rows,
                         cols,
@@ -250,8 +278,11 @@ impl BertPack {
             };
             tensors.insert(name, tensor);
         }
+        if r.pos != bytes.len() {
+            return Err("pack corrupt: trailing bytes".into());
+        }
         let pack = BertPack { model_id, layers, tokenizer, tensors };
-        pack.check_shapes()?;
+        pack.check_shapes(expected_vocab)?;
         Ok(pack)
     }
 
@@ -259,15 +290,37 @@ impl BertPack {
         self.tensors.get(name).ok_or_else(|| format!("pack missing tensor {name}"))
     }
 
-    fn check_shapes(&self) -> Result<(), String> {
-        for name in [
-            "embeddings.word_embeddings.weight".to_string(),
-            "embeddings.position_embeddings.weight".to_string(),
-            "embeddings.token_type_embeddings.weight".to_string(),
-            "embeddings.LayerNorm.weight".to_string(),
-            format!("encoder.layer.{}.output.dense.weight", self.layers - 1),
-        ] {
-            self.t(&name)?;
+    fn check_shapes(&self, vocab: usize) -> Result<(), String> {
+        // Every tensor the forward pass touches, exact dims. A
+        // malformed shape is an error here, not a slicing panic
+        // (release builds abort on panic) inside matvec/row_f32.
+        let expect = |name: &str, dims: &[usize]| -> Result<(), String> {
+            let got = self.t(name)?.dims();
+            if got != dims {
+                return Err(format!("pack corrupt: {name} dims {got:?} != {dims:?}"));
+            }
+            Ok(())
+        };
+        expect("embeddings.word_embeddings.weight", &[vocab, HIDDEN])?;
+        expect("embeddings.position_embeddings.weight", &[MAX_POS, HIDDEN])?;
+        expect("embeddings.token_type_embeddings.weight", &[2, HIDDEN])?;
+        expect("embeddings.LayerNorm.weight", &[HIDDEN])?;
+        expect("embeddings.LayerNorm.bias", &[HIDDEN])?;
+        for layer in 0..self.layers {
+            let p = format!("encoder.layer.{layer}");
+            for w in ["attention.self.query", "attention.self.key",
+                      "attention.self.value", "attention.output.dense"] {
+                expect(&format!("{p}.{w}.weight"), &[HIDDEN, HIDDEN])?;
+                expect(&format!("{p}.{w}.bias"), &[HIDDEN])?;
+            }
+            expect(&format!("{p}.attention.output.LayerNorm.weight"), &[HIDDEN])?;
+            expect(&format!("{p}.attention.output.LayerNorm.bias"), &[HIDDEN])?;
+            expect(&format!("{p}.intermediate.dense.weight"), &[INTER, HIDDEN])?;
+            expect(&format!("{p}.intermediate.dense.bias"), &[INTER])?;
+            expect(&format!("{p}.output.dense.weight"), &[HIDDEN, INTER])?;
+            expect(&format!("{p}.output.dense.bias"), &[HIDDEN])?;
+            expect(&format!("{p}.output.LayerNorm.weight"), &[HIDDEN])?;
+            expect(&format!("{p}.output.LayerNorm.bias"), &[HIDDEN])?;
         }
         Ok(())
     }
@@ -295,9 +348,16 @@ impl BertPack {
     }
 
     pub fn embed_ids(&self, ids: &[u32]) -> Result<Vec<f32>, String> {
-        let n = ids.len().min(MAX_POS);
-        if n == 0 {
+        if ids.is_empty() {
             return Err("empty input".into());
+        }
+        if ids.len() > MAX_POS {
+            return Err(format!("input {} tokens exceeds {MAX_POS} positions", ids.len()));
+        }
+        let n = ids.len();
+        let vocab_rows = self.t("embeddings.word_embeddings.weight")?.dims()[0];
+        if let Some(&bad) = ids.iter().find(|&&id| id as usize >= vocab_rows) {
+            return Err(format!("token id {bad} out of vocabulary ({vocab_rows})"));
         }
         let word = self.t("embeddings.word_embeddings.weight")?;
         let pos = self.t("embeddings.position_embeddings.weight")?;
@@ -466,5 +526,9 @@ mod tests {
     fn load_refuses_garbage() {
         assert!(BertPack::load(b"not a pack").is_err());
         assert!(BertPack::load(b"FMPACK1\n").is_err());
+        // same-size tamper: correct pinned size, wrong hash
+        let fake = vec![0u8; MINILM_PACK_BYTES as usize];
+        let err = BertPack::load(&fake).err().unwrap();
+        assert!(err.contains("SHA-256"), "{err}");
     }
 }

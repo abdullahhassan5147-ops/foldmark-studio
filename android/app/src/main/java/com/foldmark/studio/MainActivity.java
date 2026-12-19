@@ -20,7 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 /**
- * Foldmark Studio 9.0 — Android shell.
+ * Foldmark Studio — Android shell.
  *
  * The engine is the Rust core compiled to WebAssembly, running in this
  * WebView on the phone. The shell does four things only: show the page,

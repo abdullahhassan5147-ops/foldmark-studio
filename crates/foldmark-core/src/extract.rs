@@ -429,6 +429,9 @@ struct PdfObject {
 /// warning).
 fn parse_pdf_objects(bytes: &[u8]) -> HashMap<u32, PdfObject> {
     let mut objects = HashMap::new();
+    // Aggregate retained-stream budget: per-stream caps alone let a
+    // crafted PDF retain 100k x 64 MiB decoded streams.
+    let mut retained_stream_bytes = 0usize;
     let mut search_from = 0usize;
     while let Some(rel) = find_bytes(&bytes[search_from..], b" obj") {
         let obj_kw = search_from + rel;
@@ -471,13 +474,23 @@ fn parse_pdf_objects(bytes: &[u8]) -> HashMap<u32, PdfObject> {
                 while raw.last().map(|b| matches!(b, b'\n' | b'\r')).unwrap_or(false) {
                     raw = &raw[..raw.len() - 1];
                 }
-                let decoded = if dict.contains("FlateDecode") {
-                    crate::inflate::unzlib_capped(raw, 64 * 1024 * 1024).ok()
+                let remaining = MAX_AGGREGATE_DECOMPRESSED_BYTES
+                    .saturating_sub(retained_stream_bytes);
+                let decoded = if remaining == 0 {
+                    None
+                } else if dict.contains("FlateDecode") {
+                    crate::inflate::unzlib_capped(
+                        raw, (64 * 1024 * 1024).min(remaining)).ok()
                 } else if dict.contains("/Filter") {
                     None // DCT/JBIG2/etc: not text, never guess
-                } else {
+                } else if raw.len() <= remaining {
                     Some(raw.to_vec())
+                } else {
+                    None
                 };
+                if let Some(d) = &decoded {
+                    retained_stream_bytes += d.len();
+                }
                 (dict, decoded)
             }
             _ => (String::from_utf8_lossy(body).to_string(), None),
@@ -1457,30 +1470,58 @@ pub fn zip_entries(bytes: &[u8]) -> Vec<(String, u16, usize, usize)> {
     out
 }
 
+/// Per-entry decompressed ceiling (zip-bomb guard).
+const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+/// Aggregate decompressed ceiling across ALL entries/streams of one
+/// document. Per-entry caps alone are not a bound: 100 entries x
+/// 64 MiB retained is a RAM-exhaustion attack on an 8 GB machine.
+const MAX_AGGREGATE_DECOMPRESSED_BYTES: usize = 128 * 1024 * 1024;
+
+/// Shared decompression budget for one document extraction.
+struct DecompressBudget { remaining: usize }
+impl DecompressBudget {
+    fn new() -> Self { DecompressBudget { remaining: MAX_AGGREGATE_DECOMPRESSED_BYTES } }
+    #[cfg(test)]
+    fn with_cap(cap: usize) -> Self { DecompressBudget { remaining: cap } }
+    fn cap(&self) -> usize { MAX_ZIP_ENTRY_BYTES.min(self.remaining) }
+    fn charge(&mut self, n: usize) -> bool {
+        if n > self.remaining { return false; }
+        self.remaining -= n;
+        true
+    }
+}
+
 pub fn zip_entry(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
+    zip_entry_budgeted(bytes, wanted, &mut DecompressBudget::new())
+}
+
+fn zip_entry_budgeted(bytes: &[u8], wanted: &str,
+                      budget: &mut DecompressBudget) -> Option<Vec<u8>> {
     for (name, method, start, size) in zip_entries(bytes) {
         if name == wanted {
-            return zip_read(bytes, method, start, size);
+            return zip_read(bytes, method, start, size, budget);
         }
     }
     // central-directory fallback for entries local scan missed
-    zip_entry_central(bytes, wanted)
+    zip_entry_central(bytes, wanted, budget)
 }
 
-/// Per-entry decompressed ceiling (zip-bomb guard).
-const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
-
-fn zip_read(bytes: &[u8], method: u16, start: usize, size: usize) -> Option<Vec<u8>> {
+fn zip_read(bytes: &[u8], method: u16, start: usize, size: usize,
+            budget: &mut DecompressBudget) -> Option<Vec<u8>> {
     let end = start.checked_add(size)?;
     let raw = bytes.get(start..end)?;
-    match method {
-        0 if size <= MAX_ZIP_ENTRY_BYTES => Some(raw.to_vec()),
-        8 => inflate_capped(raw, MAX_ZIP_ENTRY_BYTES).ok(),
-        _ => None,
-    }
+    let cap = budget.cap();
+    if cap == 0 { return None; }
+    let out = match method {
+        0 if size <= cap => raw.to_vec(),
+        8 => inflate_capped(raw, cap).ok()?,
+        _ => return None,
+    };
+    if !budget.charge(out.len()) { return None; }
+    Some(out)
 }
 
-fn zip_entry_central(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
+fn zip_entry_central(bytes: &[u8], wanted: &str, budget: &mut DecompressBudget) -> Option<Vec<u8>> {
     // find End Of Central Directory
     if bytes.len() < 22 { return None; }
     let mut eocd = None;
@@ -1505,7 +1546,7 @@ fn zip_entry_central(bytes: &[u8], wanted: &str) -> Option<Vec<u8>> {
             let ln = u16::from_le_bytes([bytes[local_off + 26], bytes[local_off + 27]]) as usize;
             let le = u16::from_le_bytes([bytes[local_off + 28], bytes[local_off + 29]]) as usize;
             let start = local_off.checked_add(30 + ln + le)?;
-            return zip_read(bytes, method, start, comp_size);
+            return zip_read(bytes, method, start, comp_size, budget);
         }
         i = i.checked_add(46 + name_len + extra_len + comment_len)?;
     }
@@ -1547,8 +1588,9 @@ pub fn xml_text(xml: &str) -> String {
 }
 
 fn extract_office(bytes: &[u8], candidates: &[&str]) -> Result<String, String> {
+    let mut budget = DecompressBudget::new();
     for cand in candidates {
-        if let Some(data) = zip_entry(bytes, cand) {
+        if let Some(data) = zip_entry_budgeted(bytes, cand, &mut budget) {
             let text = xml_text(&lossy(&data));
             if text.trim().len() >= 20 { return Ok(text); }
         }
@@ -1564,10 +1606,12 @@ fn extract_slides(bytes: &[u8]) -> Result<String, String> {
     names.sort();
     names.dedup();
     let mut out = String::new();
+    let mut budget = DecompressBudget::new();
     for (idx, name) in names.iter().enumerate() {
-        if let Some(data) = zip_entry(bytes, name) {
+        if out.len() >= MAX_ZIP_ENTRY_BYTES { break; }
+        if let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) {
             let text = xml_text(&lossy(&data));
-            if !text.trim().is_empty() {
+            if !text.trim().is_empty() && out.len() + text.len() <= MAX_ZIP_ENTRY_BYTES {
                 out.push_str(&format!("\n## Slide {}\n", idx + 1));
                 out.push_str(text.trim());
                 out.push('\n');
@@ -1579,12 +1623,13 @@ fn extract_slides(bytes: &[u8]) -> Result<String, String> {
 }
 
 fn extract_spreadsheet(bytes: &[u8]) -> Result<String, String> {
+    let mut budget = DecompressBudget::new();
     // xlsx: shared strings + sheet cells; ods: content.xml tables
-    if let Some(content) = zip_entry(bytes, "content.xml") {
+    if let Some(content) = zip_entry_budgeted(bytes, "content.xml", &mut budget) {
         let text = xml_text(&lossy(&content));
         if text.trim().len() >= 20 { return Ok(text); }
     }
-    let shared: Vec<String> = zip_entry(bytes, "xl/sharedStrings.xml")
+    let shared: Vec<String> = zip_entry_budgeted(bytes, "xl/sharedStrings.xml", &mut budget)
         .map(|d| {
             let xml = lossy(&d);
             // each <si> is one string, possibly several <t> runs
@@ -1603,7 +1648,8 @@ fn extract_spreadsheet(bytes: &[u8]) -> Result<String, String> {
 
     let mut out = String::new();
     for (idx, name) in sheet_names.iter().enumerate() {
-        let Some(data) = zip_entry(bytes, name) else { continue };
+        if out.len() >= MAX_ZIP_ENTRY_BYTES { break; }
+        let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) else { continue };
         let xml = lossy(&data);
         out.push_str(&format!("\n## Sheet {}\n", idx + 1));
         for row in xml.split("<row").skip(1) {
@@ -1656,12 +1702,14 @@ fn extract_epub(bytes: &[u8]) -> Result<String, String> {
     names.sort();
     names.dedup();
     let mut out = String::new();
+    let mut budget = DecompressBudget::new();
     for name in &names {
-        if out.len() > MAX_ZIP_ENTRY_BYTES {
-            break;
-        }
-        if let Some(data) = zip_entry(bytes, name) {
-            out.push_str(&strip_html(&lossy(&data)));
+        if out.len() >= MAX_ZIP_ENTRY_BYTES { break; }
+        if let Some(data) = zip_entry_budgeted(bytes, name, &mut budget) {
+            let text = strip_html(&lossy(&data));
+            // check BEFORE adding: no full-entry overshoot
+            if out.len() + text.len() > MAX_ZIP_ENTRY_BYTES { break; }
+            out.push_str(&text);
             out.push('\n');
         }
     }
@@ -2224,31 +2272,61 @@ pub fn terms(text: &str) -> Vec<String> {
 // ---------- masking: secrets + PII ----------
 
 /// Mask and report how many spans were masked (Proof Mode receipt).
-/// Count = mask markers introduced by masking (pre-existing "[MASKED]"
-/// text in the source is not counted).
+/// The count is incremented at each actual replacement, never inferred
+/// from marker text (pre-existing "[MASKED]" in the source, or a secret
+/// value containing it, cannot distort the receipt).
 pub fn mask_secrets_counted(text: &str) -> (String, usize) {
-    let masked = mask_secrets(text);
-    let count = |t: &str| t.matches("[MASKED]").count() + t.matches("[EMAIL]").count();
-    let n = count(&masked).saturating_sub(count(text));
-    (masked, n)
+    mask_secrets_impl(text)
 }
 
 pub fn mask_secrets(text: &str) -> String {
-    // Fast path: most lines contain nothing maskable. A line needs the
-    // full treatment only if it has an '@' (email), a digit (card/CNIC),
-    // or one of the secret keywords / token prefixes. Ordinary lines are
-    // copied straight into the output: no lowercasing, no per-line alloc.
+    mask_secrets_impl(text).0
+}
+
+fn is_pem_private_begin(line: &str) -> bool {
+    let up = line.to_ascii_uppercase();
+    up.contains("-----BEGIN") && up.contains("PRIVATE KEY")
+        || up.contains("-----BEGIN PGP PRIVATE")
+}
+fn is_pem_end(line: &str) -> bool {
+    line.to_ascii_uppercase().contains("-----END")
+}
+
+fn mask_secrets_impl(text: &str) -> (String, usize) {
+    // Fast path: most lines contain nothing maskable. PEM private-key
+    // blocks are stateful across lines: header, EVERY base64 body line
+    // and the END line are masked (line-oriented masking leaked the
+    // body). An unterminated block masks to end of input.
     let mut out = String::with_capacity(text.len());
+    let mut count = 0usize;
+    let mut in_pem_private = false;
     for (i, line) in text.lines().enumerate() {
         if i > 0 { out.push('\n'); }
+        if in_pem_private {
+            out.push_str("[MASKED]");
+            if is_pem_end(line) { in_pem_private = false; }
+            continue;
+        }
+        if is_pem_private_begin(line) {
+            // Keep only the label before the marker; mask the rest of
+            // the line too (single-line/escaped PEM bodies).
+            let pos = line.to_ascii_uppercase().find("-----BEGIN").unwrap_or(0);
+            out.push_str(&line[..pos]);
+            out.push_str("-----BEGIN PRIVATE KEY----- [MASKED]");
+            count += 1;
+            if !is_pem_end(line) { in_pem_private = true; }
+            continue;
+        }
         if line_needs_masking(line) {
-            out.push_str(&mask_line(line));
+            let (masked, n) = mask_line(line);
+            out.push_str(&masked);
+            count += n;
         } else {
             out.push_str(line);
         }
     }
     if text.ends_with('\n') { out.push('\n'); }
-    out
+    (out, count)
 }
 
 const MASK_KEYWORDS: &[&str] = &[
@@ -2284,32 +2362,82 @@ fn line_needs_masking(line: &str) -> bool {
     false
 }
 
-fn mask_line(line: &str) -> String {
+fn mask_line(line: &str) -> (String, usize) {
     let lower = line.to_ascii_lowercase();
-    for key in ["api_key", "apikey", "api-key", "secret", "password", "passwd",
-                "access_token", "auth_token", "private_key", "access_key",
-                "client_secret", "authorization"] {
-        if let Some(pos) = lower.find(key) {
-            let after = &line[pos + key.len()..];
-            if let Some(sep) = after.find([':', '=']) {
-                if sep <= 4 {
-                    let keep = pos + key.len() + sep + 1;
-                    return format!("{} [MASKED]", &line[..keep]);
+    // Longest keys first so client_secret wins over secret. A key must
+    // be a whole token: "secretary:" and "passwords" are not secrets,
+    // and only the VALUE is masked — the rest of the line survives.
+    for key in ["client_secret", "access_token", "auth_token", "private_key",
+                "access_key", "authorization", "api_key", "api-key", "apikey",
+                "password", "passwd", "secret"] {
+        let mut from = 0usize;
+        while let Some(rel) = lower[from..].find(key) {
+            let pos = from + rel;
+            let before_ok = pos == 0
+                || !(lower.as_bytes()[pos - 1].is_ascii_alphanumeric()
+                     || lower.as_bytes()[pos - 1] == b'_');
+            let after_idx = pos + key.len();
+            let after_ok = after_idx >= lower.len()
+                || !(lower.as_bytes()[after_idx].is_ascii_alphanumeric()
+                     || lower.as_bytes()[after_idx] == b'_');
+            if before_ok && after_ok {
+                let after = &line[after_idx..];
+                if let Some(sep) = after.find([':', '=']) {
+                    if sep <= 4 {
+                        let vstart = after_idx + sep + 1;
+                        let rest = &line[vstart..];
+                        let lead = rest.len() - rest.trim_start().len();
+                        let vrest = &rest[lead..];
+                        // quoted value: mask inside the quotes
+                        let (q, inner) = if vrest.starts_with('"') || vrest.starts_with('\'') {
+                            (1usize, &vrest[1..])
+                        } else { (0usize, vrest) };
+                        let mut vend_rel = inner.find(|c: char|
+                            c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\''))
+                            .unwrap_or(inner.len());
+                        // "Authorization: Bearer <token>": the scheme
+                        // word is not the secret; mask the token too.
+                        let scheme = inner[..vend_rel].to_ascii_lowercase();
+                        if scheme == "bearer" || scheme == "basic" {
+                            let after_scheme = &inner[vend_rel..];
+                            let lead2 = after_scheme.len() - after_scheme.trim_start().len();
+                            let tok = &after_scheme[lead2..];
+                            let tok_len = tok.find(|c: char|
+                                c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\''))
+                                .unwrap_or(tok.len());
+                            vend_rel += lead2 + tok_len;
+                        }
+                        if vend_rel >= 1 {
+                            let keep = vstart + lead + q;
+                            let tail = &line[keep + vend_rel..];
+                            // Recurse on the tail so a second secret on
+                            // the same line is masked and counted too.
+                            let (tail_masked, tail_n) = if line_needs_masking(tail) {
+                                mask_line(tail)
+                            } else { (tail.to_string(), 0) };
+                            return (format!("{}[MASKED]{}", &line[..keep], tail_masked),
+                                    1 + tail_n);
+                        }
+                    }
                 }
             }
+            from = pos + key.len();
         }
     }
     if let Some(pos) = lower.find("bearer ") {
-        let end = line[pos + 7..].find(char::is_whitespace)
-            .map(|e| pos + 7 + e).unwrap_or(line.len());
-        if end - (pos + 7) >= 8 {
-            return format!("{}[MASKED]{}", &line[..pos + 7], &line[end..]);
+        let vstart = pos + 7;
+        let end = line[vstart..].find(char::is_whitespace)
+            .map(|e| vstart + e).unwrap_or(line.len());
+        if end - vstart >= 8 {
+            return (format!("{}[MASKED]{}", &line[..vstart], &line[end..]), 1);
         }
     }
     let mut result = line.to_string();
-    for prefix in ["sk-", "sk_live_", "rk_live_", "ghp_", "gho_", "ghu_", "github_pat_",
-                   "AKIA", "xoxb-", "xoxp-", "AIza", "-----BEGIN", "glpat-",
-                   "hf_", "npm_", "pypi-", "dop_v1_", "sk-proj-"] {
+    let mut count = 0usize;
+    for prefix in ["sk-proj-", "sk_live_", "rk_live_", "github_pat_", "ghp_",
+                   "gho_", "ghu_", "AKIA", "xoxb-", "xoxp-", "AIza",
+                   "-----BEGIN", "glpat-", "hf_", "npm_", "pypi-",
+                   "dop_v1_", "sk-"] {
         let mut search_from = 0;
         while let Some(rel) = result[search_from..].find(prefix) {
             let pos = search_from + rel;
@@ -2317,21 +2445,23 @@ fn mask_line(line: &str) -> String {
                 .map(|e| pos + e).unwrap_or(result.len());
             if end - pos >= prefix.len() + 6 {
                 result.replace_range(pos..end, "[MASKED]");
+                count += 1;
                 search_from = pos + 8;
             } else {
                 search_from = pos + prefix.len();
             }
         }
     }
-    mask_pii(&result)
+    let (masked, n) = mask_pii(&result);
+    (masked, count + n)
 }
 
 /// Mask emails, card-like numbers, CNIC-like IDs and long phone numbers.
 /// Conservative on purpose: course codes and dates must survive.
-fn mask_pii(line: &str) -> String {
+fn mask_pii(line: &str) -> (String, usize) {
     // Multi-token shapes first (spaced IBAN / CNIC / phone), which a
     // per-token pass cannot see.
-    let line_owned = mask_spaced_pii(line);
+    let (line_owned, mut count) = mask_spaced_pii(line);
     let line = &line_owned;
     let mut out = String::with_capacity(line.len());
     for token in line.split_inclusive(char::is_whitespace) {
@@ -2346,6 +2476,7 @@ fn mask_pii(line: &str) -> String {
             token.to_string()
         };
         if masked != token && !token.trim().is_empty() {
+            count += 1;
             // preserve surrounding whitespace/punctuation roughly
             let lead_len = token.len() - token.trim_start().len();
             let trail_len = token.len() - token.trim_end().len();
@@ -2356,7 +2487,7 @@ fn mask_pii(line: &str) -> String {
             out.push_str(token);
         }
     }
-    out
+    (out, count)
 }
 
 
@@ -2365,9 +2496,10 @@ fn mask_pii(line: &str) -> String {
 /// mobile numbers (+92 / 0092 / 03xx with optional separators).
 /// Validators (IBAN mod-97, exact digit counts) keep course codes,
 /// dates and ordinary numbers intact.
-fn mask_spaced_pii(line: &str) -> String {
+fn mask_spaced_pii(line: &str) -> (String, usize) {
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
+    let mut count = 0usize;
     let mut i = 0usize;
     while i < bytes.len() {
         // candidate starts at a word boundary
@@ -2375,16 +2507,25 @@ fn mask_spaced_pii(line: &str) -> String {
         if boundary {
             if let Some(end) = match_iban_span(&line[i..]) {
                 out.push_str("[MASKED]");
+                count += 1;
                 i += end;
                 continue;
             }
             if let Some(end) = match_cnic_span(&line[i..]) {
                 out.push_str("[MASKED]");
+                count += 1;
                 i += end;
                 continue;
             }
             if let Some(end) = match_phone_span(&line[i..]) {
                 out.push_str("[MASKED]");
+                count += 1;
+                i += end;
+                continue;
+            }
+            if let Some(end) = match_card_span(&line[i..]) {
+                out.push_str("[MASKED]");
+                count += 1;
                 i += end;
                 continue;
             }
@@ -2394,7 +2535,40 @@ fn mask_spaced_pii(line: &str) -> String {
         out.push_str(&line[i..i + ch_len]);
         i += ch_len;
     }
-    out
+    (out, count)
+}
+
+/// Spaced/dashed payment card: digit groups (single space or dash
+/// separators), 13-19 digits total, Luhn-valid. Without this the
+/// canonical "4242 4242 4242 4242" form leaked (per-token checks see
+/// only 4-digit groups).
+fn match_card_span(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    if !b.first().map(|c| c.is_ascii_digit()).unwrap_or(false) { return None; }
+    let mut digits = String::new();
+    let mut i = 0usize;
+    let mut groups = 0usize;
+    let mut best: Option<usize> = None;
+    while i < b.len() {
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() && i - start < 6 {
+            digits.push(b[i] as char);
+            i += 1;
+        }
+        if i == start { break; }
+        groups += 1;
+        if groups >= 3 && (13..=19).contains(&digits.len()) && luhn_ok(&digits)
+            && !b.get(i).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+            best = Some(i);
+        }
+        // single separator followed by a digit continues the span
+        if i < b.len() && (b[i] == b' ' || b[i] == b'-')
+            && b.get(i + 1).map(|c| c.is_ascii_digit()).unwrap_or(false)
+            && digits.len() < 19 {
+            i += 1;
+        } else { break; }
+    }
+    best
 }
 
 fn digit_run(s: &str, start: usize, count: usize) -> bool {
@@ -2598,8 +2772,28 @@ mod tests {
         assert!(mask_secrets("api_key = abc123xyz").contains("[MASKED]"));
         assert!(!mask_secrets("api_key = abc123xyz").contains("abc123xyz"));
         assert!(mask_secrets("mail me at abdullah@example.com please").contains("[EMAIL]"));
-        assert!(mask_secrets("card 4242 4242 4242 4242 ok").contains("4242") == false
-            || mask_secrets("card 4242424242424242 ok").contains("[MASKED]"));
+        assert!(!mask_secrets("card 4242 4242 4242 4242 ok").contains("4242"),
+            "spaced card leaked: {}", mask_secrets("card 4242 4242 4242 4242 ok"));
+        assert!(!mask_secrets("card 4242-4242-4242-4242 ok").contains("4242"));
+        assert!(mask_secrets("card 4242424242424242 ok").contains("[MASKED]"));
+        // PEM private-key body must not leak line by line
+        let pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nsecretbodyline1234567890abcdef\n-----END PRIVATE KEY-----\nafter";
+        let masked = mask_secrets(pem);
+        assert!(!masked.contains("MIIEvQIBADAN"), "{masked}");
+        assert!(!masked.contains("secretbodyline"), "{masked}");
+        assert!(masked.contains("after"));
+        // unterminated PEM masks to EOF
+        assert!(!mask_secrets("-----BEGIN RSA PRIVATE KEY-----\nabc123body")
+            .contains("abc123body"));
+        // keyword boundaries + rest of line survives, both secrets counted
+        assert_eq!(mask_secrets("secretary: Alice, room 4"), "secretary: Alice, room 4");
+        let (two, n2) = mask_secrets_counted("api_key = abc123xyz, password = hunter2value end");
+        assert!(!two.contains("abc123xyz") && !two.contains("hunter2value"), "{two}");
+        assert!(two.contains("end"), "{two}");
+        assert_eq!(n2, 2, "{two}");
+        // pre-existing marker text does not distort the count
+        let (_, n3) = mask_secrets_counted("[MASKED] [EMAIL] api_key = abc123xyz");
+        assert_eq!(n3, 1);
         assert!(mask_secrets("id 35202-1234567-1 here").contains("[MASKED]"));
         assert_eq!(mask_secrets("normal text about tokens"), "normal text about tokens");
         assert_eq!(mask_secrets("MT1003 sessional on 2026-12-18"), "MT1003 sessional on 2026-12-18");
@@ -2648,9 +2842,39 @@ mod tests {
         let text = "plain prose about gardens and libraries\nlet x = compute_value();\n";
         assert_eq!(mask_secrets(text), text);
         // token prefixes without '=' or digits must still be masked
-        assert!(!mask_secrets("token ghp_abcdefghijklmnop here").contains("ghp_"));
-        assert!(!mask_secrets("Authorization: Bearer abcdefghijklmnop").contains("abcdefghijklmnop"));
+        let ghp = format!("ghp_{}", "a".repeat(24));
+        assert!(!mask_secrets(&format!("token {ghp} here")).contains(&ghp));
+        let tok = "b".repeat(24);
+        assert!(!mask_secrets(&format!("Authorization: Bearer {tok}")).contains(&tok));
         assert!(!mask_secrets("PASSWORD=hunter2value").contains("hunter2value"));
+    }
+
+    #[test]
+    fn zip_aggregate_decompression_budget() {
+        // Two stored entries of 100 bytes each; a 150-byte aggregate
+        // budget must refuse the second (per-entry cap alone would not).
+        fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+            let mut out = Vec::new();
+            for (name, data) in entries {
+                out.extend_from_slice(b"PK\x03\x04");
+                out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+                out.extend_from_slice(&[0, 0, 0, 0]); // crc (unchecked)
+                out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+                out.extend_from_slice(&0u16.to_le_bytes());
+                out.extend_from_slice(name.as_bytes());
+                out.extend_from_slice(data);
+            }
+            out
+        }
+        let zip = stored_zip(&[("a.txt", &[b'a'; 100]), ("b.txt", &[b'b'; 100])]);
+        let mut budget = DecompressBudget::with_cap(150);
+        assert_eq!(zip_entry_budgeted(&zip, "a.txt", &mut budget).map(|v| v.len()), Some(100));
+        assert!(zip_entry_budgeted(&zip, "b.txt", &mut budget).is_none(),
+            "aggregate budget must refuse second entry");
+        // fresh budget reads it fine
+        assert!(zip_entry(&zip, "b.txt").is_some());
     }
 
     #[test]

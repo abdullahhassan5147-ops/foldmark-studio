@@ -87,7 +87,7 @@ class FoldmarkPlugin extends Plugin {
         (err, stdout, stderr) => {
           if (err) {
             reject(new Error(err.code === "ENOENT"
-              ? "foldmark binary not found. Install Foldmark Studio 10.0 and set its path in plugin settings."
+              ? "foldmark binary not found. Install Foldmark Studio 10.2 and set its path in plugin settings."
               : (stderr || err.message || "foldmark failed").trim()));
             return;
           }

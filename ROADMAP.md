@@ -34,19 +34,29 @@ benchmarking 15 · UX 10 · performance 10 · new features 5.
   checksums, signing preparation, update-check consent design,
   README/CONTRIBUTING/PRIVACY/ROADMAP, demo.
 
-## 10.2 — Browser integration and seamless AI integration (next; plan: documentation/plan-10.2.md)
+## 10.2 — Processing Intelligence (shipped 2026-12-19)
 
-Extension for ChatGPT / Gemini / Claude / Muse with minimal permissions
-and a clipboard fallback; no login scraping; store-ready packaging.
-Builds on the shipped 0.3.0 extension — nothing claimed until verified
-in the real sites.
+Intent-aware processing: conversion/preservation instructions are not
+treated as retrieval queries; a complete corpus that fits the budget is
+preserved complete in source order (conversion intent only — ordinary
+retrieval always ranks, delta sessions and confidence stay honest).
+See documentation/release-10.2.0.md.
 
-## 10.3 — Automatic context management (experimental)
+## 10.3 — Browser integration verification (next; plan: documentation/plan-10.2.md)
+
+Extension for ChatGPT / Gemini / Claude / Muse verified in the real
+sites, minimal permissions, clipboard fallback; no login scraping;
+store-ready packaging. Builds on the shipped 0.3.0 extension — nothing
+claimed until verified in the real sites. (This was the original 10.2
+plan; 10.2 shipped as Processing Intelligence instead, and the plan's
+unchecked acceptance boxes carry over here.)
+
+## 10.4 — Automatic context management (experimental)
 
 Incremental delta context: only what changed since the last package,
 with the same citation/receipt proof. Experimental flag until measured.
 
-## 10.4 — Adoption
+## 10.5 — Adoption
 
 Independent benchmark demonstration (held-out questions by non-authors,
 blind-judged answers at equal budgets — the "ultimate benchmark"),

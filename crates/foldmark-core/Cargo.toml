@@ -3,7 +3,7 @@ name = "foldmark-core"
 version = "10.2.0"
 edition = "2021"
 license = "MIT"
-description = "Foldmark 10.1 core: living local index, hybrid retrieval, Proof Mode receipts, sessions, audit"
+description = "Foldmark core: living local index, hybrid retrieval, Proof Mode receipts, sessions, audit"
 
 [dependencies]
 foldmark-embed = { path = "../foldmark-embed" }

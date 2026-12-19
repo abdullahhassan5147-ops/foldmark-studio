@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Foldmark Studio 9.1 for Android.
+<!-- Foldmark Studio for Android.
      Deliberately ZERO permissions: no INTERNET, no storage, no notifications.
      The engine runs entirely on the phone, so the app cannot upload anything
      even if it wanted to. Files arrive only through the system picker or the

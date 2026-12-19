@@ -44,17 +44,18 @@ unsafe fn read_bytes(ptr: *const u8, len: usize) -> Vec<u8> {
 /// Allocate `len` bytes in WASM memory for JS to write into.
 #[no_mangle]
 pub extern "C" fn fm_alloc(len: usize) -> *mut u8 {
-    let mut buf = Vec::<u8>::with_capacity(len.max(1));
-    let ptr = buf.as_mut_ptr();
-    std::mem::forget(buf);
-    ptr
+    // Exact-length boxed slice: fm_dealloc reconstructs the identical
+    // layout. (with_capacity may over-allocate; freeing with a smaller
+    // capacity than allocated is UB.)
+    let buf = vec![0u8; len.max(1)].into_boxed_slice();
+    Box::leak(buf).as_mut_ptr()
 }
 
 /// Free a buffer from fm_alloc.
 #[no_mangle]
 pub unsafe extern "C" fn fm_dealloc(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
-        drop(Vec::from_raw_parts(ptr, 0, len.max(1)));
+        drop(Box::from_raw(std::slice::from_raw_parts_mut(ptr, len.max(1))));
     }
 }
 
@@ -169,10 +170,25 @@ pub unsafe extern "C" fn fm_search(ptr: *const u8, len: usize, limit: usize) -> 
 /// {package, used, budget, evidence[], omitted[], manifest{sha256}, confidence, receipt}
 #[no_mangle]
 pub unsafe extern "C" fn fm_goal(ptr: *const u8, len: usize, budget: usize) -> i32 {
+    fm_goal_profile(ptr, len, budget, std::ptr::null(), 0, std::ptr::null(), 0)
+}
+
+/// Goal with explicit model profile + intent override (empty = default).
+/// Profile names match contracts.json / tokens::ModelProfile::parse.
+#[no_mangle]
+pub unsafe extern "C" fn fm_goal_profile(
+    ptr: *const u8, len: usize, budget: usize,
+    profile_ptr: *const u8, profile_len: usize,
+    intent_ptr: *const u8, intent_len: usize,
+) -> i32 {
     let goal = read_str(ptr, len);
+    let profile = read_str(profile_ptr, profile_len);
+    let intent = read_str(intent_ptr, intent_len);
     let json = with_index(|index| {
         let opts = GoalOptions {
             budget: budget.max(200),
+            model_profile: foldmark_core::tokens::ModelProfile::parse(&profile),
+            intent_override: if intent.is_empty() { None } else { Some(intent.clone()) },
             ..GoalOptions::default()
         };
         let result = index.goal_with(&goal, &opts);

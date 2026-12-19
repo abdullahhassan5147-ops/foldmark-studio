@@ -1,7 +1,7 @@
 {
   "name": "foldmark-studio",
   "displayName": "Foldmark Studio (alpha)",
-  "description": "Build cited, token-budgeted context packages from your workspace with the local Foldmark 10.1 CLI, with a proof receipt when the engine reports one. Alpha \u2014 install from source, not on the Marketplace yet.",
+  "description": "Build cited, token-budgeted context packages from your workspace with the local Foldmark CLI, with a proof receipt when the engine reports one. Alpha \u2014 install from source, not on the Marketplace yet.",
   "version": "0.3.0",
   "publisher": "foldmark-studio",
   "license": "MIT",

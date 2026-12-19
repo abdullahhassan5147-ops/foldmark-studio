@@ -216,12 +216,10 @@ footer .spacer{flex:1}
   font-size:13.5px;cursor:pointer;color:var(--ink-2);min-height:44px;min-width:44px}
 .lang-btn:hover{border-color:var(--muted);color:var(--ink)}
 .lang-btn[aria-pressed="true"]{background:var(--green-wash);color:var(--green);border-color:var(--green);font-weight:650}
-  border-radius:6px;padding:18px 20px;margin:0 0 30px}
-  color:var(--muted);margin:0 0 10px;padding:0}
-.tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-  padding:14px 16px;cursor:pointer;min-height:44px}
-  text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
-.tier-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
+.onboard{border:1px solid var(--rule);border-radius:6px;padding:18px 20px;margin:0 0 30px}
+.onboard ol{color:var(--muted);margin:0 0 10px;padding-inline-start:20px}
+.stamp{text-transform:uppercase;border:1px solid var(--rule);border-radius:99px;padding:1px 8px;margin-inline-start:8px;color:var(--ink-2)}
+.pack-note{font-size:13px;color:var(--muted);margin:8px 0 0;max-width:64ch}
 .receipt{border:1px dashed var(--green);border-radius:8px;background:var(--sheet-2,var(--sheet));
   padding:16px 18px;margin:18px 0 4px}
 .receipt h3{font:600 16px var(--serif);margin:0 0 4px}
@@ -254,7 +252,6 @@ footer .spacer{flex:1}
 [dir="rtl"] ul,[dir="rtl"] ol.plain{padding-left:0;padding-right:22px}
 [dir="rtl"] .contents ol{padding-right:0}
 @media (max-width:640px){
-  .tier-grid{grid-template-columns:1fr}
   .receipt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .doors{grid-template-columns:1fr}
   [dir="rtl"] section.block{padding-right:0}
@@ -302,12 +299,12 @@ footer .spacer{flex:1}
    margin line. Rust stays rationed to margin notes. No gradients (the
    meter's tick marks aside), no glass, no emoji, no floating cards. */
 h1,h2,h3,.wordmark{text-wrap:balance}
-p,li,.lede,.sec-sub,.tier-note{text-wrap:pretty}
+p,li,.lede,.sec-sub,.pack-note{text-wrap:pretty}
 a.btn,.btn{text-decoration:none}
 .btn:hover{text-decoration:none}
 ::selection{color:var(--ink)}
 :focus-visible{box-shadow:0 0 0 4px var(--green-wash)}
-  white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
+.stamp{display:inline-block;white-space:nowrap;margin:7px 0 0;font-size:10px;letter-spacing:.05em;padding:2px 8px}
 .modes button[aria-pressed="true"]{box-shadow:inset 3px 0 0 var(--green)}
 [dir="rtl"] .modes button[aria-pressed="true"]{box-shadow:inset -3px 0 0 var(--green)}
 .receipt-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -379,7 +376,7 @@ h1{max-width:21ch}
 <main class="wrap" id="main" tabindex="-1">
 
   <div class="opening">
-    <p class="kicker" data-i18n="hero-kicker">The invisible layer: every AI on your machine asks Foldmark first.</p>
+    <p class="kicker" data-i18n="hero-kicker">The invisible layer: cited context for the AI tools you already use.</p>
     <h1 data-i18n="hero">Your files, ready for any AI, in seconds — without leaving your computer.</h1>
     <p class="lede">Foldmark indexes the folders you point it at, on your own disk.
       When you have a question, you state a goal and a token budget.
@@ -415,7 +412,7 @@ h1{max-width:21ch}
           <li class="pack-row"><b>Multilingual Urdu + English</b><span class="stamp optional">Optional · 42.5 MB</span>
             <span class="desc">Urdu script, Roman Urdu and English in one meaning space; vocabulary pruned to Latin + Arabic-Urdu scripts. New in 10.0.</span></li>
         </ul>
-        <p class="tier-note">Packs are a ledger list, not tiers. Nothing downloads from this page; install a pack with <code>foldmark pack install &lt;file&gt;</code>.</p>
+        <p class="pack-note">Packs are a ledger list, not tiers. Nothing downloads from this page; install a pack with <code>foldmark pack install &lt;file&gt;</code>.</p>
 
       <div class="row-actions">
         <a class="btn" href="demo.html" data-i18n="demo">Sample demo</a>
@@ -449,13 +446,16 @@ h1{max-width:21ch}
     </section>
 
     <section id="v101" aria-labelledby="v101-h">
-      <h2 id="v101-h" style="font:600 26px/1.2 var(--serif);margin:34px 0 8px" data-i18n="v101-h">10.1 — reliability, and four controls</h2>
-      <p style="color:var(--ink-2);max-width:62ch">10.2.0 is the current release; the downloads below are 10.2.0. The theme is reliability and
+      <h2 id="v101-h" style="font:600 26px/1.2 var(--serif);margin:34px 0 8px" data-i18n="v101-h">10.2 — Processing Intelligence; 10.1 — reliability</h2>
+      <p style="color:var(--ink-2);max-width:62ch">10.2.0 is the current release; the downloads below are 10.2.0. 10.2 made processing
+        intent-aware: conversion instructions preserve a complete corpus that fits, in source order,
+        while ordinary retrieval still ranks (and says so when evidence is insufficient).
+        The 10.1 theme underneath is reliability and
         real-world performance over new features: preservation you can check, benchmarks that publish
         their failures, and an interface a first-time user can finish without instructions.</p>
       <ol class="steps">
         <li><h3>Four primary controls</h3><p>Goal, add files or folders (drag and drop included),
-          choose your AI — ChatGPT, Claude, Gemini, Muse — then Optimize. Mode, budget and session
+          choose your AI — ChatGPT, Claude, Gemini, or any model — then Optimize. Mode, budget and session
           fold into an Advanced section. Before/after figures, a token-allocation ledger, and a
           removed-content list with reasons sit on the receipt. Recent projects stay in your browser;
           Urdu switches key interface strings to right-to-left.</p></li>
@@ -468,7 +468,7 @@ h1{max-width:21ch}
         <li><h3>Browser extension, approval before insert</h3><p>Select files, state a goal and
           budget, preview the package, then approve inserting it into the chat box on ChatGPT,
           Gemini, Claude or Muse — or copy it instead. (Extension is alpha,
-          load-unpacked; per-site verification is 10.2 work.) Minimal permissions, nothing inserted
+          load-unpacked; per-site verification is still owed — see the roadmap.) Minimal permissions, nothing inserted
           without your explicit approval, clipboard fallback always. Full folder ranking still
           needs the local daemon; the extension says so rather than pretending.</p></li>
       </ol>
@@ -477,7 +477,7 @@ h1{max-width:21ch}
       <span class="label">Contents</span>
       <ol>
         <li><a href="#modes">Convert / Optimize / Goal</a></li>
-        <li><a href="#v101">10.1 — reliability, four controls</a></li>
+        <li><a href="#v101">10.2 / 10.1 — processing intelligence, reliability</a></li>
         <li><a href="#what">What it is, in plain words</a></li>
         <li><a href="#how">How it works</a></li>
         <li><a href="#tutorial">Tutorial — from install to first package</a></li>
@@ -541,7 +541,7 @@ h1{max-width:21ch}
       </li>
     </ol>
     <p class="dim">That is the whole loop. There is no step four where your files visit a server.</p>
-    <p class="margin-note">Want to see the loop before installing anything? The <a href="demo.html">sample demo</a> runs it in your browser on an embedded sample folder — pick a goal, set a budget, and inspect the cited package and the left-out list. It is honestly labelled a sample: simplified ranking, seven documents, nothing uploaded. The installed app does the same on your own files.</p>
+    <p class="margin-note">Want to see the loop before installing anything? The <a href="demo.html">sample demo</a> runs it in your browser on an embedded sample folder — pick a goal, set a budget, and inspect the cited package and the left-out list. It is honestly labelled a sample: simplified ranking, ten documents, nothing uploaded. The installed app does the same on your own files.</p>
   </section>
 
   <section id="tutorial">
@@ -894,7 +894,7 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
     <p class="dropcap">If Foldmark has let you down, that matters more than any feature on this page.
       Support is the first priority here, ahead of new releases. So: tell us what happened,
       plainly and in your own words, and a person will read it.</p>
-    <p>Complaints and questions are <strong>checked every few hours</strong>. Each one is read,
+    <p>Complaints and questions are <strong>checked regularly (aim: every few hours; best-effort, not a guaranteed response time)</strong>. Each one is read,
       checked to make sure we understand it and can reproduce it, and answered on the
       GitHub issue it arrives as. If it is a genuine fault, it is fixed as soon as possible —
       not parked in a backlog and forgotten. If we cannot fix it yet, you will be told that too,
@@ -1081,7 +1081,7 @@ var UR = {
  "tier-smart-desc":"اختیاری ماڈل پیک (تقریباً 25–40 MB) الگ سے ڈاؤن لوڈ ہوگا۔ اس صفحے میں شامل نہیں، اور کور اس کے بغیر بھی کام کرتا ہے۔",
  "tier-pro-desc":"اختیاری بڑا پیک (کثیر لسانی/OCR، تقریباً 120–180 MB) الگ سے ڈاؤن لوڈ ہوگا۔ شامل نہیں۔",
  "onboard-h":"ایک منٹ سے کم میں پہلا پیکج",
- "onboard-1":"درجہ منتخب کریں (کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں)۔",
+ "onboard-1":"کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں۔ پیک اختیاری ہیں۔",
  "onboard-2":"فولڈر منتخب کریں، یا نمونہ فولڈر استعمال کریں۔",
  "onboard-3":"ایک مقصد لکھیں، بجٹ مقرر کریں، اور رسید سمیت حوالہ جات والا پیکج حاصل کریں۔",
  "start-folder":"فولڈر سے شروع کریں","start-goal":"مقصد لکھیں","dismiss":"ٹھیک ہے، چھپائیں",

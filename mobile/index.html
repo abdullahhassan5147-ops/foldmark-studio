@@ -96,8 +96,8 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
   <div class="sec-head"><span class="sec-num">1.</span><h2 id="h-files">Your files</h2></div>
   <p class="sec-note">Documents, PDFs, spreadsheets, slides, e-books, code and plain text.
   Files are read on this phone and never leave it.</p>
-  <label class="file-btn" for="picker" tabindex="0">Choose files</label>
-  <input id="picker" type="file" multiple
+  <button class="file-btn" id="choose" type="button">Choose files</button>
+  <input id="picker" type="file" multiple hidden
     accept=".md,.txt,.pdf,.docx,.odt,.xlsx,.ods,.pptx,.odp,.epub,.csv,.tsv,.json,.html,.py,.js,.ts,.rs,.java,.c,.cpp,.h,.css,.xml,.log,.eml">
   <div class="stats" id="stats" hidden>
     <div class="stat"><b id="st-docs">0</b><span>Documents</span></div>
@@ -127,7 +127,17 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
       </select>
     </div>
   </div>
-  <p class="small">A firm ceiling, not a target. Smaller budgets force harder choices.</p>
+  <div>
+      <label for="profile">Destination AI (token profile)</label>
+      <select id="profile">
+        <option value="generic" data-margin="15" selected>Any AI — conservative (15% margin)</option>
+        <option value="gpt-o200k" data-margin="0">ChatGPT / OpenAI (exact BPE, 0% margin)</option>
+        <option value="claude" data-margin="12">Claude (12% margin)</option>
+        <option value="gemini" data-margin="10">Gemini (10% margin)</option>
+        <option value="llama" data-margin="12">Llama / local (12% margin)</option>
+      </select>
+    </div>
+  <p class="small" id="budget-note">A firm ceiling against the profile's own count, not a target. The safety margin is withheld before assembly; a vendor count on a short text can still differ. Smaller budgets force harder choices.</p>
   <div class="actions">
     <button id="prepare" type="button">Prepare the package</button>
   </div>
@@ -136,7 +146,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
 <section id="result" class="hidden" aria-labelledby="h-package">
   <div class="sec-head"><span class="sec-num">3.</span><h2 id="h-package">The package</h2></div>
   <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
-  <p class="meter-note" id="meter-note"></p>
+  <p class="meter-note" id="meter-note" role="status" aria-live="polite"></p>
   <p class="warn" id="low-confidence" role="alert" hidden></p>
   <div class="actions">
     <button id="copy" type="button">Copy package</button>
@@ -158,7 +168,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
 <section aria-labelledby="h-support">
   <div class="sec-head"><span class="sec-num" id="support-num">3.</span><h2 id="h-support">Complaints &amp; support</h2></div>
   <p class="sec-note">Something wrong, confusing or missing? Tell us. Complaints are
-  checked every few hours, verified, and genuine problems are fixed as soon as
+  checked regularly (aim: every few hours; best-effort), verified, and genuine problems are fixed as soon as
   possible. Support is the first priority, not an afterthought.</p>
   <label for="c-type">Kind</label>
   <select id="c-type">
@@ -188,13 +198,28 @@ const $ = id => document.getElementById(id);
 let fm = null, lastPackage = "";
 
 async function initEngine() {
-  const b64 = window.FOLDMARK_WASM_BASE64;
-  if (!b64) { $("status-line").textContent = "Engine file missing — this build is incomplete."; return; }
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const { instance } = await WebAssembly.instantiate(bytes, {});
-  fm = instance.exports;
+  if (fm) return true;
+  try {
+    const b64 = window.FOLDMARK_WASM_BASE64;
+    if (!b64) throw new Error("engine file missing");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    fm = instance.exports;
+    return true;
+  } catch (e) {
+    $("status-line").textContent = "Engine failed to start (" + e.message + ") — this build may be incomplete.";
+    return false;
+  }
+}
+function callWithBytes(fn, ...byteArgs) {
+  // byteArgs: Uint8Array|number interleaved as (bytes,len) pairs built by caller via markers
+  return fn(...byteArgs);
+}
+function withAlloc(data, fn) {
+  const p = writeBytes(data);
+  try { return fn(p, data.length); } finally { fm.fm_dealloc(p, data.length); }
 }
 const enc = new TextEncoder(), dec = new TextDecoder();
 function writeBytes(data) {
@@ -222,15 +247,16 @@ function escapeHtml(s) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+$("choose").addEventListener("click", () => $("picker").click());
 $("picker").addEventListener("change", async ev => {
-  if (!fm) await initEngine();
+  if (!(await initEngine())) return;
   const files = [...ev.target.files];
   let added = 0, skipped = [];
   for (const file of files) {
     $("status-line").textContent = `Reading ${file.name}…`;
     const data = new Uint8Array(await file.arrayBuffer());
     const name = enc.encode(file.name);
-    fm.fm_add_document(writeBytes(name), name.length, writeBytes(data), data.length);
+    withAlloc(name, (np, nl) => withAlloc(data, (dp, dl) => fm.fm_add_document(np, nl, dp, dl)));
     const r = readResult();
     if (r.added_chunks > 0) added++; else skipped.push(file.name);
   }
@@ -242,9 +268,13 @@ $("picker").addEventListener("change", async ev => {
 });
 
 $("preset").addEventListener("change", () => { $("budget").value = $("preset").value; });
+$("budget").addEventListener("input", () => {
+  const v = $("budget").value;
+  if ([...$("preset").options].some(o => o.value === v)) $("preset").value = v;
+});
 
 $("prepare").addEventListener("click", async () => {
-  if (!fm) await initEngine();
+  if (!(await initEngine())) return;
   const goal = $("goal").value.trim();
   if (!goal) { $("goal").focus(); return; }
   fm.fm_status();
@@ -255,7 +285,13 @@ $("prepare").addEventListener("click", async () => {
   }
   const started = performance.now();
   const q = enc.encode(goal);
-  fm.fm_goal(writeBytes(q), q.length, Math.max(200, +$("budget").value || 8000));
+  const prof = enc.encode($("profile").value);
+  if (fm.fm_goal_profile) {
+    withAlloc(q, (qp, ql) => withAlloc(prof, (pp, pl) =>
+      fm.fm_goal_profile(qp, ql, Math.max(200, +$("budget").value || 8000), pp, pl, 0, 0)));
+  } else {
+    withAlloc(q, (qp, ql) => fm.fm_goal(qp, ql, Math.max(200, +$("budget").value || 8000)));
+  }
   const r = readResult();
   const ms = Math.max(1, Math.round(performance.now() - started));
   lastPackage = r.package;
@@ -292,14 +328,19 @@ $("prepare").addEventListener("click", async () => {
   $("result").scrollIntoView({ behavior: "smooth" });
 });
 
+async function copyText(text, btn, doneLabel) {
+  try { await navigator.clipboard.writeText(text); if (btn) btn.textContent = doneLabel; return true; }
+  catch (e) { $("meter-note").textContent = "Copy failed — select the package text below and copy it manually."; return false; }
+}
 $("copy").addEventListener("click", async () => {
-  await navigator.clipboard.writeText(lastPackage);
-  $("copy").textContent = "Copied";
-  setTimeout(() => $("copy").textContent = "Copy package", 1600);
+  if (await copyText(lastPackage, $("copy"), "Copied"))
+    setTimeout(() => $("copy").textContent = "Copy package", 1600);
 });
 $("share").addEventListener("click", async () => {
-  if (navigator.share) { await navigator.share({ title: "Foldmark package", text: lastPackage }); }
-  else { await navigator.clipboard.writeText(lastPackage); $("share").textContent = "Copied instead"; }
+  try {
+    if (navigator.share) { await navigator.share({ title: "Foldmark package", text: lastPackage }); }
+    else { await copyText(lastPackage, $("share"), "Copied instead"); }
+  } catch (e) { /* user cancelled share sheet */ }
 });
 $("download").addEventListener("click", () => {
   const a = document.createElement("a");
@@ -328,11 +369,12 @@ $("c-send").addEventListener("click", () => {
   $("c-note").textContent = "Opened GitHub with your complaint filled in. Press “Submit new issue” there to send it.";
 });
 $("c-copy").addEventListener("click", async () => {
-  await navigator.clipboard.writeText(complaintText());
-  $("c-note").textContent = "Copied. Paste it wherever you reach us.";
+  try { await navigator.clipboard.writeText(complaintText());
+    $("c-note").textContent = "Copied. Paste it wherever you reach us."; }
+  catch (e) { $("c-note").textContent = "Copy failed — select the text above and copy it manually."; }
 });
 
-initEngine().then(() => { if (fm) refreshStats(); });
+initEngine().then(ok => { if (ok) refreshStats(); });
 </script>
 </body>
 </html>

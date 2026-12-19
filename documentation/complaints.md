@@ -18,7 +18,7 @@ GitHub Issues  (abdullahhassan5147-ops/foldmark-studio, template complaint.yml)
 D:\FoldMark\complaints\  (one Markdown file per complaint + index.json)
         |
         v
-Support loop: checked every few hours -> verified genuine/reproducible
+Support loop: checked regularly (aim: every few hours; best-effort, not a guaranteed response time) -> verified genuine/reproducible
 -> fixed ASAP -> helpful reply on the issue -> changelog entry
 ```
 

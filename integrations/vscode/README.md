@@ -1,4 +1,4 @@
-# Foldmark Studio for VS Code — alpha (10.1 surfaces, extension 0.3.0)
+# Foldmark Studio for VS Code — alpha (extension 0.3.0)
 
 > **Alpha, install-from-source only.** This extension is **not** published on
 > the VS Code Marketplace yet. It is a thin, honest skeleton: it shells out to

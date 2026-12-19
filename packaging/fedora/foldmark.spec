@@ -54,5 +54,8 @@ install -D -m 0644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 %license %{_licensedir}/%{name}/LICENSE
 
 %changelog
+* Sat Dec 19 2026 Abdullah Hassan <maintainer> - 10.2.0-1
+- Processing Intelligence release.
+
 * Sat Dec 19 2026 Abdullah Hassan <maintainer> - 10.1.0-1
 - Initial Fedora packaging (prepared; pending first rpmbuild + install test)

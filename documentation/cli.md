@@ -84,7 +84,7 @@ first. There is no separate Urdu profile — Urdu/mixed text uses
 profile + margin. Measured per-profile error rates: BENCHMARKS-9.md /
 EVAL.md (measured 2026-12-19); method in token-accuracy.md.
 
-## Packs, vaults, support, images (10.0)
+## Packs, vaults, support, images
 
 ```bash
 foldmark pack status|list [--json]     # ledger: core + two optional packs

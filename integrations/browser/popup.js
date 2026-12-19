@@ -1,4 +1,4 @@
-// Foldmark browser extension — popup logic (10.1 workflow).
+// Foldmark browser extension — popup logic.
 //
 // Flow: select files / clip page -> goal + AI + budget -> PREVIEW ->
 // explicit approval checkbox -> insert into the current page's chat box
@@ -236,7 +236,7 @@ function localPackage(goal, budget, target) {
     const cite = `${c.name}, lines ${c.start}–${c.end}`;
     const cost = c.tokens + 14;
     if (c.score <= 0) { omitted.push({ cite, reason: "no goal terms matched" }); continue; }
-    if (used + cost > budget && included.length) {
+    if (used + cost > budget) {
       omitted.push({ cite, reason: "would have crossed the budget" }); continue;
     }
     included.push({ ...c, cite }); used += cost;

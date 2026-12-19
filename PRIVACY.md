@@ -8,7 +8,9 @@ the person installing or operating it.**
 ## What stays on your device
 
 - Your files are indexed and searched locally. The desktop daemon binds
-  `127.0.0.1` only — it is not reachable from your network.
+  `127.0.0.1` only and refuses non-loopback Host/Origin requests (a
+  website cannot POST to it; DNS rebinding is refused) — it is not
+  reachable from your network or other browser tabs.
 - The Android app declares **zero permissions** (no internet permission
   at all), so it cannot upload anything.
 - Indexes, sessions, receipts and the audit log live in Foldmark's local
@@ -32,8 +34,10 @@ the person installing or operating it.**
    and install from a file; nothing downloads silently, and Core works
    offline forever without them.
 4. **Shared vaults** are files you export and hand to people yourself.
-   Passphrase-encrypted vaults are private; integrity-signed-only vaults
-   are labelled not private. Role labels are advisory policy recorded
+   Passphrase-encrypted vaults use OS-CSPRNG salt/nonce (Windows
+   BCryptGenRandom, /dev/urandom elsewhere; the WASM build refuses to
+   export rather than use weak randomness) and the MAC authenticates
+   all metadata. Integrity-signed-only vaults are labelled not private. Role labels are advisory policy recorded
    in the manifest — not enforced access control, and not DRM.
 
 ## Updates

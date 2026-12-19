@@ -1,27 +1,17 @@
-//! Foldmark smart pack — 9.1 ships a real MiniLM runtime (bert.rs).
+//! Foldmark smart packs — real BERT runtime (bert.rs), MiniLM +
+//! multilingual, pinned-hash verified on every load.
 //!
-//! What this crate IS: the model registry (which models, which tier,
-//! licence, size, dimension), the pinned-hash manifest format a pack
-//! download must satisfy before it is trusted, a hand-rolled WordPiece
-//! tokenizer (the tokenization half of BERT-family embedding models),
-//! int8-quantized embedding storage + cosine math, mean pooling, and
-//! the hybrid-fusion scoring that combines BM25 / concept / dense
-//! signals with an explainable decomposition.
-//!
-//! What this crate is NOT: a neural inference runtime. No ONNX (or any
-//! other) model executes in Foldmark 9.0 core, no model file is bundled,
-//! and nothing is downloaded. [`pack_status`] says so in machine-readable
-//! form, and the engine label everywhere in Foldmark stays
-//! "core/concept" until a real runtime lands behind this interface.
-//! The pieces here are the plug-in surface: when a runtime arrives it
-//! supplies `Vec<f32>` embeddings, and storage/fusion/receipts already
-//! know what to do with them. Tests use synthetic vectors and say so.
+//! What this crate IS: the model registry, pinned-hash pack
+//! verification, a dependency-free BERT encoder (bert.rs), WordPiece
+//! and SentencePiece tokenizers, int8 embedding storage + cosine
+//! math, mean pooling, and hybrid-fusion scoring.
 //!
 //! Zero external crates, like the rest of Foldmark core.
 
 use std::collections::HashMap;
 
 pub mod bert;
+pub mod sha256;
 
 // ---------- model registry ----------
 

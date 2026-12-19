@@ -1,4 +1,4 @@
-# Shared vaults (10.0)
+# Shared vaults
 
 A vault bundle (`.fmvault`) is your whole index as one file, made to hand to a
 class or team: they import it and can search and build cited goal packages
@@ -7,7 +7,7 @@ from your material without your source files.
 ```bash
 foldmark vault export class.fmvault --name "PF class" --role viewer --expires-days 90
 FOLDMARK_VAULT_PW='…' foldmark vault export class.fmvault --passphrase-env FOLDMARK_VAULT_PW
-foldmark vault inspect class.fmvault      # manifest without decrypting
+foldmark vault inspect class.fmvault      # manifest (unauthenticated until import)
 foldmark vault import class.fmvault --passphrase-env FOLDMARK_VAULT_PW
 ```
 
@@ -25,10 +25,14 @@ foldmark vault import class.fmvault --passphrase-env FOLDMARK_VAULT_PW
 
 Crypto primitives are dependency-free implementations pinned by published
 test vectors (HMAC RFC 4231, PBKDF2 vectors, ChaCha20 RFC 8439) in the unit
-tests. Random salt/nonce come from the OS (`/dev/urandom` on Linux/macOS).
-Known limit: on Windows and in the browser/WASM build the randomness source
-is weaker (time/process-derived) — prefer exporting encrypted vaults from
-Linux/macOS until a Windows CSPRNG path lands. This is stated, not hidden.
+tests. Random salt/nonce/bundle-key come from the OS CSPRNG only
+(`/dev/urandom` on Linux/macOS/Android, `BCryptGenRandom` on Windows);
+where no CSPRNG is available (the manual-ABI WASM build) export refuses
+rather than deriving predictable bytes from the clock. Envelope v2's MAC
+covers all metadata (name, role, expiry, manifest counts/titles/flags,
+salt, iterations, nonce) plus ciphertext — editing `viewer` to `admin`
+fails import. v1 bundles are refused; re-export them. `inspect` shows
+the manifest labelled UNAUTHENTICATED until import verifies it.
 
 ## Roles are policy, not DRM
 

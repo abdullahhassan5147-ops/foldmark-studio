@@ -43,7 +43,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/assets" "$WORK/classes"
 cp "$ROOT/mobile/index.html" "$WORK/assets/index.html"
 # Stamp 10.2.0 into the APK copy only (never edits mobile/ itself).
-sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.1/Foldmark Studio 10.2/g; s/>8\.0</>10.2</g; s/>9\.0</>10.2</g; s/>10\.0</>10.2</g; s/8\.0\.0/10.2.0/g; s/9\.0\.0/10.2.0/g; s/10\.0\.0/10.2.0/g; s/Foldmark Studio 10\.0/Foldmark Studio 10.2/g' \
+sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 9\.1/Foldmark Studio 10.2/g; s/>8\.0</>10.2</g; s/>9\.0</>10.2</g; s/>10\.0</>10.2</g; s/8\.0\.0/10.2.0/g; s/9\.0\.0/10.2.0/g; s/10\.0\.0/10.2.0/g; s/Foldmark Studio 10\.0/Foldmark Studio 10.2/g; s/Foldmark Studio 10\.1/Foldmark Studio 10.2/g; s/>10\.1</>10.2</g; s/10\.1\.0/10.2.0/g' \
   "$WORK/assets/index.html"
 python3 - "$WASM" "$WORK/assets/foldmark-wasm.js" <<'PY'
 import base64, sys
@@ -91,11 +91,16 @@ if [ -n "${FOLDMARK_KEYSTORE:-}" ]; then
     --out "$APK" "$WORK/aligned.apk"
 else
   echo "== Sign (debug key; set FOLDMARK_KEYSTORE for release signing) =="
-  KEYSTORE="$WORK/debug.keystore"
+  # Debug keystore MUST persist outside $WORK (wiped every build) or
+  # every rebuild is a new signing identity and `adb install -r` breaks.
+  KEYSTORE_DIR="${FOLDMARK_DEBUG_KEYSTORE_DIR:-$HOME/.foldmark}"
+  mkdir -p "$KEYSTORE_DIR"
+  KEYSTORE="$KEYSTORE_DIR/foldmark-debug.keystore"
   if [ ! -f "$KEYSTORE" ]; then
     keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android \
       -alias foldmark-debug -keyalg RSA -keysize 2048 -validity 3650 \
       -dname "CN=Foldmark Studio Debug,O=Foldmark,C=PK" >/dev/null 2>&1
+    chmod 600 "$KEYSTORE" 2>/dev/null || true
   fi
   "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
     --key-pass pass:android --out "$APK" "$WORK/aligned.apk"
@@ -103,7 +108,10 @@ fi
 "$BUILD_TOOLS/apksigner" verify "$APK"
 
 echo "== Verify zero permissions (hard gate) =="
-PERMS="$("$BUILD_TOOLS/aapt2" dump permissions "$APK" || true)"
+if ! PERMS="$("$BUILD_TOOLS/aapt2" dump permissions "$APK")"; then
+  echo "FAIL: aapt2 dump permissions failed; cannot verify zero permissions." >&2
+  exit 1
+fi
 echo "$PERMS"
 if echo "$PERMS" | grep -q "uses-permission"; then
   echo "FAIL: APK declares permissions; Foldmark Android must declare zero." >&2

@@ -41,8 +41,9 @@ clean cited Markdown, no question needed (drop in a 200-page PDF, get an
 AI-ready version). **Optimize**: same input, smaller — deduplicated,
 representation-selected, fitted to budget with a before/after receipt.
 **Goal**: only the evidence for your goal, cited, within budget.
-Information preservation and answer quality are measured
-(BENCHMARKS-10.md / EVAL.md), not asserted. Math extraction aims to
+Information preservation is measured (BENCHMARKS-10.md / EVAL.md);
+answer quality is proxied by evidence-in-package, not yet blind-judged
+— the benchmark files state this plainly. Math extraction aims to
 preserve integrals, fractions, matrices, tables and diagram captions
 (calculus material is a regression case); scanned math needs OCR and
 can mangle — report it.
@@ -51,8 +52,10 @@ can mangle — report it.
 
 Intent-aware processing: conversion/preservation instructions are no
 longer treated as retrieval queries. If the whole corpus fits your
-budget it is preserved complete in source order — zero selection
-omissions, zero single-source diversity exclusions. Diversity caps
+budget it is preserved complete in source order (conversion intent
+only) — no selection omissions beyond masking/exclusions you set,
+and no single-source diversity exclusions. Over budget, conversion
+warns plainly that the package is selective. Diversity caps
 apply only across multiple sources under budget pressure. Regression:
 the calculus export that collapsed 36,565 → 3,007 tokens now preserves
 complete when budget permits. Metric: useful accurate information per
@@ -63,13 +66,14 @@ token, not tokens removed.
 The Version 10 era is about perfection through iteration. 10.1 audited the
 whole codebase and fixed what real material exposed: mathematical PDF
 extraction preservation on a real 42-page calculus corpus rose from 28.8%
-to 99.95% of symbols (aggregate metrics only), with replacement-character
-garbage eliminated. Protected content (equations, numbers, tables, code,
+to 99.95% of counted symbols (aggregate metrics only; categories with
+no text-layer count, e.g. integrals, are excluded from both sides —
+see BENCHMARKS-10.1.md), with replacement-character garbage eliminated
+on that corpus. Protected content (equations, numbers, tables, code,
 negations) survives optimization, every package carries a reproducible
 preservation report, Goal Mode fuses keyword/semantic/structural retrieval
 with prerequisite expansion and explicit insufficient-evidence states, and
-the UI is four controls: goal, files, AI, optimize. Tests 67/67
-(60 core + 7 embed; daemon/MCP/WASM surfaces are not unit-tested). See
+the UI is four controls: goal, files, AI, optimize. Tests at 10.1: 67/67 (60 core + 7 embed). See
 AUDIT-10.1.md, BENCHMARKS-10.1.md and EVAL-10.1.md — failures published.
 
 ## What is new in 10.0 — the bound ledger
@@ -325,9 +329,9 @@ selection with proof beats volume.
 
 ## Support and complaints
 
-Support is the number one priority. Complaints are checked every few
-hours, verified, genuine problems fixed as soon as possible, and every
-complaint answered. Use the *Complaints & support* section in the app,
+Support is the number one priority. Complaints are checked regularly
+(aim: every few hours — a best-effort aim, not a guaranteed response
+time), verified, and genuine problems fixed as soon as possible. Use the *Complaints & support* section in the app,
 Android app or website, or go straight to
 [GitHub Issues](https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml).
 No GitHub account? The form's **Copy instead** button gives you the text

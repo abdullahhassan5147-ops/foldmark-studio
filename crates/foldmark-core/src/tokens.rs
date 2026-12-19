@@ -2,7 +2,7 @@
 //!
 //! Two layers, labelled honestly in every receipt:
 //!
-//! 1. **Exact BPE** for GPT-family profiles (`gpt-cl100k`, `gpt-o200k`):
+//! 1. **BPE** for GPT-family profiles (`gpt-cl100k`, `gpt-o200k`):
 //!    the real merge-rank tables (cl100k_base 100,256 tokens,
 //!    o200k_base 199,998 tokens) are embedded zlib-compressed
 //!    (456,277 + 1,049,315 bytes; ~1.5 MB total, inside the 10-20 MB
@@ -10,8 +10,12 @@
 //!    own inflate. Encoding is byte-level BPE over the published
 //!    pre-tokenization patterns, hand-scanned (no regex crate).
 //!    Merge data originates from OpenAI's tiktoken project (MIT);
-//!    see data/ATTRIBUTION.md. Exactness is tested against reference
-//!    counts produced by tiktoken itself on diverse fixtures.
+//!    see data/ATTRIBUTION.md. Counts are fixture-verified against
+//!    tiktoken reference counts; the hand-scanned pre-tokenizer is an
+//!    approximation of the regex patterns, so "exact" means exact
+//!    merge-table BPE over that pre-tokenization, not a proof of
+//!    identity with tiktoken on arbitrary Unicode (differential
+//!    fuzzing is still owed — see documentation/token-accuracy.md).
 //! 2. **Calibrated estimators** for `claude`, `gemini`, `llama`,
 //!    `generic`: feature-based (words/subwords, digits, punctuation,
 //!    script classes, Roman-Urdu interaction) with coefficients fit by
@@ -19,8 +23,10 @@
 //!    (Llama-3 BPE; community Claude tokenizer approximation; Gemma-2
 //!    SentencePiece as a Gemini proxy — labelled proxy, not exact).
 //!    Held-out MAPE ~2-3.5% (see EVAL.md); budgets use an upper bound
-//!    with a safety margin so the hard budget is not exceeded under
-//!    the worst observed error.
+//!    with a safety margin covering held-out p95 error. Individual
+//!    short texts can exceed the margin (max observed error is
+//!    published in EVAL.md) — the ceiling is firm for the profile's
+//!    own count, not a guarantee about a vendor's count.
 //!
 //! `estimate_tokens` (extract) remains the cheap internal heuristic;
 //! anything user-facing (receipts, budgets, optimize) goes through
@@ -56,18 +62,24 @@ impl ModelProfile {
     /// falsely-exact profile.
     pub fn from_model_name(name: &str) -> ModelProfile {
         let n = name.to_ascii_lowercase();
-        if n.contains("claude") {
+        let tokens: Vec<&str> = n.split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|s| !s.is_empty()).collect();
+        let has = |w: &str| tokens.contains(&w);
+        if has("claude") {
             ModelProfile::Claude
-        } else if n.contains("gemini") || n.contains("gemma") {
+        } else if has("gemini") || has("gemma") {
             ModelProfile::Gemini
-        } else if n.contains("llama") {
+        } else if has("llama") {
             ModelProfile::Llama
-        } else if n.contains("gpt-4o") || n.contains("gpt-5") || n.contains("o1")
-            || n.contains("o3") || n.contains("o4") || n.contains("o200k") {
+        } else if n.contains("gpt-4o") || n.contains("gpt-5") || n.contains("o200k")
+            || has("o1") || has("o3") || has("o4") {
             ModelProfile::GptO200k
-        } else if n.contains("gpt") || n.contains("cl100k") {
+        } else if n.contains("gpt-4") || n.contains("gpt-3") || n.contains("cl100k") {
             ModelProfile::GptCl100k
         } else {
+            // Unknown "gpt-*" variants and everything else: Generic.
+            // Guessing an exact profile for an unrecognised model
+            // would present an assumption as a measurement.
             ModelProfile::Generic
         }
     }
@@ -102,7 +114,7 @@ impl ModelProfile {
             ModelProfile::Claude => "calibrated estimator (community Claude tokenizer reference; approximate)",
             ModelProfile::Gemini => "calibrated estimator (Gemma-2 tokenizer proxy reference; not exact Gemini)",
             ModelProfile::Llama => "calibrated estimator (Llama-3 BPE reference)",
-            ModelProfile::Generic => "calibrated estimator (worst-case across profiles, largest margin)",
+            ModelProfile::Generic => "calibrated estimator (element-wise max of estimator profiles, largest margin)",
         }
     }
 }
@@ -634,7 +646,7 @@ fn features(text: &str) -> [f64; 32] {
             {
                 match chars[j] {
                     '_' => f[14] += 1.0,
-                    '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' => f[30] += 1.0,
+                    '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' => f[29] += 1.0,
                     '"' | '\'' | '`' => f[30] += 1.0,
                     _ => {}
                 }
@@ -678,19 +690,35 @@ fn features(text: &str) -> [f64; 32] {
             i = j;
         }
     }
+    // mixed_alnum_chars: chars in letter<->digit adjacent runs (a1, 1a)
+    f[28] = chars.windows(2).filter(|w|
+        (w[0].is_ascii_alphabetic() && w[1].is_ascii_digit())
+        || (w[0].is_ascii_digit() && w[1].is_ascii_alphabetic())).count() as f64;
     if f[0] > 0.0 {
         f[31] = f[25] * (markers / f[0] * 6.0).min(1.0); // roman_interaction
     }
     f
 }
 
+const COEF_CLAUDE: [f64; 32] = [1.02797, 0.02781, 0.0, 0.0, 0.1552, 0.0, 0.95284, 0.02739, 0.0, 1.00026, 0.0, 0.0, 0.12047, 0.85173, 0.00219, 0.30885, 1.98201, 0.0, 1.53487, 0.54688, 0.0, 0.56389, 0.0, 0.30684, 0.3272, 0.0, 0.0, 0.15583, 0.0, 0.0, 0.0, 1.31747];
+const COEF_GEMINI: [f64; 32] = [0.8175, 0.0291, 0.0, 0.0, 0.80339, 0.28437, 0.91192, 0.60427, 0.05531, 1.45262, 0.0, 0.03782, 0.2444, 0.71363, 0.10744, 0.17042, 0.0, 0.12136, 0.74636, 0.50043, 0.0, 0.0279, 0.0, 0.54979, 0.15091, 0.0, 0.00402, 0.11695, 0.0, 0.0, 0.05178, 0.73982];
+const COEF_LLAMA: [f64; 32] = [0.50927, 0.04675, 0.0, 0.0, 1.14548, 0.0, 1.17883, 0.0, 0.0, 1.07582, 0.0, 0.41435, 0.30891, 0.36139, 0.0, 0.0, 1.5688, 0.0, 1.28205, 0.8721, 0.0, 0.84835, 0.0, 1.06096, 0.20411, 0.0, 0.0, 0.13038, 0.0, 0.0, 0.23332, 1.15665];
+
 fn coefficients(profile: ModelProfile) -> [f64; 32] {
     match profile {
-        ModelProfile::Claude => [1.02797, 0.02781, 0.0, 0.0, 0.1552, 0.0, 0.95284, 0.02739, 0.0, 1.00026, 0.0, 0.0, 0.12047, 0.85173, 0.00219, 0.30885, 1.98201, 0.0, 1.53487, 0.54688, 0.0, 0.56389, 0.0, 0.30684, 0.3272, 0.0, 0.0, 0.15583, 0.0, 0.0, 0.0, 1.31747],
-        ModelProfile::Gemini => [0.8175, 0.0291, 0.0, 0.0, 0.80339, 0.28437, 0.91192, 0.60427, 0.05531, 1.45262, 0.0, 0.03782, 0.2444, 0.71363, 0.10744, 0.17042, 0.0, 0.12136, 0.74636, 0.50043, 0.0, 0.0279, 0.0, 0.54979, 0.15091, 0.0, 0.00402, 0.11695, 0.0, 0.0, 0.05178, 0.73982],
-        ModelProfile::Llama => [0.50927, 0.04675, 0.0, 0.0, 1.14548, 0.0, 1.17883, 0.0, 0.0, 1.07582, 0.0, 0.41435, 0.30891, 0.36139, 0.0, 0.0, 1.5688, 0.0, 1.28205, 0.8721, 0.0, 0.84835, 0.0, 1.06096, 0.20411, 0.0, 0.0, 0.13038, 0.0, 0.0, 0.23332, 1.15665],
-        // Generic: element-wise max of estimator profiles (worst case)
-        _ => [0.73062432, 0.04271184, 0.0, 0.0, 0.92273256, 0.06142392000000001, 1.1653718400000002, 0.13643856000000001, 0.01194696, 1.2231993600000002, 0.0, 0.27641736, 0.28188864, 0.5707065600000001, 0.02368008, 0.10352232, 1.1135016000000002, 0.06208488, 1.11288816, 0.7703164800000001, 0.0, 0.58489128, 0.0, 1.0461614399999999, 0.25575264000000003, 0.0, 0.0008683200000000001, 0.14823216, 0.0, 0.0, 0.1612656, 1.11347568],
+        ModelProfile::Claude => COEF_CLAUDE,
+        ModelProfile::Gemini => COEF_GEMINI,
+        ModelProfile::Llama => COEF_LLAMA,
+        // Generic: element-wise max of the estimator profiles,
+        // computed from them (single source) — the previous hardcoded
+        // table claimed worst-case but was below Claude on words.
+        _ => {
+            let mut out = [0f64; 32];
+            for i in 0..32 {
+                out[i] = COEF_CLAUDE[i].max(COEF_GEMINI[i]).max(COEF_LLAMA[i]);
+            }
+            out
+        }
     }
 }
 
@@ -731,6 +759,25 @@ mod tests {
                 "o200k {text:?}");
             assert!(count_tokens(text, ModelProfile::GptCl100k).exact);
         }
+    }
+
+    #[test]
+    fn estimator_feature_indices_and_generic_max() {
+        let f = features("(a) [b] {c}");
+        assert_eq!(f[29], 6.0, "brackets feature");
+        assert_eq!(f[30], 0.0, "quotes feature must not count brackets");
+        let f = features("\"quoted\" 'x'");
+        assert!(f[30] >= 4.0, "quotes feature {f:?}");
+        assert!(features("abc123 x9")[28] >= 2.0, "mixed alnum");
+        let g = coefficients(ModelProfile::Generic);
+        for p in [ModelProfile::Claude, ModelProfile::Gemini, ModelProfile::Llama] {
+            let c = coefficients(p);
+            assert!(g.iter().zip(c.iter()).all(|(a, b)| a >= b),
+                "generic must dominate {p:?} element-wise");
+        }
+        assert_eq!(ModelProfile::from_model_name("gpt-99-ultra"), ModelProfile::Generic);
+        assert_eq!(ModelProfile::from_model_name("o1-preview"), ModelProfile::GptO200k);
+        assert_eq!(ModelProfile::from_model_name("photo1x"), ModelProfile::Generic);
     }
 
     #[test]

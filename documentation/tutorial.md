@@ -43,7 +43,8 @@ Foldmark is a **universal AI input optimizer** with three modes:
 drop in a 200-page PDF and get an AI-ready version), **Optimize** (same
 input, smaller, fitted to a token budget with a before/after receipt),
 and **Goal** (only the evidence for your goal). Information preservation,
-token accuracy and answer quality are measured in BENCHMARKS-9.md /
+token accuracy is measured and answer quality proxied (not blind-judged)
+  in BENCHMARKS-9.md /
 EVAL.md — claims follow the data, not the other way round.
 
 **Math and scientific material:** extraction aims to preserve integrals,
@@ -212,7 +213,9 @@ Read a package like this:
 - **The header** repeats your goal, the target model, and the budget.
   GPT-profile token counts are exact BPE; other profiles are calibrated
   estimates, labelled as such. The budget is a hard ceiling against the
-  profile's upper bound, never exceeded.
+  profile's own upper-bound count; a vendor's count on an individual
+  short text can still exceed it (max observed estimator error is
+  published in EVAL.md and can exceed the margin).
 - **The instruction line** tells the receiving model to answer only from
   the evidence, cite inline, and admit gaps instead of guessing.
 - **Evidence passages** are admitted in relevance order, each headed by a

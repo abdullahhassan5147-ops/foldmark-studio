@@ -51,7 +51,8 @@ pending maintainer approval. The public warning above stands for GitHub.
 
 ## What happens next
 
-- Complaints are checked every few hours.
+- Complaints are checked regularly (aim: every few hours; best-effort,
+  not a guaranteed response time).
 - Each one is verified: is it genuine, and can it be reproduced?
 - Genuine issues are fixed as soon as possible and the fix is noted in the
   changelog; the issue gets a reply explaining the outcome either way.
