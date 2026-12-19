@@ -28,6 +28,10 @@ by Abdullah 2026-12-19.
   `.b64` text (like the Windows `.ico.b64`) and restored/verified
   byte-for-byte by the consistency gate, so text-only checkouts and
   CI no longer fail on missing icons.
+- Packaging: the OCR pack build sets CMake's policy floor to 3.5
+  (`CMAKE_POLICY_VERSION_MINIMUM`), because pinned leptonica
+  declares CMake 3.1.3 and CMake 4 refuses policy versions below
+  3.5; the consistency gate now guards this flag.
 
 ## Honest limits (read before relying on this)
 - Masking is best-effort and pattern-based, not a guarantee. It can

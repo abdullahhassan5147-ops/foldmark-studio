@@ -256,6 +256,11 @@ for wf in ["packaging/release-workflow.yml", ".github/workflows/release.yml"]:
     check(wf, ["tools/check-publish-order.sh",
                "ESTIMATED_SIZE_KB=$(( EXE_KB + 512 ))",
                "makensis -DESTIMATED_SIZE_KB=$ESTIMATED_SIZE_KB"], [])
+# Pinned leptonica declares CMake 3.1.3; CMake 4 errors below 3.5.
+# The OCR build must keep the external policy floor (a snapshot push
+# once silently dropped this fix and broke the release again).
+check("tools/build-ocr-pack-windows.sh",
+      ["-DCMAKE_POLICY_VERSION_MINIMUM=3.5"], [])
 # The empty-index goal --json exit code was aligned to 3; docs must
 # not keep presenting it as a known inconsistency.
 for path in ["docs/index.html", "docs/demo.html", "README.md",

@@ -84,7 +84,13 @@ EOF
 build() { # name source-dir extra-cmake-args...
   local name="$1" src="$2"; shift 2
   echo "== build $name"
+  # Pinned leptonica 1.84.1 declares cmake_minimum_required(3.1.3).
+  # CMake 4 removed compatibility below 3.5 and errors at configure
+  # time. CMAKE_POLICY_VERSION_MINIMUM is CMake's external override
+  # for exactly this: it raises the policy floor to 3.5 without
+  # patching hash-pinned upstream sources. Older CMake ignores it.
   cmake -S "$src" -B "$WORK/build-$name" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_TOOLCHAIN_FILE="$WORK/toolchain-mingw.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
