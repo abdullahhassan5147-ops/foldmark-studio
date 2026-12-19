@@ -12,7 +12,7 @@
 %global crate foldmark
 
 Name:           foldmark
-Version:        10.1.0
+Version:        10.2.0
 Release:        1%{?dist}
 Summary:        Local-first context packages for AI chats (offline, no telemetry)
 License:        MIT
