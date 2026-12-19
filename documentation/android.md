@@ -24,8 +24,8 @@ the app physically cannot upload your files — and works fully offline.
 
 ## Install
 
-Android 8.0 (API 26) or newer. Copy `foldmark-studio-10.1.0.apk` to the
-phone and open it, or `adb install -r foldmark-studio-10.1.0.apk`.
+Android 8.0 (API 26) or newer. Copy `foldmark-studio-10.2.0.apk` to the
+phone and open it, or `adb install -r foldmark-studio-10.2.0.apk`.
 The APK is debug-signed for sideloading; it is **not** a Play Store
 release, and we do not pretend otherwise.
 
@@ -42,9 +42,9 @@ export ANDROID_HOME=$HOME/Android/Sdk
 ```
 
 The script compiles the core to WebAssembly, embeds it base64 in the
-assets (stamping 10.1.0 into the copied UI), compiles the Java shell
+assets (stamping 10.2.0 into the copied UI), compiles the Java shell
 (MainActivity + widget) with `javac`, dexes with `d8`, packages with
-`aapt2` (versionName 10.1.0, versionCode 1010), aligns, signs, and
+`aapt2` (versionName 10.2.0, versionCode 1020), aligns, signs, and
 **fails the build if the APK declares any permission**. Every step is
 visible in `android/build-apk.sh`.
 

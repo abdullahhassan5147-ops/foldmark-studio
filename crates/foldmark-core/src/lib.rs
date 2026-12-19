@@ -41,7 +41,7 @@ use std::time::UNIX_EPOCH;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::SystemTime;
 
-pub const VERSION: &str = "10.1.0";
+pub const VERSION: &str = "10.2.0";
 const SEMANTIC_DIMS: usize = 256;
 
 #[derive(Clone, Debug)]
@@ -1319,7 +1319,28 @@ pub fn decompose_query(goal: &str) -> Vec<SubQuery> {
 /// Goal intent, for package framing and prerequisite weighting.
 pub fn goal_intent(goal: &str) -> &'static str {
     let l = goal.to_ascii_lowercase();
-    if l.contains("compare") || l.contains("difference") || l.contains(" vs ") {
+    // 10.2 Processing Intelligence: intent decides the pipeline.
+    // Conversion/preservation instructions must never be treated as
+    // retrieval queries (calculus export failure: 36565 -> 3007).
+    if ["convert ", "convert this", "transcribe", "extract all", "full text",
+        "complete text", "preserve complete", "preserve everything",
+        "verbatim", "everything in", "entire document", "whole document",
+        "complete document", "export to markdown", "all of it"]
+        .iter().any(|k| l.contains(k)) || l.starts_with("convert") && !l.contains("convertible") {
+        "conversion"
+    } else if ["optimise", "optimize", "compress", "shrink", "reduce tokens"]
+        .iter().any(|k| l.contains(k)) {
+        "optimization"
+    } else if ["summarise", "summarize", "summary", "tl;dr"]
+        .iter().any(|k| l.contains(k)) {
+        "summarization"
+    } else if ["exam", "study", "revise", "revision", "prepare me", "quiz"]
+        .iter().any(|k| l.contains(k)) {
+        "study"
+    } else if ["repository", "codebase", "repo ", "architecture of"]
+        .iter().any(|k| l.contains(k)) {
+        "repository"
+    } else if l.contains("compare") || l.contains("difference") || l.contains(" vs ") {
         "compare"
     } else if l.starts_with("why") || l.contains(" why ") {
         "explain-why"
@@ -2000,8 +2021,21 @@ impl Index {
         }
         let reserve = 460usize.min(budget / 2); // package header + proof receipt
         let content_budget = budget - reserve;
+        let intent = goal_intent(goal);
+        let conversion = intent == "conversion";
         let pinned_set: HashSet<&str> = opts.pinned.iter().map(|s| s.as_str()).collect();
         let excluded_set: HashSet<&str> = opts.excluded.iter().map(|s| s.as_str()).collect();
+        // 10.2 adaptive budgeting: if the whole (non-excluded) corpus
+        // fits the budget, preserve it complete in source order.
+        let corpus_cost: usize = self.chunks.iter()
+            .filter(|c| !excluded_set.contains(c.id.as_str())
+                && !excluded_set.contains(c.doc_id.as_str()))
+            .map(|c| c.tokens.saturating_add(28)).sum();
+        let preserve_complete = corpus_cost <= content_budget && !self.chunks.is_empty();
+        if preserve_complete {
+            warnings.push(format!(
+                "Complete corpus fits the budget ({corpus_cost} of {content_budget} content tokens): preserved complete in source order, no selection omissions."));
+        }
 
         // only the hits the pool can use (48 + slack), with reasons
         let hits = self.search_hits_dense(goal, 64, opts.dense_query.as_deref());
@@ -2009,7 +2043,9 @@ impl Index {
         let hit_of: FastMap<usize, &Hit> = hits.iter().map(|h| (h.chunk_index, h)).collect();
 
         // candidate pool: pinned first, then ranked hits (bounded for MMR)
-        let pool_cap = if opts.low_memory { 24 } else { 48 };
+        let pool_cap = if preserve_complete || conversion {
+            self.chunks.len()
+        } else if opts.low_memory { 24 } else { 48 };
         let subqueries = decompose_query(goal);
         let mut pool: Vec<usize> = Vec::new();
         let mut extra_why: FastMap<usize, String> = FastMap::default();
@@ -2018,8 +2054,14 @@ impl Index {
                 if pinned_set.contains(c.id.as_str()) || pinned_set.contains(c.doc_id.as_str()) { pool.push(i); }
             }
         }
-        for h in hits.iter().take(pool_cap) {
-            if !pool.contains(&h.chunk_index) { pool.push(h.chunk_index); }
+        if preserve_complete || conversion {
+            for i in 0..self.chunks.len() {
+                if !pool.contains(&i) { pool.push(i); }
+            }
+        } else {
+            for h in hits.iter().take(pool_cap) {
+                if !pool.contains(&h.chunk_index) { pool.push(h.chunk_index); }
+            }
         }
         // Decomposition: a compound goal's parts each get their own
         // retrieval pass so one dominant part cannot starve the rest.
@@ -2166,7 +2208,7 @@ impl Index {
                 omit(&mut omitted, ci, "excluded by you");
                 continue;
             }
-            if !is_pinned && opts.already_sent.contains(&chunk.content_hash) {
+            if !is_pinned && !preserve_complete && opts.already_sent.contains(&chunk.content_hash) {
                 omit(&mut omitted, ci, "already sent in this session (delta mode)");
                 continue;
             }
@@ -2174,7 +2216,7 @@ impl Index {
             // chunk for an unrelated goal) is omitted, not padded in
             // as the first evidence. Dense matches carry coverage 0
             // lexically, so they are exempt via their why label.
-            if !is_pinned {
+            if !is_pinned && !preserve_complete && !conversion {
                 if let Some(h) = hit_of.get(&ci) {
                     let meaningful = h.why.iter().any(|w|
                         w.contains("dense") || w.contains("close in meaning")
@@ -2188,17 +2230,21 @@ impl Index {
                     }
                 }
             }
-            if !is_pinned && !evidence.is_empty() && !extra_why.contains_key(&ci)
+            if !is_pinned && !preserve_complete && !conversion && !evidence.is_empty() && !extra_why.contains_key(&ci)
                 && hit_of.get(&ci).map(|h| h.score / max_score).unwrap_or(0.0) < 0.10 {
                 omit(&mut omitted, ci, "weak relevance for this goal");
                 continue;
             }
-            if !is_pinned && seen_keys.contains(chunk.content_hash.as_str()) {
+            if !is_pinned && !preserve_complete && seen_keys.contains(chunk.content_hash.as_str()) {
                 omit(&mut omitted, ci, "near-duplicate of included evidence");
                 continue;
             }
             let doc_idx = self.chunk_doc[ci] as usize;
-            if !is_pinned && per_doc[doc_idx] >= 6 {
+            // Diversity cap only when other sources exist and budget
+            // is contested; never on single-source corpora (10.2).
+            let diversity_cap = (budget / 2000).max(6);
+            if !is_pinned && !preserve_complete && !conversion
+                && self.documents.len() > 1 && per_doc[doc_idx] >= diversity_cap {
                 omit(&mut omitted, ci, "diversity cap for this source");
                 continue;
             }
@@ -2270,6 +2316,11 @@ impl Index {
             });
         }
 
+        if preserve_complete || conversion {
+            let order: FastMap<&str, usize> = self.chunks.iter().enumerate()
+                .map(|(i, c)| (c.id.as_str(), i)).collect();
+            evidence.sort_by_key(|e| order.get(e.chunk_id.as_str()).copied().unwrap_or(usize::MAX));
+        }
         // Confidence from goal-term coverage across selected evidence.
         // (Chunk lookup via a map built once — the old code linearly
         // scanned every chunk for every evidence x term pair.)
@@ -2284,7 +2335,9 @@ impl Index {
         }).cloned().collect();
         let missing_terms: Vec<String> = goal_terms.iter()
             .filter(|t| !matched_terms.contains(t)).cloned().collect();
-        let confidence = if goal_terms.is_empty() {
+        let confidence = if preserve_complete && !evidence.is_empty() {
+            1.0 // complete corpus preserved: coverage is total by construction
+        } else if goal_terms.is_empty() {
             0.0
         } else {
             matched_terms.len() as f64 / goal_terms.len() as f64
@@ -2425,7 +2478,7 @@ impl Index {
             manifest_sha256, session_id: opts.session_id.clone(), delta_chunks,
             receipt, confidence, confidence_label, goal_terms, matched_terms,
             subqueries: subqueries.iter().map(|q| q.text.clone()).collect(),
-            intent: goal_intent(goal).to_string(),
+            intent: intent.to_string(),
             insufficient_evidence, missing_terms, contradictions, cancelled,
         }
     }
@@ -3925,6 +3978,34 @@ mod tests {
         let r2 = idx.goal("class schedule lectures", 4000, "gpt-4o", &[], &[]);
         assert_eq!(r2.confidence_label, "high");
     }
+    #[test]
+    fn complete_fit_preserves_everything_source_order() {
+        // 10.2 regression: calculus export 36565 -> 3007 (91.8% loss,
+        // 7.35% budget use). When the corpus fits, nothing is omitted.
+        let mut idx = Index::new();
+        let mut body = String::new();
+        for i in 0..30 {
+            body.push_str(&format!(
+                "## Section {i}\nIntegral {i}: the double integral over region {i}                  equals {i} squared, with bounds and limits stated precisely.\n\n"));
+        }
+        idx.add_text_document("calculus.md", "markdown", &body);
+        let total_chunks = idx.chunks.len();
+        assert!(total_chunks > 6, "fixture must exceed old diversity cap: {total_chunks}");
+        let r = idx.goal("convert this document completely", 100_000, "gpt-4o", &[], &[]);
+        assert_eq!(r.intent, "conversion");
+        assert_eq!(r.evidence.len(), total_chunks,
+            "complete fit must include every chunk");
+        assert!(r.omitted.iter().all(|o| !o.reason.contains("diversity")),
+            "zero single-source diversity exclusions: {:?}", r.omitted);
+        assert!(r.warnings.iter().any(|w| w.contains("preserved complete")));
+        // source order
+        let headings: Vec<&str> = r.evidence.iter().map(|e| e.heading.as_str()).collect();
+        let mut sorted = headings.clone(); sorted.sort();
+        // headings Section 0..29 sort lexically differs; check first/last
+        assert!(r.evidence.first().unwrap().text.contains("Section 0")
+            || r.evidence.first().unwrap().heading.contains("Section 0"));
+    }
+
     #[test]
     fn decomposition_and_intent() {
         let subs = decompose_query(

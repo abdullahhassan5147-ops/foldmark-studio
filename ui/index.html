@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foldmark Studio 10.1</title>
+<title>Foldmark Studio 10.2</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your computer.">
 <style>
 /* Foldmark 9.0 — a paper notebook that happens to be software.
@@ -559,7 +559,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
 <header>
   <div class="masthead">
     <h1 class="wordmark"><span class="fold">Fold</span>mark Studio</h1>
-    <span class="version" id="version">10.1</span>
+    <span class="version" id="version">10.2</span>
     <span class="tagline" data-i18n="tagline">Your files, ready for any AI — without leaving this computer.</span>
     <span class="spacer"></span>
     <span class="daemon"><span class="dot" id="daemon-dot" aria-hidden="true"></span><span id="daemon-label">Looking for the local daemon…</span></span>
@@ -861,7 +861,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
 
           <div class="field">
             <label class="flabel" for="c-version">Foldmark version</label>
-            <input type="text" id="c-version" value="10.1.0" autocomplete="off" spellcheck="false">
+            <input type="text" id="c-version" value="10.2.0" autocomplete="off" spellcheck="false">
             <p class="note" id="c-version-note">Filled in for you — change it if you are writing about another version.</p>
           </div>
 
@@ -909,7 +909,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
 </div>
 
 <footer>
-  <span>Foldmark Studio 10.1 — local first, by design. <a href="#complaints">Write to us</a></span>
+  <span>Foldmark Studio 10.2 — local first, by design. <a href="#complaints">Write to us</a></span>
   <span class="spacer"></span>
   <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f6f1e5"></i><i style="background:#211d16"></i><i style="background:#1d5a3d"></i><i style="background:#9c451d"></i> paper · ink · clothbound green · pencil rust · ledger ochre · archive slate</span><span>GPT counts are exact BPE; other profiles are estimates; the budget is enforced against those estimates.</span>
 </footer>
@@ -954,7 +954,7 @@ themeBtn.addEventListener("click", () =>
 
 /* ---------- demo data (preview only, clearly labelled) ---------- */
 const DEMO = {
-  status:{version:"10.1",documents:14,chunks:412,tokens:96480,
+  status:{version:"10.2",documents:14,chunks:412,tokens:96480,
     roots:["D:\\Notes\\thesis","D:\\FoldMark\\docs"],uptime_secs:0,sessions:2,audit_entries:3,
     watcher:{mode:"polling",last_scan_ms:41,changed_files:0}},
   documents:[
@@ -1088,7 +1088,7 @@ function setDaemon(live){
 
 let complaintVersionTouched = false;
 function renderStatus(s){
-  $("version").textContent = s.version || "10.1";
+  $("version").textContent = s.version || "10.2";
   /* Prefill the complaints form from the daemon's own version (never in
      preview, and never over something the person typed themselves). */
   if(!demo && s.version && !complaintVersionTouched){

@@ -50,7 +50,7 @@ for path in ["README.md","docs/index.html","docs/demo.html","ui/index.html",
                       "signal is aborted", 'profile: "openai"',
                       'profile: "anthropic"', 'value="openai"',
                       'value="anthropic"', "Extension skeleton"])
-check("mobile/index.html", ["10.1"], [">10.0<", "Studio 10.0</title>"])
+check("mobile/index.html", ["10.2"], [">10.0<", "Studio 10.0</title>"])
 check("ui/index.html", ['value="gpt-o200k"', 'value="generic"',
                         "timeout: 600000"], [])
 if fails:

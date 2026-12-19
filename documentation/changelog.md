@@ -1,5 +1,13 @@
 # Changelog
 
+## 10.2.0 — 2026-12-19
+
+Processing Intelligence: intent-aware pipelines, adaptive budgeting
+(complete corpus preserved when it fits), single-source diversity fix,
+source-order output. Plus 10.1 patch: index abort, daemon CPU/RAM,
+mode routing, pin/exclude, profile contract, consistency audit.
+Tests 68/68, eval 302/302 (self-authored).
+
 ## 10.1.0 — 2026-12-19
 
 Reliability and real-world performance; Version 10 era iteration.

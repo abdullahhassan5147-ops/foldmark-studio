@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Foldmark Studio 10.1</title>
+<title>Foldmark Studio 10.2</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your phone.">
 <style>
 :root{
@@ -83,7 +83,7 @@ html,body{overflow-x:hidden}*{box-sizing:border-box}img,pre,table{max-width:100%
 </head>
 <body>
 <header>
-  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.1</span>
+  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.2</span>
   <div class="tagline">Your files, ready for any AI — without leaving this phone.</div>
 </header>
 
@@ -177,7 +177,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
 </section>
 
 <footer>
-  Foldmark Studio 10.1.0 for Android. One Rust core, compiled to WebAssembly,
+  Foldmark Studio 10.2.0 for Android. One Rust core, compiled to WebAssembly,
   running entirely on this phone. No account, no cloud, no telemetry.
 </footer>
 
@@ -312,7 +312,7 @@ $("download").addEventListener("click", () => {
 function complaintText() {
   return [
     `Kind: ${$("c-type").value}`,
-    "Foldmark version: 10.1.0",
+    "Foldmark version: 10.2.0",
     "Platform: Android",
     "",
     "What happened:",
@@ -320,7 +320,7 @@ function complaintText() {
   ].join("\n");
 }
 $("c-send").addEventListener("click", () => {
-  const title = encodeURIComponent(`[${$("c-type").value}] Android 10.1.0`);
+  const title = encodeURIComponent(`[${$("c-type").value}] Android 10.2.0`);
   const body = encodeURIComponent(complaintText());
   window.open(
     `https://github.com/abdullahhassan5147-ops/foldmark-studio/issues/new?template=complaint.yml&title=${title}&body=${body}`,

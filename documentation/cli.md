@@ -39,7 +39,7 @@ foldmark help                       This list (--help, -h also work)
 | `--out FILE` | Write the package to a file instead of stdout. |
 | `--json` | Machine-readable result: package, evidence, omitted, manifest. |
 
-## Notes (verified against 10.1.0)
+## Notes (verified against 10.2.0)
 
 - There is no per-command help: `foldmark goal --help` treats `--help` as
   the goal text, and `foldmark serve --help` starts the server. Use

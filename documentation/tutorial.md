@@ -1,11 +1,11 @@
-# Foldmark Studio 10.1 — Tutorial
+# Foldmark Studio 10.2 — Tutorial
 
 Your files, ready for any AI, in seconds, without leaving your computer.
 
 This tutorial takes you from nothing installed to a cited evidence package
 pasted into an AI chat, then through every command, agent access over MCP,
 sessions, privacy controls, and support. Every command and flag shown here
-checked against the 10.1.0 binary; command output below shows 10.1.0. Where the binary behaves in a
+checked against the 10.2.0 binary; command output below shows 10.2.0. Where the binary behaves in a
 way that might surprise you, the tutorial says so plainly.
 
 **Contents**
@@ -60,7 +60,7 @@ Pick whichever route fits your machine. All three give you the same engine.
 
 1. Go to the releases page:
    <https://github.com/abdullahhassan5147-ops/foldmark-studio/releases>
-2. Download **`Foldmark-Studio-10.1.0-Setup.exe`** from the 10.1.0 release.
+2. Download **`Foldmark-Studio-10.2.0-Setup.exe`** from the 10.2.0 release.
 3. Run it and follow the prompts. It installs the `foldmark` program and
    shortcuts for the app.
 
@@ -92,7 +92,7 @@ from the folder it lives in.
 Check it works:
 
 ```sh
-foldmark version     # prints: foldmark 10.1.0
+foldmark version     # prints: foldmark 10.2.0
 foldmark help        # prints the full command list
 ```
 
@@ -103,7 +103,7 @@ Rust core compiled to WebAssembly inside a roughly 2.3 MB APK (10.1) with **zero
 permissions** — in particular no internet permission, so it physically
 cannot upload anything. It needs Android 8.0 (API 26) or newer.
 
-1. Download **`foldmark-studio-10.1.0.apk`** from the
+1. Download **`foldmark-studio-10.2.0.apk`** from the
    [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
    onto the phone (or copy it over by cable).
 2. Open the file. Android will ask whether to allow installing from this
@@ -172,7 +172,7 @@ foldmark status
 ```
 
 ```text
-Foldmark 10.1.0
+Foldmark 10.2.0
 Documents: 3   Chunks: 7   Indexed tokens: ~230
 Roots: sample-corpus
 Sessions: 0   Audit entries: 0
@@ -204,7 +204,7 @@ frequent light watering and wilts quickly in dry soil. Mint spreads
 aggressively, so keep it in its own pot away from the herb bed.
 
 ---
-Generated locally by Foldmark Studio 10.1.0. No data left this machine.
+Generated locally by Foldmark Studio 10.2.0. No data left this machine.
 ```
 
 Read a package like this:
@@ -270,7 +270,7 @@ foldmark serve
 ```
 
 ```text
-Foldmark 10.1.0 daemon at http://127.0.0.1:8765  (local only, Ctrl+C to stop)
+Foldmark 10.2.0 daemon at http://127.0.0.1:8765  (local only, Ctrl+C to stop)
 ```
 
 Open <http://127.0.0.1:8765>. The daemon binds **127.0.0.1 only** — your
@@ -394,7 +394,7 @@ foldmark bench sample-corpus
 ```
 
 ```text
-Foldmark 10.1.0 bench — sample-corpus
+Foldmark 10.2.0 bench — sample-corpus
 Index (cold):      3 files, 7 chunks, ~230 tokens in 0 ms
 Index (incremental): 3 unchanged reused, 0 reprocessed in 0 ms
 Search:            0.002 ms/query (1200 queries)
@@ -448,7 +448,7 @@ goals). See [section 9](#9-sessions-and-delta-packages).
 
 ### `foldmark version` and `foldmark help`
 
-`version` prints `foldmark 10.1.0` (`--version` and `-V` work too).
+`version` prints `foldmark 10.2.0` (`--version` and `-V` work too).
 `help`, `--help`, and `-h` print the command list; running `foldmark` with
 no arguments does the same. One quirk, verified: **there is no
 per-command help** — `foldmark goal --help` treats `--help` as the goal

@@ -1,13 +1,13 @@
-# Foldmark Studio 10.1.0
+# Foldmark Studio 10.2.0
 
-[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)
+[![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release build](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml/badge.svg)](https://github.com/abdullahhassan5147-ops/foldmark-studio/actions/workflows/release.yml)
 
 **Your files, ready for any AI, in seconds, without leaving your computer.**
 
-**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)** ·
-**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)** ·
+**[⬇ Download for Windows](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.0)** ·
+**[⬇ Android APK](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.0)** ·
 **[Website](https://abdullahhassan5147-ops.github.io/foldmark-studio/)** ·
 **[Tutorial](documentation/tutorial.md)** ·
 **[Try the sample demo](https://abdullahhassan5147-ops.github.io/foldmark-studio/demo.html)**
@@ -18,7 +18,7 @@ foldmark goal "exam prep: loops and arrays, practice problems, no answers" --bud
 # → one cited, token-budgeted package, ready to paste into any AI chat
 ```
 
-Foldmark 10.1 is **the invisible layer, made reliable**: a living local context layer underneath
+Foldmark 10.2 is **the invisible layer, made reliable**: a living local context layer underneath
 whatever AI you already use — editor, browser, notes, terminal, phone share
 sheet. You rarely open Foldmark; cited context arrives inside your tool, with
 a proof receipt. Opening it shows proof, health and control, not a chore. Point it at your folders. State a goal and a token budget. It
@@ -47,7 +47,18 @@ preserve integrals, fractions, matrices, tables and diagram captions
 (calculus material is a regression case); scanned math needs OCR and
 can mangle — report it.
 
-## What is new in 10.1 — reliability and real-world performance
+## What is new in 10.2 — Processing Intelligence
+
+Intent-aware processing: conversion/preservation instructions are no
+longer treated as retrieval queries. If the whole corpus fits your
+budget it is preserved complete in source order — zero selection
+omissions, zero single-source diversity exclusions. Diversity caps
+apply only across multiple sources under budget pressure. Regression:
+the calculus export that collapsed 36,565 → 3,007 tokens now preserves
+complete when budget permits. Metric: useful accurate information per
+token, not tokens removed.
+
+## What was new in 10.1 — reliability and real-world performance
 
 The Version 10 era is about perfection through iteration. 10.1 audited the
 whole codebase and fixed what real material exposed: mathematical PDF
@@ -161,7 +172,7 @@ modified in place.
 
 ### Windows installer
 
-Download **`Foldmark-Studio-10.1.0-Setup.exe`** from the
+Download **`Foldmark-Studio-10.2.0-Setup.exe`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 and run it. If the installer is unsigned, Windows SmartScreen may show
 "Windows protected your PC" — that means the publisher is not yet
@@ -195,7 +206,7 @@ with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 
 ### Android
 
-Download **`foldmark-studio-10.1.0.apk`** from the
+Download **`foldmark-studio-10.2.0.apk`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
@@ -258,7 +269,7 @@ path if `foldmark` is not on its `PATH`):
 | `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
 | `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
 | `foldmark sessions` | Agent sessions and delta state. |
-| `foldmark version` | Prints `foldmark 10.1.0` (`--version`, `-V` also work). |
+| `foldmark version` | Prints `foldmark 10.2.0` (`--version`, `-V` also work). |
 | `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
 Reference: [documentation/cli.md](documentation/cli.md) ·
@@ -287,7 +298,7 @@ machine, release build, three runs. Full method and trade-offs:
 | Android APK | — | ~180 KB, zero permissions | new |
 
 Historical table above is the 7.0 record. Current: `cargo test --release`
-67/67 (60 core + 7 embed; daemon/MCP/WASM not unit-tested); built-in eval
+68/68 (61 core + 7 embed; daemon/MCP/WASM not unit-tested); built-in eval
 302/302 (`foldmark eval`) on our self-authored question set (not
 independent labelling — caveat and method in EVAL.md); see
 BENCHMARKS-10.1.md / EVAL-10.1.md.
