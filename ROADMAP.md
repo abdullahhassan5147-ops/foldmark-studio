@@ -9,7 +9,7 @@ collaboration, rewrites.
 
 Governing spec: SPEC-11 (context compiler) + design-first process.
 **Latest release is [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)**, published 2026-12-19
-(tag `v10.2.1`, commit `8684cb8`, 9 assets including `SHA256SUMS.txt`);
+(tag `v10.2.1`, commit `8684cb8`, 13 assets on the release page (11 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives));
 the Latitude retest of 10.2.1 is still pending. Stars = 1, 0 proven retained
 users — stated plainly. Order: **support sweep first/always** → compliant
 Reddit posting (r/SideProject update posted 2026-12-19) → registries (crates.io first,

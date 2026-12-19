@@ -2,7 +2,7 @@
 
 > **Release status (2026-12-19): [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) is the Latest
 > release**, published 2026-12-19 (tag `v10.2.1`, commit `8684cb8`,
-> 9 assets including `SHA256SUMS.txt`). The Latitude retest of the
+> 13 assets on the release page (11 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives). The Latitude retest of the
 > 10.2.1 binary itself is still pending — see
 > documentation/release-10.2.1.md.
 

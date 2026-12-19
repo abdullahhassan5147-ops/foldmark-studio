@@ -9,7 +9,7 @@ Three-file manifest set for **Foldmark Studio 10.2.1**
 
 1. **Hash filled (2026-12-19)** from the live v10.2.1 release
    `SHA256SUMS.txt`, `Foldmark-Studio-10.2.1-Setup.exe` line:
-   `F0507BEB5F8C25D645A1B902A2B68C2684BD9427FEAF011A32222658C5621BA7`.
+   `542C2E79509BA58C4B62463A7DF702389A98BE27E61B50D32DDD4ECE1D7236BB`.
    **Refill it if the release workflow is synced/re-run** — that
    clobber-rebuilds the v10.2.1 assets, so this hash goes stale.
    Never invent or copy a hash from anywhere but SHA256SUMS.txt.

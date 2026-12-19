@@ -2,7 +2,7 @@
 
 Current truth (2026-12-19): **Latest release is
 [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1)**, published 2026-12-19 (tag `v10.2.1`, commit
-`8684cb8`, 9 assets including `SHA256SUMS.txt`); `contracts.json` says
+`8684cb8`, 13 assets on the release page (11 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives)); `contracts.json` says
 10.2.1, matching the published release. Compliant Reddit posting
 continued after that verification (r/SideProject update posted
 2026-12-19). The Latitude retest of 10.2.1 is still pending. For future

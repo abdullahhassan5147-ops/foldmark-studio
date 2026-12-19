@@ -19,7 +19,7 @@ exact names.
 
 1. **Hash filled (2026-12-19)** from the live v10.2.1 release
    `SHA256SUMS.txt`, `foldmark.exe` line:
-   `5924a3d3b171787c7ed640b99fe9246db114050acedd41d7aae2da4e5c0f4c15`.
+   `7bba8cc51eb3f6b68020d1cf746cd8180759ce656031817f2b6c75347016152a`.
    **Refill it if the release workflow is synced/re-run** — that
    clobber-rebuilds the v10.2.1 assets, so this hash goes stale.
    Never invent a hash.
