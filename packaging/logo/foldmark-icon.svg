@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="360 90 680 680">
+<circle cx="700" cy="430" r="330" fill="#23483F"/>
+<circle cx="700" cy="430" r="312" fill="none" stroke="#E8C87A" stroke-width="4"/>
+<circle cx="700" cy="430" r="292" fill="#F7EDD3" stroke="#7A2E2E" stroke-width="3"/>
+<circle cx="1005" cy="430" r="5" fill="#7A2E2E"/><circle cx="995" cy="509" r="5" fill="#7A2E2E"/><circle cx="964" cy="582" r="5" fill="#7A2E2E"/><circle cx="916" cy="646" r="5" fill="#7A2E2E"/><circle cx="852" cy="694" r="5" fill="#7A2E2E"/><circle cx="779" cy="725" r="5" fill="#7A2E2E"/><circle cx="700" cy="735" r="5" fill="#7A2E2E"/><circle cx="621" cy="725" r="5" fill="#7A2E2E"/><circle cx="548" cy="694" r="5" fill="#7A2E2E"/><circle cx="484" cy="646" r="5" fill="#7A2E2E"/><circle cx="436" cy="582" r="5" fill="#7A2E2E"/><circle cx="405" cy="509" r="5" fill="#7A2E2E"/><circle cx="395" cy="430" r="5" fill="#7A2E2E"/><circle cx="405" cy="351" r="5" fill="#7A2E2E"/><circle cx="436" cy="278" r="5" fill="#7A2E2E"/><circle cx="484" cy="214" r="5" fill="#7A2E2E"/><circle cx="547" cy="166" r="5" fill="#7A2E2E"/><circle cx="621" cy="135" r="5" fill="#7A2E2E"/><circle cx="700" cy="125" r="5" fill="#7A2E2E"/><circle cx="779" cy="135" r="5" fill="#7A2E2E"/><circle cx="852" cy="166" r="5" fill="#7A2E2E"/><circle cx="916" cy="214" r="5" fill="#7A2E2E"/><circle cx="964" cy="277" r="5" fill="#7A2E2E"/><circle cx="995" cy="351" r="5" fill="#7A2E2E"/>
+<!-- folded map / book -->
+<path d="M470 300 L610 255 L700 300 L790 255 L930 300 L930 560 L790 515 L700 560 L610 515 L470 560 Z" fill="#FFF8E6" stroke="#23483F" stroke-width="8" stroke-linejoin="round"/>
+<path d="M610 255 L610 515 M700 300 L700 560 M790 255 L790 515" stroke="#C9973F" stroke-width="5"/>
+<path d="M470 300 L610 515 L470 560 Z" fill="#DCE8D8" opacity=".8"/>
+<path d="M930 300 L790 515 L930 560 Z" fill="#E9D8B8" opacity=".9"/>
+<!-- route -->
+<path d="M505 490 C575 410, 625 470, 690 390 S825 330, 895 405" fill="none" stroke="#7A2E2E" stroke-width="7" stroke-dasharray="14 12" stroke-linecap="round"/>
+<circle cx="505" cy="490" r="14" fill="#7A2E2E" stroke="#F7EDD3" stroke-width="4"/>
+<!-- compass rose -->
+<g transform="translate(700 405)">
+<path d="M0 -105 L22 -22 L105 0 L22 22 L0 105 L-22 22 L-105 0 L-22 -22 Z" fill="#C9973F" stroke="#23483F" stroke-width="5"/>
+<path d="M0 -72 L14 -14 L72 0 L14 14 L0 72 L-14 14 L-72 0 L-14 -14 Z" fill="#7A2E2E"/>
+<circle r="27" fill="#F7EDD3" stroke="#23483F" stroke-width="5"/>
+<path d="M-13 3 L-3 13 L16 -12" fill="none" stroke="#23483F" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<!-- bookmark -->
+<path d="M845 255 L895 240 L895 455 L870 425 L845 455 Z" fill="#7A2E2E" stroke="#5C1F1F" stroke-width="4"/>
+<path d="M858 270 L858 420 M882 263 L882 420" stroke="#E8C87A" stroke-width="3" stroke-dasharray="7 7"/>
+</svg>

@@ -197,7 +197,9 @@ for path in ["integrations/browser/icons/icon-16.png",
              "integrations/browser/icons/icon-48.png",
              "integrations/browser/icons/icon-128.png",
              "integrations/vscode/icon.png",
-             "integrations/obsidian-plugin/icon.png"]:
+             "integrations/obsidian-plugin/icon.png",
+             "packaging/store-assets/icon-300.png",
+             "packaging/logo/foldmark-icon-512.png"]:
     b64_path = ROOT / (path + ".b64")
     if not b64_path.is_file() or b64_path.stat().st_size == 0:
         fails.append(f"{path}.b64: icon source MISSING/EMPTY "
@@ -227,9 +229,45 @@ for path in ["integrations/browser/icons/icon-16.png",
              "integrations/browser/icons/icon-128.png",
              "integrations/vscode/icon.png",
              "integrations/obsidian-plugin/icon.png",
-             "integrations/obsidian-plugin/icon.svg"]:
+             "integrations/obsidian-plugin/icon.svg",
+             "packaging/store-assets/icon-300.png",
+             "packaging/logo/foldmark-icon-512.png",
+             "packaging/logo/foldmark-logo.svg",
+             "packaging/logo/foldmark-icon.svg"]:
     if not (ROOT/path).is_file() or (ROOT/path).stat().st_size == 0:
         fails.append(f"{path}: icon MISSING/EMPTY (run tools/make-icons.py)")
+# Windows ICO: same .b64 rule (ICO magic 00 00 01 00), byte-match drift.
+_ico_b64 = ROOT / "packaging/windows/foldmark.ico.b64"
+if not _ico_b64.is_file() or _ico_b64.stat().st_size == 0:
+    fails.append("packaging/windows/foldmark.ico.b64: MISSING/EMPTY "
+                 "(run tools/make-icons.py)")
+else:
+    try:
+        _ico = base64.b64decode(
+            b"".join(_ico_b64.read_bytes().split()), validate=True)
+    except (binascii.Error, ValueError) as e:
+        fails.append(f"packaging/windows/foldmark.ico.b64: invalid base64: {e}")
+        _ico = b""
+    if _ico and not _ico.startswith(b"\x00\x00\x01\x00"):
+        fails.append("packaging/windows/foldmark.ico.b64: decoded bytes are not an ICO")
+    _ico_path = ROOT / "packaging/windows/foldmark.ico"
+    if _ico and _ico_path.is_file() and _ico_path.stat().st_size > 0:
+        if _ico_path.read_bytes() != _ico:
+            fails.append("packaging/windows/foldmark.ico: differs from .b64 "
+                         "(run tools/make-icons.py)")
+    elif _ico:
+        _ico_path.write_bytes(_ico)
+        print(f"restored packaging/windows/foldmark.ico from .b64 ({len(_ico)} bytes)")
+# Classic seal favicon wired on every HTML surface; Android adaptive
+# icon carries the classic palette.
+for _html in ["ui/index.html", "docs/index.html", "docs/demo.html",
+              "mobile/index.html"]:
+    if 'rel="icon"' not in read(_html):
+        fails.append(f"{_html}: favicon link missing (classic seal)")
+check("android/app/src/main/res/drawable/ic_launcher_background.xml",
+      ["#23483F"], [])
+check("android/app/src/main/res/drawable/ic_launcher_foreground.xml",
+      ["#7A2E2E", "#C9973F"], [])
 # 10: launcher health-checks instead of duplicate daemon + blind sleep.
 check("packaging/windows/launch-foldmark.cmd",
   ["curl.exe --fail",":healthy"],[])

@@ -1,5 +1,7 @@
 # Foldmark Studio 10.2.2
 
+<p align="center"><img src="packaging/logo/foldmark-logo.svg" alt="Foldmark Studio — folded pages, marked proof" width="720"></p>
+
 > **Release status (2026-12-19): [v10.2.1](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.2.1) is the Latest
 > release**, published 2026-12-19 (tag `v10.2.1`, commit `8684cb8`,
 > 13 assets on the release page (11 uploaded assets including `SHA256SUMS.txt`, plus GitHub's 2 source archives). The Latitude retest of the
