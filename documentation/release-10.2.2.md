@@ -1,11 +1,11 @@
 # Foldmark Studio 10.2.2 — narrowed hardening patch
 
 Narrowed hardening patch. No new features. Council 3/3
-APPROVE-NARROWED; Abdullah go-ahead 2026-12-19. Published first as a
-draft: clean-install smoke of the exact release assets and
-SHA256SUMS verification gate promotion to Latest; rollback is
-10.2.1, which stays Latest until then. BUD02 margin-wins signed
-by Abdullah 2026-12-19.
+APPROVE-NARROWED; Abdullah go-ahead 2026-12-19. Published as Latest
+2026-12-20 after clean-install smoke of the exact release assets
+passed on Linux and Windows (Latitude) and SHA256SUMS verification
+passed 9/9; rollback is 10.2.1. BUD02 margin-wins signed by Abdullah
+2026-12-19.
 
 ## Fixed
 - Masking: `Bearer`/`Basic` scheme values split across a newline
@@ -44,12 +44,12 @@ by Abdullah 2026-12-19.
   Latitude synthetic 1000-doc search warm 162/166 ms cold 315 ms
   on win 0b257629f745 (<200 pass, <100 MISS). Daemon 7.0 MB idle
   0.109s/25s=0.436% and 0.172s/25s=0.688% in two windows only; no general <1% claim.
-- Clean-install smoke of the exact local binaries passed
-  (fresh home: version/index/search/convert, secret masked);
-  exact CI release-asset smoke gates Latest promotion.
-  Real-corpus behaviour UNTESTED. Coverage
-  UNMEASURED. Setsid race, macOS scan, OCR rotated corpus open.
-  Selective omission warning loud only at budget>=500.
+- Clean-install smoke of the exact release assets passed on Linux
+  and Windows (Latitude): fresh home, version/index/search/convert,
+  secret masked, doctor healthy; SHA256SUMS verified 9/9.
+  Real-corpus behaviour UNTESTED. Coverage UNMEASURED. Setsid race,
+  macOS scan, OCR rotated corpus open. Selective omission warning
+  loud only at budget>=500.
 - Installer unsigned; Android is excluded from 10.2.2 and remains 10.2.1 on the
   v10.2.1 release (debug-signed, not a 10.2.2 Android build);
   npm remains 10.2.1 pointing at published 10.2.1 assets, not
