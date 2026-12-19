@@ -5,16 +5,15 @@ only when the core is provably trustworthy. Postponed deliberately:
 chatbot, cloud, subscriptions, enterprise, social features, more models,
 collaboration, rewrites.
 
-## 10.1 — Reliability and real-world performance (current)
+## 10.1 — Reliability and real-world performance (shipped 2026-12-19)
 
 Allocation: reliability 25 · preservation 20 · retrieval 15 ·
 benchmarking 15 · UX 10 · performance 10 · new features 5.
 
 - Codebase audit; advertised-vs-implemented gaps closed (AUDIT-10.1.md).
 - Information preservation with reproducible metrics; protected content;
-  unknown = unknown. **Known blocker:** real math-PDF conversion
-  (28.8% symbol preservation, silent garbage — BENCHMARKS-10.1.md §1)
-  must reach ≥95% or refuse loudly.
+  unknown = unknown. Math-PDF preservation 28.8% → 99.95% shipped;
+  loud refusal/OCR path when glyphs unmapped.
 - Benchmark overhaul: large corpora, held-out split, competitor protocol,
   published failures (`tools/bench-harness.py`,
   `tools/bench-math-preservation.py`).
@@ -26,7 +25,7 @@ benchmarking 15 · UX 10 · performance 10 · new features 5.
   structure, model compatibility and cost — with the receipt showing why.
 - Simplified UX: four controls (goal, add files, choose AI, optimize);
   drag-drop, before/after, token allocation, removed-content view,
-  copy/export, progress/cancel/undo, recent projects, mobile, Urdu.
+  copy/export, progress/cancel/undo, recent projects, mobile (English-only), Urdu key-string RTL on desktop/website.
 - Low-end targets (Latitude 7480): startup <2 s, idle <100 MB,
   search <100 ms, goal <1 s reference, zero unchanged reprocessing,
   idle CPU <1%, core <20 MB, offline. Measured-vs-target in
@@ -35,12 +34,12 @@ benchmarking 15 · UX 10 · performance 10 · new features 5.
   checksums, signing preparation, update-check consent design,
   README/CONTRIBUTING/PRIVACY/ROADMAP, demo.
 
-## 10.2 — Browser integration
+## 10.2 — Browser integration and seamless AI integration (next; plan: documentation/plan-10.2.md)
 
 Extension for ChatGPT / Gemini / Claude / Muse with minimal permissions
 and a clipboard fallback; no login scraping; store-ready packaging.
-Builds on the current skeleton (AUDIT-10.1.md #12) — nothing claimed
-until it works in the real sites.
+Builds on the shipped 0.3.0 extension — nothing claimed until verified
+in the real sites.
 
 ## 10.3 — Automatic context management (experimental)
 

@@ -3,7 +3,7 @@ name = "foldmark"
 version = "10.1.0"
 edition = "2021"
 license = "MIT"
-description = "Foldmark Studio 9.0: CLI, daemon, MCP server"
+description = "Foldmark Studio 10.1: CLI, daemon, MCP server"
 
 [dependencies]
 foldmark-core = { path = "../foldmark-core" }

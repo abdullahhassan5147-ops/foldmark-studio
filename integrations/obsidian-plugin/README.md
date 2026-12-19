@@ -12,7 +12,7 @@ without this.
 
 ## Install from source
 
-1. Install Foldmark Studio 9.0 (the `foldmark` binary must be on PATH, or set
+1. Install Foldmark Studio 10.1 (the `foldmark` binary must be on PATH, or set
    its path in plugin settings).
 2. Copy this folder to `<vault>/.obsidian/plugins/foldmark-studio/`
    (contains `manifest.json`, `main.js`, `styles.css`).
@@ -25,8 +25,11 @@ without this.
 - Citations are Foldmark's section/line citations, not `[[wikilinks]]`;
   your notes are never rewritten. Package notes are new files; re-running
   the same goal on the same day overwrites that day's package note.
-- Tier setting is a preference only: Smart/Pro model packs are optional
-  separate downloads, not bundled with the plugin or Foldmark Core.
+- Packs, not tiers: Core is included and offline; the optional MiniLM
+  (23.3 MB) and multilingual (42.5 MB) packs are separate downloads,
+  not bundled with the plugin or Foldmark Core. The plugin's legacy
+  tier dropdown records a preference only — it downloads nothing,
+  selects no pack, and changes no behaviour.
 - Nothing is uploaded. If your vault syncs (Obsidian Sync/iCloud/Syncthing),
   package notes sync like any other note — that is your sync choice.
 - Support: GitHub Issues (public) — see ../../SUPPORT.md.

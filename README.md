@@ -1,4 +1,4 @@
-# Foldmark Studio 10.1
+# Foldmark Studio 10.1.0
 
 [![Release](https://img.shields.io/github/v/release/abdullahhassan5147-ops/foldmark-studio)](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -57,7 +57,8 @@ garbage eliminated. Protected content (equations, numbers, tables, code,
 negations) survives optimization, every package carries a reproducible
 preservation report, Goal Mode fuses keyword/semantic/structural retrieval
 with prerequisite expansion and explicit insufficient-evidence states, and
-the UI is four controls: goal, files, AI, optimize. Tests 66/66. See
+the UI is four controls: goal, files, AI, optimize. Tests 67/67
+(60 core + 7 embed; daemon/MCP/WASM surfaces are not unit-tested). See
 AUDIT-10.1.md, BENCHMARKS-10.1.md and EVAL-10.1.md — failures published.
 
 ## What is new in 10.0 — the bound ledger
@@ -77,26 +78,30 @@ every package comes with its receipt first.
   a ruled ledger list everywhere. No tier picker, no pricing-card theatre.
 - **Shared vaults.** Export the index as one `.fmvault` bundle for a class
   or team: passphrase-encrypted (PBKDF2 + ChaCha20 + HMAC-SHA256) or
-  integrity-signed only and labelled not private; viewer/editor/admin roles
-  (policy, not DRM); expiry; injection labels; source paths hashed.
+  integrity-signed only and labelled not private; viewer/editor/admin
+  role labels (advisory policy recorded in the manifest, not enforced
+  access control and not DRM); expiry; injection labels; source paths hashed.
 - **Private support queue.** Complaints can be queued locally — redacted,
   deduplicated, triaged, exportable as a bundle — with nothing transmitted.
   The hosted-endpoint decision is documented, not silently deployed.
 - **Images & diagrams.** `foldmark image` gives per-model vision-token
   estimates with formulas and resize options; SVG/Mermaid/DOT/PlantUML are
   indexed by labels and edges; PNG/JPEG embedded metadata is extracted.
-- **Eval 302/302** (54 new hand-written questions incl. Urdu/Roman Urdu). Budget proxy: 97/100
+- **Eval 302/302** (54 new hand-written questions incl. Urdu/Roman Urdu;
+  the set is self-authored — 200 generated + 102 hand-written by us, not
+  independent labelling; see EVAL.md). Budget proxy (10.0 measurement): 97/100
   answered at 500 tokens, 100/100 at 2000, citations 100% verified.
 - **Bound-ledger redesign** of app/website/demo: warm paper/ink/rust/ochre,
   clothbound green, first screen is work, proof receipt before package,
-  full Urdu RTL chrome. MCP grew to 12 tools; VS Code/Obsidian/browser
+  Urdu RTL chrome for key strings (detailed copy stays English; the
+  mobile/Android UI is English-only for now). MCP grew to 12 tools; VS Code/Obsidian/browser
   doors gained vault/pack/support commands.
 - Playtest fixes: diagrams index, weak filler omitted, tiny budgets warn
   instead of silently growing, footer version correct.
 
 ## What was new in 9.1
 
-- **Smart pack is real.** A dependency-free MiniLM BERT runtime is
+- **MiniLM pack is real** (called the "smart pack" in 9.1). A dependency-free MiniLM BERT runtime is
   bundled; the optional 23.3 MB `foldmark-minilm-l6-v2.fmpack`
   (Apache-2.0, pinned SHA-256) installs with
   `foldmark pack install <file>` and adds dense neural retrieval to
@@ -116,8 +121,9 @@ every package comes with its receipt first.
   engine used, and the model token profile + safety margin. Figures an
   engine build does not report are labelled missing — never invented.
 - **Token accuracy, measured.** Model-family token profiles
-  (Any/OpenAI/Claude/Gemini/Llama/Urdu) with a hard-budget safety margin
-  withheld from your ceiling (4–12% by profile), so estimator error eats
+  (gpt-o200k/gpt-cl100k exact; claude/gemini/llama/generic estimators)
+  with a hard-budget safety margin withheld from your ceiling
+  (0% exact GPT, 10–15% estimators), so estimator error eats
   the margin, not your budget. Measured per-profile error rates are
   published in `BENCHMARKS-9.md` / `EVAL.md` — measured 2026-12-19; see EVAL.md
   until the coordinator fills them from dated measurement runs; method
@@ -128,9 +134,9 @@ every package comes with its receipt first.
   **not bundled**, never silent, and Core never depends on them.
 - **Many doors, one engine.** VS Code extension improved (selection/
   folder/goal commands, walkthrough, status-bar receipt, MCP config),
-  browser extension skeleton (clip & package, minimal permissions, no
-  login scraping), Obsidian plugin skeleton, updated bookmarklet,
-  Android share-sheet target + quick-goal widget. Alpha/skeleton doors
+  browser extension (preview, explicit approval, insert or clipboard;
+  minimal permissions, no login scraping), Obsidian plugin, updated bookmarklet,
+  Android share-sheet target + quick-goal widget. Alpha doors
   are install-from-source, stated plainly. See
   [integrations/](integrations/README.md).
 - **First package in under a minute:** pick a folder (or
@@ -184,12 +190,12 @@ target\release\foldmark.exe index D:\Notes
 target\release\foldmark.exe serve
 ```
 
-Then open <http://127.0.0.1:8765>. The binary is a single file under 1 MB
+Then open <http://127.0.0.1:8765>. The binary is a single file (~3.8 MB in 10.1, exact BPE tables included)
 with the UI embedded; copy it onto your `PATH` to type just `foldmark`.
 
 ### Android
 
-Download **`foldmark-studio-9.0.0.apk`** from the
+Download **`foldmark-studio-10.1.0.apk`** from the
 [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
 (Android 8.0 / API 26 or newer), open it on the phone, allow the sideload
 prompt, and install. Tap **Choose files**, state a goal, and copy or share
@@ -239,12 +245,20 @@ path if `foldmark` is not on its `PATH`):
 | `foldmark search "<query>"` | Ranked search with citations and match reasons. |
 | `foldmark status` | Documents, chunks, tokens, roots, sessions, audit count. |
 | `foldmark serve [--port 8765] [--root FOLDER]` | Local daemon + app UI at <http://127.0.0.1:8765>. Binds 127.0.0.1 only. |
-| `foldmark mcp` | MCP server over stdio for AI agents (5 tools, protocol 2024-11-05). |
+| `foldmark mcp` | MCP server over stdio for AI agents (12 tools, protocol 2024-11-05). |
+| `foldmark convert <file>` | Faithful Markdown extraction, protected content intact. |
+| `foldmark optimize <file>` | Smaller representation, measured preservation report. |
+| `foldmark tokens <file>` | Token count (exact BPE for GPT profiles). |
+| `foldmark doctor` | Health checks: index integrity, masking, migration. |
+| `foldmark pack status\|install\|test` | Optional neural packs, pinned-hash verified. |
+| `foldmark vault export\|inspect\|import` | Shared vault bundles with roles and expiry. |
+| `foldmark support add\|list\|export` | Local private support queue; nothing sent. |
+| `foldmark image <file>` | Vision-token estimates and resize plan. |
 | `foldmark bench <folder>` | Honest speed numbers on your own corpus. |
 | `foldmark eval <folder> <queries.tsv>` | Golden-question retrieval check; exits non-zero on failure. |
 | `foldmark audit [--limit N]` | What context was given to which tool, with hashes. |
 | `foldmark sessions` | Agent sessions and delta state. |
-| `foldmark version` | Prints `foldmark 9.0.0` (`--version`, `-V` also work). |
+| `foldmark version` | Prints `foldmark 10.1.0` (`--version`, `-V` also work). |
 | `foldmark help` | The full command list (`--help`, `-h` also work). Note: there is no per-command help — `foldmark goal --help` treats `--help` as the goal. |
 
 Reference: [documentation/cli.md](documentation/cli.md) ·
@@ -272,8 +286,11 @@ machine, release build, three runs. Full method and trade-offs:
 | Binary | ~740 KB | 997 KB | larger (more extraction/UI) |
 | Android APK | — | ~180 KB, zero permissions | new |
 
-Tests: `cargo test --release` 17/17; golden questions
-(`foldmark eval sample-corpus documentation/queries.tsv`) 4/4.
+Historical table above is the 7.0 record. Current: `cargo test --release`
+67/67 (60 core + 7 embed; daemon/MCP/WASM not unit-tested); built-in eval
+302/302 (`foldmark eval`) on our self-authored question set (not
+independent labelling — caveat and method in EVAL.md); see
+BENCHMARKS-10.1.md / EVAL-10.1.md.
 
 ### 9.0 benchmark coverage
 
@@ -330,17 +347,18 @@ not include passwords, private documents, or personal details. Full guide:
 
 ## Honest limits
 
-- Token counts are estimates, labelled as such. Model profiles withhold a
+- GPT-profile token counts are exact (embedded cl100k/o200k BPE);
+  other profiles are calibrated estimators, labelled as such. Model profiles withhold a
   safety margin automatically, and measured error rates are published
   (measured: exact GPT BPE; estimator MAPE 2.1–3.3% held-out) — but no estimator
   can promise an exact vendor tokenizer count.
 - Core's "semantic" signal is an offline hashed concept vector with synonym
   and trigram features — not a neural embedding model. Neural embeddings
-  are the optional Smart/Pro packs, not bundled. It is fast and
+  are the optional MiniLM / multilingual packs, not bundled. It is fast and
   private; it is not magic. Ranking needs some shared vocabulary with your
   goal; pinning exists for exactly that case.
 - Scanned PDFs with no text layer need the optional local OCR path
-  (`FOLDMARK_OCR=1`, desktop only).
+  (tesseract auto-detected when installed; `FOLDMARK_OCR=0` disables, desktop only).
 - The watcher is adaptive metadata polling with incremental re-indexing,
   not native OS filesystem events. In practice changes land in about a
   second; we say so plainly rather than claim otherwise.
@@ -350,8 +368,9 @@ not include passwords, private documents, or personal details. Full guide:
   it anywhere, and remember a cloud chat's terms apply to what you paste.
 - The Android APK is debug-signed for sideloading, not a Play Store
   release, and its index is in-memory per session. There is no iOS app.
-- Complaints are public on GitHub until a private route exists; every
-  form says so before the send button.
+- GitHub-issue complaints are public; every form says so before the send
+  button. The local private support queue (`foldmark support`) transmits
+  nothing; a hosted private endpoint is designed, not deployed.
 
 ## Licence
 

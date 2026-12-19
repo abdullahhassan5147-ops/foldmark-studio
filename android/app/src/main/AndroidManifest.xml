@@ -4,7 +4,7 @@
      The engine runs entirely on the phone, so the app cannot upload anything
      even if it wanted to. Files arrive only through the system picker or the
      share sheet, both user-initiated. Complaint links open in the browser.
-     Version (9.1.0 / code 910) is set in build-apk.sh via aapt2, one place. -->
+     Version (10.1.0 / code 1010) is set in build-apk.sh via aapt2, one place. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.foldmark.studio">
 

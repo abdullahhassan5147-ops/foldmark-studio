@@ -15,8 +15,8 @@ numbers; the 6.0 binary was not re-run for this table.
 | Goal package (8k budget) | ~1-2 ms | 1.22-1.64 ms | comparable, low end |
 | Index save / load | — | ~4 ms / ~21 ms (1,390 KB file) | new binary format |
 | Binary size | ~740 KB | 997 KB | larger — see below |
-| Android APK | — | 180 KB, zero permissions | new |
-| WebAssembly core | — | ~320 KB | new |
+| Android APK | — | 180 KB in 7.0 (2.3 MB in 10.1), zero permissions | new |
+| WebAssembly core | — | ~320 KB in 7.0 | new |
 
 ## The honest trade-offs
 
@@ -28,14 +28,14 @@ numbers; the 6.0 binary was not re-run for this table.
   the point of 7.0. We report the number rather than hide it.
 - **The binary is larger** because 7.0 extracts spreadsheets, slides,
   e-books and images, masks PII, keeps sessions/audit, and embeds the
-  redesigned UI. It remains a single dependency-free binary under 1 MB.
+  redesigned UI. (Historical 7.0 note; 10.1 binary is ~3.8 MB with exact BPE tables.)
 - **Indexing is where users feel speed**, and there 7.0 is several times
   faster cold and near-instant warm: unchanged files are reused, and the
   daemon re-indexes only what changed, about a second after a save.
 
 Golden-question check: `foldmark eval sample-corpus
 documentation/queries.tsv` passes 4/4 (expected text in top 5).
-Unit tests: 17/17 pass (`cargo test --release`).
+Unit tests: 67/67 pass in 10.1 (`cargo test --release`); 17/17 was 7.0.
 
 
 ## 9.0 benchmark coverage (expanded)

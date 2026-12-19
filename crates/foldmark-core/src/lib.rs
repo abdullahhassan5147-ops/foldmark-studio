@@ -52,8 +52,16 @@ pub struct Chunk {
     pub text: String,
     pub tokens: usize,
     pub start_line: usize,
-    /// (term, weighted frequency) sorted by term — compact, cache-friendly.
+    /// (term, weighted frequency) sorted by term. TRANSIENT: this is
+    /// only populated between processing a file and interning it into
+    /// the index vocabulary. Keeping a String per distinct term per
+    /// chunk forever cost ~8 KB/chunk (measured: 77 MB corpus ->
+    /// ~1 GB RSS); after interning the strings are dropped and only
+    /// `term_ids` + `term_tf` remain. Empty on any indexed/loaded chunk.
     pub term_freq: Vec<(String, u32)>,
+    /// Weighted term frequencies aligned with `term_ids`
+    /// (term_tf[i] is the frequency of term_ids[i]).
+    pub term_tf: Vec<u32>,
     pub len_terms: usize,
     /// Hashed concept vector (256-dim, IDF-weighted; stemmed terms +
     /// synonyms + subwords), L2-normalised. Filled by the index rebuild.
@@ -197,7 +205,9 @@ fn hash_id(s: &str) -> String {
     format!("{h:016x}")
 }
 
-const SKIP_DIRS: &[&str] = &[
+/// Directory names never indexed (also used by the daemon watcher so
+/// its snapshot matches what the indexer would actually read).
+pub const SKIP_DIRS: &[&str] = &[
     ".git", "node_modules", "target", ".foldmark", ".foldmark6", ".foldmark7", ".foldmark8", ".foldmark9",
     "__pycache__", ".venv", "venv", ".idea", ".next", "vendor", ".svn", ".hg",
 ];
@@ -455,9 +465,23 @@ fn add_feature(v: &mut [f32], hash: u64, weight: f32) {
 /// identifiers meet halfway). No string formatting in the hot path:
 /// features are hashed from byte slices directly.
 fn build_vector(term_freq: &[(String, u32)], idf_weight: &[f32]) -> Vec<f32> {
+    build_vector_terms(term_freq.iter().map(|(t, tf)| (t.as_str(), *tf)), idf_weight)
+}
+
+/// Same vector from interned terms (vocabulary lookup by id), so an
+/// indexed chunk never needs its term strings back.
+fn build_vector_ids(vocab_terms: &[String], term_ids: &[u32],
+                    term_tf: &[u32], idf_weight: &[f32]) -> Vec<f32> {
+    build_vector_terms(term_ids.iter().zip(term_tf.iter())
+        .filter_map(|(&id, &tf)| vocab_terms.get(id as usize).map(|t| (t.as_str(), tf))),
+        idf_weight)
+}
+
+fn build_vector_terms<'a>(terms: impl Iterator<Item = (&'a str, u32)>,
+                          idf_weight: &[f32]) -> Vec<f32> {
     let mut v = vec![0f32; SEMANTIC_DIMS];
-    for (i, (term, tf)) in term_freq.iter().enumerate() {
-        let w = (1.0 + (*tf as f32).ln()) * idf_weight.get(i).copied().unwrap_or(1.0);
+    for (i, (term, tf)) in terms.enumerate() {
+        let w = (1.0 + (tf as f32).ln()) * idf_weight.get(i).copied().unwrap_or(1.0);
         add_feature(&mut v, hash_parts(&[term.as_bytes()]), w);
         for c in concepts(term) {
             add_feature(&mut v, hash_parts(&[b"concept:", c.as_bytes()]), w * 1.4);
@@ -601,10 +625,12 @@ fn process_file(path: &Path, size: u64, modified: u64) -> Result<ProcessedFile, 
         buf
     };
     let text = extract_text(kind, &path_str, &bytes)?;
+    drop(bytes); // raw file bytes no longer needed (up to 64 MB/file)
     if text.trim().len() < 30 { return Err("empty".into()); }
     let doc_id = hash_id(&path_str);
     let title = title_of(path, &text, kind);
     let raw_chunks = chunk_text(&text, kind);
+    drop(text); // chunks own their text now; don't hold a second copy
     if raw_chunks.is_empty() { return Err("no chunks".into()); }
     let mut chunk_ids = Vec::with_capacity(raw_chunks.len());
     let mut doc_tokens = 0usize;
@@ -620,7 +646,7 @@ fn process_file(path: &Path, size: u64, modified: u64) -> Result<ProcessedFile, 
         chunks.push(Chunk {
             id, doc_id: doc_id.clone(), heading: rc.heading, text: masked,
             tokens, start_line: rc.start_line, term_freq,
-            len_terms, vector: Vec::new(), content_hash, masked_count, term_ids: Vec::new(),
+            len_terms, vector: Vec::new(), content_hash, masked_count, term_ids: Vec::new(), term_tf: Vec::new(),
         });
     }
     Ok(ProcessedFile {
@@ -722,6 +748,15 @@ impl Index {
         let started = std::time::Instant::now();
         let mut stats = IndexStats::default();
         let root_str = root.to_string_lossy().to_string();
+        if !root.exists() {
+            // Never wipe an index because a drive is unplugged or a
+            // path was mistyped (review B3): report current state.
+            stats.documents = self.documents.len();
+            stats.chunks = self.chunks.len();
+            stats.tokens = self.total_tokens();
+            stats.ms = started.elapsed().as_millis();
+            return stats;
+        }
         if !self.roots.contains(&root_str) { self.roots.push(root_str.clone()); }
         let rules = IgnoreRules::load(root);
 
@@ -824,20 +859,42 @@ impl Index {
         stats.removed = existing.len();
         drop(existing);
 
-        // parallel processing with a shared work counter
-        let processed: Vec<Option<ProcessedFile>> = {
+        for (doc, chunks) in reused {
+            self.documents.push(doc);
+            self.chunks.extend(chunks);
+        }
+        // Process in byte-bounded batches and intern each batch before
+        // starting the next. Previously every processed file (chunk
+        // text + a String per distinct term per chunk) was held in
+        // slots until the whole corpus finished: peak RAM scaled with
+        // corpus size at ~13x (77 MB corpus -> ~1 GB RSS measured;
+        // 1.45 GB on an 8 GB Latitude). Now transient term strings are
+        // bounded by one batch; retained state is chunk text +
+        // term_ids/term_tf (8 B/term) + postings/vectors.
+        let batch_bytes: u64 = if opts.low_memory { 2 * 1024 * 1024 } else { 8 * 1024 * 1024 };
+        let mut start = 0usize;
+        while start < to_process.len() {
+            if opts.cancelled() { break; }
+            let mut end = start;
+            let mut bytes = 0u64;
+            while end < to_process.len() && end - start < 512 {
+                bytes += to_process[end].1;
+                end += 1;
+                if bytes >= batch_bytes { break; }
+            }
+            let batch = &to_process[start..end];
             let counter = AtomicUsize::new(0);
             let slots: Vec<std::sync::Mutex<Option<ProcessedFile>>> =
-                to_process.iter().map(|_| std::sync::Mutex::new(None)).collect();
+                batch.iter().map(|_| std::sync::Mutex::new(None)).collect();
             let threads = if opts.low_memory {
                 1
             } else {
                 std::thread::available_parallelism()
-                    .map(|n| n.get()).unwrap_or(4).min(8).max(1)
-                    .min(to_process.len().max(1))
+                    .map(|n| n.get()).unwrap_or(2).min(4).max(1) // cap: low-end CPU/RAM
+                    .min(batch.len().max(1))
             };
-            if threads == 1 || to_process.len() < 4 {
-                for (i, (f, size, modified)) in to_process.iter().enumerate() {
+            if threads == 1 || batch.len() < 4 {
+                for (i, (f, size, modified)) in batch.iter().enumerate() {
                     if opts.cancelled() { break; }
                     if let Ok(p) = process_file(f, *size, *modified) {
                         *slots[i].lock().unwrap() = Some(p);
@@ -849,8 +906,8 @@ impl Index {
                         scope.spawn(|| loop {
                             if opts.cancelled() { break; }
                             let i = counter.fetch_add(1, Ordering::Relaxed);
-                            if i >= to_process.len() { break; }
-                            let (f, size, modified) = &to_process[i];
+                            if i >= batch.len() { break; }
+                            let (f, size, modified) = &batch[i];
                             if let Ok(p) = process_file(f, *size, *modified) {
                                 *slots[i].lock().unwrap() = Some(p);
                             }
@@ -858,28 +915,29 @@ impl Index {
                     }
                 });
             }
-            slots.into_iter().map(|m| m.into_inner().unwrap()).collect()
-        };
-
-        for (doc, chunks) in reused {
-            self.documents.push(doc);
-            self.chunks.extend(chunks);
-        }
-        for (item, (file, size, modified)) in
-            processed.into_iter().zip(to_process.iter()) {
-            match item {
-                Some(p) => {
-                    stats.indexed += 1;
-                    self.skipped_files.remove(&p.doc.path);
-                    self.documents.push(p.doc);
-                    self.chunks.extend(p.chunks);
-                }
-                None => {
-                    stats.skipped += 1;
-                    self.skipped_files.insert(
-                        file.to_string_lossy().to_string(), (*size, *modified));
+            for (slot, (file, size, modified)) in slots.into_iter().zip(batch.iter()) {
+                match slot.into_inner().unwrap() {
+                    Some(p) => {
+                        stats.indexed += 1;
+                        self.skipped_files.remove(&p.doc.path);
+                        self.documents.push(p.doc);
+                        for mut chunk in p.chunks {
+                            self.intern_chunk(&mut chunk);
+                            self.chunks.push(chunk);
+                        }
+                    }
+                    None => {
+                        // Cancelled mid-batch: not tried, so do not
+                        // remember it as a skipped (unindexable) file.
+                        if !opts.cancelled() {
+                            stats.skipped += 1;
+                            self.skipped_files.insert(
+                                file.to_string_lossy().to_string(), (*size, *modified));
+                        }
+                    }
                 }
             }
+            start = end;
         }
         // forget skipped files under this root that no longer exist
         if !self.skipped_files.is_empty() {
@@ -915,28 +973,59 @@ impl Index {
     /// `recompute_vectors` also rebuilds concept vectors with current
     /// IDF weights (needed after any corpus change; skipped on load
     /// when persisted vectors already carry them).
+    /// Intern one chunk's transient term strings into the vocabulary,
+    /// filling term_ids/term_tf and dropping the strings. Idempotent:
+    /// an already-interned chunk (term_freq empty) is left alone.
+    fn intern_chunk(&mut self, chunk: &mut Chunk) {
+        if chunk.term_freq.is_empty() { return; }
+        let term_freq = std::mem::take(&mut chunk.term_freq);
+        chunk.term_ids.clear();
+        chunk.term_tf.clear();
+        chunk.term_ids.reserve(term_freq.len());
+        chunk.term_tf.reserve(term_freq.len());
+        for (term, tf) in term_freq {
+            let id = match self.vocab.get(term.as_str()) {
+                Some(&id) => id,
+                None => {
+                    let id = self.vocab_terms.len() as u32;
+                    self.vocab.insert(term.clone(), id);
+                    self.vocab_terms.push(term);
+                    id
+                }
+            };
+            chunk.term_ids.push(id);
+            chunk.term_tf.push(tf);
+        }
+    }
+
     fn rebuild_stats(&mut self, recompute_vectors: bool) {
-        self.vocab.clear();
-        self.vocab_terms.clear();
-        self.postings.clear();
-        for (ci, chunk) in self.chunks.iter_mut().enumerate() {
-            chunk.term_ids.clear();
-            chunk.term_ids.reserve(chunk.term_freq.len());
-            for (term, tf) in &chunk.term_freq {
-                let id = match self.vocab.get(term.as_str()) {
-                    Some(&id) => id,
-                    None => {
-                        let id = self.vocab_terms.len() as u32;
-                        self.vocab.insert(term.clone(), id);
-                        self.vocab_terms.push(term.clone());
-                        self.postings.push(Vec::new());
-                        id
-                    }
-                };
-                self.postings[id as usize].push((ci as u32, *tf));
-                chunk.term_ids.push(id);
+        // The vocabulary is NOT cleared: indexed chunks no longer carry
+        // term strings to re-intern from (that duplication was the
+        // memory problem). New chunks are interned; postings are
+        // rebuilt from term_ids/term_tf.
+        for ci in 0..self.chunks.len() {
+            if !self.chunks[ci].term_freq.is_empty() {
+                // split borrow: take the chunk out, intern, put back
+                let mut chunk = std::mem::replace(&mut self.chunks[ci], Chunk {
+                    id: String::new(), doc_id: String::new(), heading: String::new(),
+                    text: String::new(), tokens: 0, start_line: 0,
+                    term_freq: Vec::new(), term_tf: Vec::new(), len_terms: 1,
+                    vector: Vec::new(), content_hash: String::new(),
+                    masked_count: 0, term_ids: Vec::new(),
+                });
+                self.intern_chunk(&mut chunk);
+                self.chunks[ci] = chunk;
             }
         }
+        self.postings = vec![Vec::new(); self.vocab_terms.len()];
+        for (ci, chunk) in self.chunks.iter().enumerate() {
+            for (&id, &tf) in chunk.term_ids.iter().zip(chunk.term_tf.iter()) {
+                if let Some(posting) = self.postings.get_mut(id as usize) {
+                    posting.push((ci as u32, tf));
+                }
+            }
+        }
+        self.compact_vocab_if_stale();
         self.finish_derived();
         if recompute_vectors {
             let max_idf = self.max_idf.max(0.0001);
@@ -952,13 +1041,44 @@ impl Index {
                     let v: Vec<f32> = chunk.term_ids.iter()
                         .map(|&id| 0.30 + 0.70 * (self.idf[id as usize] / max_idf))
                         .collect();
-                    chunk.vector = build_vector(&chunk.term_freq, &v);
+                    chunk.vector = build_vector_ids(
+                        &self.vocab_terms, &chunk.term_ids, &chunk.term_tf, &v);
                     continue;
                 };
-                chunk.vector = build_vector(&chunk.term_freq, weights);
+                chunk.vector = build_vector_ids(
+                    &self.vocab_terms, &chunk.term_ids, &chunk.term_tf, weights);
             }
         }
         self.stats_current = true;
+    }
+
+    /// Terms from deleted/changed documents linger in the vocabulary
+    /// (empty postings). When they outnumber live terms, remap ids so
+    /// a long-lived daemon's vocabulary stays proportional to the
+    /// corpus, not to everything it has ever seen.
+    fn compact_vocab_if_stale(&mut self) {
+        let total = self.vocab_terms.len();
+        if total < 4096 { return; }
+        let live = self.postings.iter().filter(|p| !p.is_empty()).count();
+        if live * 2 >= total { return; }
+        let mut remap = vec![u32::MAX; total];
+        let mut terms: Vec<String> = Vec::with_capacity(live);
+        let mut postings: Vec<Vec<(u32, u32)>> = Vec::with_capacity(live);
+        for (old, posting) in std::mem::take(&mut self.postings).into_iter().enumerate() {
+            if posting.is_empty() { continue; }
+            remap[old] = terms.len() as u32;
+            terms.push(std::mem::take(&mut self.vocab_terms[old]));
+            postings.push(posting);
+        }
+        self.vocab_terms = terms;
+        self.postings = postings;
+        self.vocab = self.vocab_terms.iter().enumerate()
+            .map(|(i, t)| (t.clone(), i as u32)).collect();
+        for chunk in self.chunks.iter_mut() {
+            for id in chunk.term_ids.iter_mut() {
+                *id = remap[*id as usize];
+            }
+        }
     }
 
     /// Derived structures that depend only on postings/term_ids:
@@ -979,7 +1099,10 @@ impl Index {
             let df = posting.len() as f64;
             (((n - df + 0.5) / (df + 0.5)) + 1.0).ln() as f32
         }).collect();
-        self.max_idf = self.idf.iter().copied().fold(0.0f32, f32::max);
+        // ignore stale vocabulary (empty postings, df=0 => inflated idf)
+        self.max_idf = self.idf.iter().zip(self.postings.iter())
+            .filter(|(_, p)| !p.is_empty())
+            .map(|(&v, _)| v).fold(0.0f32, f32::max);
         let total_len: usize = self.chunks.iter().map(|c| c.len_terms).sum();
         self.avg_len = if self.chunks.is_empty() { 1.0 }
             else { total_len as f64 / self.chunks.len() as f64 };
@@ -1071,7 +1194,7 @@ impl Index {
             self.chunks.push(Chunk {
                 id, doc_id: doc_id.clone(), heading: rc.heading, text: masked,
                 tokens, start_line: rc.start_line, term_freq,
-                len_terms, vector: Vec::new(), content_hash, masked_count, term_ids: Vec::new(),
+                len_terms, vector: Vec::new(), content_hash, masked_count, term_ids: Vec::new(), term_tf: Vec::new(),
             });
         }
         let count = chunk_ids.len();
@@ -1598,9 +1721,8 @@ impl Index {
                 0.0
             } else {
                 let chunk = &self.chunks[ci];
-                let matched = qterms.iter().filter(|t| {
-                    chunk.term_freq.binary_search_by(|(term, _)| term.as_str().cmp(t)).is_ok()
-                }).count();
+                let matched = qterm_ids.iter().flatten()
+                    .filter(|id| chunk.term_ids.contains(id)).count();
                 matched as f64 / qterms.len() as f64
             };
             Hit { chunk_index: ci, score, why, coverage }
@@ -1620,7 +1742,8 @@ impl Index {
                 // name the fuzzy neighbour when there is one in this chunk
                 let chunk = &self.chunks[ci];
                 let fuzzy_hit = fuzzy_names.iter().find(|name| {
-                    chunk.term_freq.binary_search_by(|(t, _)| t.as_str().cmp(name)).is_ok()
+                    self.vocab.get(name.as_str())
+                        .map(|id| chunk.term_ids.contains(id)).unwrap_or(false)
                 });
                 match fuzzy_hit {
                     Some(name) => hit.why.insert(0,
@@ -1892,7 +2015,7 @@ impl Index {
         let mut extra_why: FastMap<usize, String> = FastMap::default();
         if !pinned_set.is_empty() {
             for (i, c) in self.chunks.iter().enumerate() {
-                if pinned_set.contains(c.id.as_str()) { pool.push(i); }
+                if pinned_set.contains(c.id.as_str()) || pinned_set.contains(c.doc_id.as_str()) { pool.push(i); }
             }
         }
         for h in hits.iter().take(pool_cap) {
@@ -1936,7 +2059,8 @@ impl Index {
                 "definition", "prerequisite", "recall that", "theorem",
                 "lemma", "background", "assumes", "by definition",
             ];
-            let goal_term_set: HashSet<String> = expand_query(goal).into_iter().collect();
+            let goal_term_ids: HashSet<u32> = expand_query(goal).iter()
+                .filter_map(|t| self.vocab.get(t.as_str()).copied()).collect();
             let mut prereq_added = 0usize;
             for (ci, chunk) in self.chunks.iter().enumerate() {
                 if prereq_added >= 6 || pool.len() >= pool_cap + 38 {
@@ -1953,8 +2077,8 @@ impl Index {
                 if !is_prereq {
                     continue;
                 }
-                let shares = chunk.term_freq.iter()
-                    .any(|(t, _)| goal_term_set.contains(t));
+                let shares = chunk.term_ids.iter()
+                    .any(|id| goal_term_ids.contains(id));
                 if shares {
                     extra_why.insert(ci,
                         "prerequisite/definition for this goal".into());
@@ -1964,7 +2088,7 @@ impl Index {
             }
         }
         let is_pinned_pool: Vec<bool> = pool.iter()
-            .map(|&ci| pinned_set.contains(self.chunks[ci].id.as_str()))
+            .map(|&ci| pinned_set.contains(self.chunks[ci].id.as_str()) || pinned_set.contains(self.chunks[ci].doc_id.as_str()))
             .collect();
 
         let mut evidence: Vec<Evidence> = Vec::new();
@@ -2038,7 +2162,7 @@ impl Index {
             let is_pinned = is_pinned_pool[pos];
             let score = norm_score(ci);
 
-            if excluded_set.contains(chunk.id.as_str()) {
+            if excluded_set.contains(chunk.id.as_str()) || excluded_set.contains(chunk.doc_id.as_str()) {
                 omit(&mut omitted, ci, "excluded by you");
                 continue;
             }
@@ -2155,7 +2279,7 @@ impl Index {
         let matched_terms: Vec<String> = goal_terms.iter().filter(|t| {
             evidence.iter().any(|e| {
                 chunk_by_id.get(e.chunk_id.as_str())
-                    .map(|c| chunk_has_term(c, t)).unwrap_or(false)
+                    .map(|c| chunk_has_term(self, c, t)).unwrap_or(false)
             })
         }).cloned().collect();
         let missing_terms: Vec<String> = goal_terms.iter()
@@ -2307,15 +2431,18 @@ impl Index {
     }
 }
 
-fn chunk_has_term(c: &Chunk, term: &str) -> bool {
+fn chunk_has_term(idx: &Index, c: &Chunk, term: &str) -> bool {
     // Exact term, or a concept equivalent (e.g. English "fees" matched
     // by Urdu "فیس" through the shared money concept) — confidence must
     // not report "none" for evidence the concept bridge retrieved.
-    let term_concepts = concepts(term);
-    c.term_freq.binary_search_by(|(t, _)| t.as_str().cmp(term)).is_ok()
-        || (!term_concepts.is_empty() && c.term_freq.iter().any(|(t, _)| {
-            concepts(t).iter().any(|cc| term_concepts.contains(cc))
-        }))
+    if let Some(id) = idx.vocab.get(term) {
+        if c.term_ids.contains(id) { return true; }
+    }
+    concepts(term).iter().any(|cc| {
+        idx.concept_terms.get(cc)
+            .map(|ids| ids.iter().any(|id| c.term_ids.contains(id)))
+            .unwrap_or(false)
+    })
 }
 
 /// Contradiction flagging between evidence chunks: sentences about
@@ -2628,12 +2755,42 @@ pub fn audit_append(entry: &AuditEntry) {
     }
 }
 
+/// Read the newest `limit` audit entries (newest first). Bounded:
+/// only a tail window of the file is read/parsed, doubling until it
+/// holds `limit` complete lines or reaches the start of file — cost
+/// scales with `limit`, not with total audit history. (Previously the
+/// whole file was read and every line JSON-parsed, then truncated;
+/// status called this with limit=10000 on every UI refresh.)
 pub fn audit_read(limit: usize) -> Vec<AuditEntry> {
+    if limit == 0 { return Vec::new(); }
     let path = data_dir().join("audit.jsonl");
     let path = if path.exists() { path }
         else { legacy_file("audit.jsonl").unwrap_or(path) };
-    let Ok(text) = std::fs::read_to_string(&path) else { return Vec::new() };
-    let mut entries: Vec<AuditEntry> = text.lines().filter_map(|line| {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(&path) else { return Vec::new() };
+    let Ok(len) = file.metadata().map(|m| m.len()) else { return Vec::new() };
+    if len == 0 { return Vec::new(); }
+    let mut window: u64 = (limit as u64).saturating_mul(1024).clamp(64 * 1024, 8 * 1024 * 1024);
+    let text = loop {
+        let start = len.saturating_sub(window);
+        if file.seek(SeekFrom::Start(start)).is_err() { return Vec::new() }
+        let mut buf = Vec::with_capacity((len - start) as usize);
+        if file.read_to_end(&mut buf).is_err() { return Vec::new() }
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        // complete lines in window (first line may be partial)
+        let complete = text.matches('\n').count();
+        if start == 0 || complete > limit {
+            break if start == 0 { text } else {
+                // drop the partial first line
+                match text.find('\n') {
+                    Some(i) => text[i + 1..].to_string(),
+                    None => String::new(),
+                }
+            };
+        }
+        window = window.saturating_mul(4);
+    };
+    let mut entries: Vec<AuditEntry> = text.lines().rev().take(limit).filter_map(|line| {
         let v = json::parse(line).ok()?;
         Some(AuditEntry {
             time_secs: v.get("time_secs").and_then(|x| x.as_f64()).unwrap_or(0.0) as u64,
@@ -2646,9 +2803,29 @@ pub fn audit_read(limit: usize) -> Vec<AuditEntry> {
             session_id: v.get("session_id").and_then(|x| x.as_str()).unwrap_or("").into(),
         })
     }).collect();
-    entries.reverse();
     entries.truncate(limit);
     entries
+}
+
+/// Count audit entries without parsing them: streaming newline count
+/// in a fixed 64 KiB buffer. Callers that refresh often should cache
+/// on (size, mtime) — see daemon status.
+pub fn audit_count() -> usize {
+    let path = data_dir().join("audit.jsonl");
+    let path = if path.exists() { path }
+        else { legacy_file("audit.jsonl").unwrap_or(path) };
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(&path) else { return 0 };
+    let mut buf = [0u8; 64 * 1024];
+    let mut count = 0usize;
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => count += buf[..n].iter().filter(|&&b| b == b'\n').count(),
+            Err(_) => break,
+        }
+    }
+    count
 }
 
 // ---------- persistence (binary, fast) + 7.0/6.0 migration ----------
@@ -2709,14 +2886,91 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-struct BinWriter { buf: Vec<u8> }
+/// Streaming variant: the writer flushes to the temp file in bounded
+/// chunks, so saving a large index does not need a second in-RAM copy
+/// of the whole index file (173 MB for a 77 MB corpus, measured).
+pub(crate) fn write_atomic_with<F>(path: &Path, write: F) -> Result<(), String>
+where F: FnOnce(&mut BinWriter) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path.parent().ok_or("no parent directory")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    static COUNTER: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(
+        ".{}.tmp-{}-{n}",
+        path.file_name().map(|f| f.to_string_lossy()).unwrap_or_default(),
+        std::process::id()));
+    let result = (|| {
+        let f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let mut w = BinWriter {
+            buf: Vec::with_capacity(1 << 20),
+            sink: Some(std::io::BufWriter::new(f)),
+            err: None,
+        };
+        write(&mut w)?;
+        w.finish()?;
+        if let Some(sink) = w.sink.as_mut() {
+            sink.flush().map_err(|e| e.to_string())?;
+            sink.get_ref().sync_all().map_err(|e| e.to_string())?;
+        }
+        Ok::<(), String>(())
+    })();
+    match result {
+        Ok(()) => std::fs::rename(&tmp, path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })?,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    }
+    #[cfg(unix)]
+    {
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
+}
+
+struct BinWriter {
+    buf: Vec<u8>,
+    sink: Option<std::io::BufWriter<std::fs::File>>,
+    err: Option<String>,
+}
 impl BinWriter {
-    fn u32(&mut self, v: u32) { self.buf.extend_from_slice(&v.to_le_bytes()); }
-    fn u64(&mut self, v: u64) { self.buf.extend_from_slice(&v.to_le_bytes()); }
+    #[cfg(test)]
+    fn new() -> BinWriter { BinWriter { buf: Vec::new(), sink: None, err: None } }
+    /// Flush the buffer to the sink once it passes 4 MiB (no-op when
+    /// building in memory, e.g. tests).
+    fn flush_if_large(&mut self) {
+        use std::io::Write;
+        if self.buf.len() < 4 * 1024 * 1024 || self.err.is_some() { return; }
+        if let Some(sink) = self.sink.as_mut() {
+            if let Err(e) = sink.write_all(&self.buf) {
+                self.err = Some(e.to_string());
+            }
+            self.buf.clear();
+        }
+    }
+    fn finish(&mut self) -> Result<(), String> {
+        use std::io::Write;
+        if let Some(e) = self.err.take() { return Err(e); }
+        if let Some(sink) = self.sink.as_mut() {
+            sink.write_all(&self.buf).map_err(|e| e.to_string())?;
+            self.buf.clear();
+        }
+        Ok(())
+    }
+    fn u32(&mut self, v: u32) { self.buf.extend_from_slice(&v.to_le_bytes()); self.flush_if_large(); }
+    fn u64(&mut self, v: u64) { self.buf.extend_from_slice(&v.to_le_bytes()); self.flush_if_large(); }
     fn f32(&mut self, v: f32) { self.buf.extend_from_slice(&v.to_le_bytes()); }
     fn s(&mut self, v: &str) {
         self.u32(v.len() as u32);
         self.buf.extend_from_slice(v.as_bytes());
+        self.flush_if_large();
     }
     fn str_list(&mut self, v: &[String]) {
         self.u32(v.len() as u32);
@@ -2772,21 +3026,26 @@ impl Index {
         let dir = data_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join("index.fm9");
-        // Normally the interned vocabulary is current; if chunks were
-        // assembled by hand without a rebuild, intern locally for saving.
+        // Normally chunks are interned (term_ids/term_tf, no term
+        // strings); if chunks were assembled by hand without a
+        // rebuild, intern locally for saving.
         let aligned = self.chunks.iter()
-            .all(|c| c.term_ids.len() == c.term_freq.len());
-        let (local_vocab, local_ids);
-        let (vocab_terms, chunk_ids): (&[String], Vec<&[u32]>) = if aligned {
+            .all(|c| c.term_freq.is_empty() && c.term_ids.len() == c.term_tf.len());
+        let (local_vocab, local_ids, local_tfs);
+        let (vocab_terms, chunk_ids, chunk_tfs):
+            (&[String], Vec<&[u32]>, Vec<&[u32]>) = if aligned {
             (&self.vocab_terms,
-             self.chunks.iter().map(|c| c.term_ids.as_slice()).collect())
+             self.chunks.iter().map(|c| c.term_ids.as_slice()).collect(),
+             self.chunks.iter().map(|c| c.term_tf.as_slice()).collect())
         } else {
             let mut map: FastMap<String, u32> = FastMap::default();
             let mut terms: Vec<String> = Vec::new();
             let mut ids: Vec<Vec<u32>> = Vec::with_capacity(self.chunks.len());
+            let mut tfs: Vec<Vec<u32>> = Vec::with_capacity(self.chunks.len());
             for chunk in &self.chunks {
                 let mut row = Vec::with_capacity(chunk.term_freq.len());
-                for (term, _) in &chunk.term_freq {
+                let mut tf_row = Vec::with_capacity(chunk.term_freq.len());
+                for (term, tf) in &chunk.term_freq {
                     let id = match map.get(term.as_str()) {
                         Some(&id) => id,
                         None => {
@@ -2797,75 +3056,80 @@ impl Index {
                         }
                     };
                     row.push(id);
+                    tf_row.push(*tf);
                 }
                 ids.push(row);
+                tfs.push(tf_row);
             }
             local_vocab = terms;
             local_ids = ids;
-            (&local_vocab, local_ids.iter().map(|r| r.as_slice()).collect())
+            local_tfs = tfs;
+            (&local_vocab,
+             local_ids.iter().map(|r| r.as_slice()).collect(),
+             local_tfs.iter().map(|r| r.as_slice()).collect())
         };
-        let est = 4096
-            + vocab_terms.iter().map(|t| t.len() + 4).sum::<usize>()
-            + self.chunks.iter()
-                .map(|c| c.text.len() + c.term_freq.len() * 8 + SEMANTIC_DIMS + 96)
-                .sum::<usize>();
-        let mut w = BinWriter { buf: Vec::with_capacity(est) };
-        w.buf.extend_from_slice(b"FM9IDX01");
-        w.str_list(&self.roots);
-        w.u32(self.skipped_files.len() as u32);
-        for (path, &(size, modified)) in &self.skipped_files {
-            w.s(path); w.u64(size); w.u64(modified);
-        }
-        w.str_list(vocab_terms);
-        w.u32(self.documents.len() as u32);
-        for d in &self.documents {
-            w.s(&d.id); w.s(&d.path); w.s(&d.title); w.s(&d.kind);
-            w.u64(d.bytes); w.u64(d.modified); w.u64(d.tokens as u64);
-            w.buf.push(if d.pinned { 1 } else { 0 });
-            w.str_list(&d.chunk_ids);
-        }
-        w.u32(self.chunks.len() as u32);
-        for (chunk, ids) in self.chunks.iter().zip(chunk_ids.iter()) {
-            w.s(&chunk.id); w.s(&chunk.doc_id);
-            w.s(&chunk.heading); w.s(&chunk.text);
-            w.u64(chunk.tokens as u64); w.u64(chunk.start_line as u64);
-            w.u64(chunk.len_terms as u64); w.s(&chunk.content_hash);
-            w.u64(chunk.masked_count as u64); // FM9 addition
-            w.u32(chunk.term_freq.len() as u32);
-            for (id, (_, tf)) in ids.iter().zip(chunk.term_freq.iter()) {
-                w.u32(*id);
-                w.u32(*tf);
-            }
-            // int8 quantization with a per-vector scale; renormalised
-            // on load, so cosine ranking is effectively unchanged.
-            let max_abs = chunk.vector.iter().map(|x| x.abs())
-                .fold(0.0f32, f32::max);
-            let scale = if max_abs > 0.0 { max_abs / 127.0 } else { 1.0 };
-            w.u32(chunk.vector.len() as u32);
-            w.f32(scale);
-            for v in &chunk.vector {
-                w.buf.push((v / scale).round().clamp(-127.0, 127.0) as i8 as u8);
-            }
-        }
-        // Optional sections: count, then (name, byte_len, payload).
-        // Unknown sections are skipped by readers (forward compatible).
-        let embed_payload = self.embeddings.as_ref()
-            .filter(|store| !store.is_empty())
-            .map(|store| store.to_bytes());
-        w.u32(if embed_payload.is_some() { 1 } else { 0 });
-        if let Some(payload) = embed_payload {
-            w.s("embeddings-v1");
-            w.u64(payload.len() as u64);
-            w.buf.extend_from_slice(&payload);
-        }
         // Keep the previous index as .bak until the new one is in
-        // place, so an interrupted save can always recover.
+        // place, so an interrupted save can always recover. The new
+        // file is streamed (bounded buffer), never built whole in RAM.
         let bak = dir.join("index.fm9.bak");
         if path.exists() {
             let _ = std::fs::remove_file(&bak);
             let _ = std::fs::rename(&path, &bak);
         }
-        match write_atomic(&path, &w.buf) {
+        let result = write_atomic_with(&path, |w| {
+            w.buf.extend_from_slice(b"FM9IDX01");
+            w.str_list(&self.roots);
+            w.u32(self.skipped_files.len() as u32);
+            for (path, &(size, modified)) in &self.skipped_files {
+                w.s(path); w.u64(size); w.u64(modified);
+            }
+            w.str_list(vocab_terms);
+            w.u32(self.documents.len() as u32);
+            for d in &self.documents {
+                w.s(&d.id); w.s(&d.path); w.s(&d.title); w.s(&d.kind);
+                w.u64(d.bytes); w.u64(d.modified); w.u64(d.tokens as u64);
+                w.buf.push(if d.pinned { 1 } else { 0 });
+                w.str_list(&d.chunk_ids);
+            }
+            w.u32(self.chunks.len() as u32);
+            for ((chunk, ids), tfs) in
+                self.chunks.iter().zip(chunk_ids.iter()).zip(chunk_tfs.iter()) {
+                w.s(&chunk.id); w.s(&chunk.doc_id);
+                w.s(&chunk.heading); w.s(&chunk.text);
+                w.u64(chunk.tokens as u64); w.u64(chunk.start_line as u64);
+                w.u64(chunk.len_terms as u64); w.s(&chunk.content_hash);
+                w.u64(chunk.masked_count as u64); // FM9 addition
+                w.u32(ids.len() as u32);
+                for (id, tf) in ids.iter().zip(tfs.iter()) {
+                    w.u32(*id);
+                    w.u32(*tf);
+                }
+                // int8 quantization with a per-vector scale; renormalised
+                // on load, so cosine ranking is effectively unchanged.
+                let max_abs = chunk.vector.iter().map(|x| x.abs())
+                    .fold(0.0f32, f32::max);
+                let scale = if max_abs > 0.0 { max_abs / 127.0 } else { 1.0 };
+                w.u32(chunk.vector.len() as u32);
+                w.f32(scale);
+                for v in &chunk.vector {
+                    w.buf.push((v / scale).round().clamp(-127.0, 127.0) as i8 as u8);
+                }
+                w.flush_if_large();
+            }
+            // Optional sections: count, then (name, byte_len, payload).
+            // Unknown sections are skipped by readers (forward compatible).
+            let embed_payload = self.embeddings.as_ref()
+                .filter(|store| !store.is_empty())
+                .map(|store| store.to_bytes());
+            w.u32(if embed_payload.is_some() { 1 } else { 0 });
+            if let Some(payload) = embed_payload {
+                w.s("embeddings-v1");
+                w.u64(payload.len() as u64);
+                w.buf.extend_from_slice(&payload);
+            }
+            Ok(())
+        });
+        match result {
             Ok(()) => {
                 let _ = std::fs::remove_file(&bak);
                 Ok(path)
@@ -2987,14 +3251,17 @@ impl Index {
                 text.matches("[MASKED]").count() + text.matches("[EMAIL]").count()
             };
             let nterms = r.u32()? as usize;
-            let mut term_freq = Vec::with_capacity(nterms.min(100_000));
+            // Interned form only: cloning the term string into every
+            // chunk was the dominant load-time memory cost.
+            let mut term_tf = Vec::with_capacity(nterms.min(100_000));
             let mut term_ids = Vec::with_capacity(nterms.min(100_000));
             for _ in 0..nterms {
                 let term_id = r.u32()?;
                 let tf = r.u32()?;
-                let term = idx.vocab_terms.get(term_id as usize)
-                    .ok_or("index file corrupt: term id out of range")?;
-                term_freq.push((term.clone(), tf));
+                if term_id as usize >= idx.vocab_terms.len() {
+                    return Err("index file corrupt: term id out of range".into());
+                }
+                term_tf.push(tf);
                 term_ids.push(term_id);
                 idx.postings[term_id as usize].push((ci as u32, tf));
             }
@@ -3011,7 +3278,8 @@ impl Index {
                 for x in vector.iter_mut() { *x /= norm; }
             }
             idx.chunks.push(Chunk {
-                id, doc_id, heading, text, tokens, start_line, term_freq,
+                id, doc_id, heading, text, tokens, start_line,
+                term_freq: Vec::new(), term_tf,
                 len_terms: len_terms.max(1), vector, content_hash, masked_count,
                 term_ids,
             });
@@ -3079,7 +3347,7 @@ impl Index {
             idx.chunks.push(Chunk {
                 id, doc_id, heading, text, tokens, start_line, term_freq,
                 len_terms: len_terms.max(1), vector: Vec::new(),
-                content_hash, masked_count, term_ids: Vec::new(),
+                content_hash, masked_count, term_ids: Vec::new(), term_tf: Vec::new(),
             });
         }
         idx.loaded_from = "FM7 (read-only migration)".into();
@@ -3125,7 +3393,7 @@ impl Index {
                     tokens: c.get("tokens").and_then(|v| v.as_f64()).unwrap_or(0.0) as usize,
                     start_line: c.get("start_line").and_then(|v| v.as_f64()).unwrap_or(1.0) as usize,
                     term_freq, len_terms, vector: Vec::new(),
-                    content_hash, masked_count, term_ids: Vec::new(),
+                    content_hash, masked_count, term_ids: Vec::new(), term_tf: Vec::new(),
                 });
             }
         }
@@ -3309,6 +3577,33 @@ mod tests {
     }
 
     #[test]
+    fn indexed_chunks_drop_term_strings_but_stay_searchable() {
+        // Memory bound: after interning, no chunk may retain a String
+        // per distinct term; term_ids/term_tf carry the same data.
+        let dir = sample_dir("intern");
+        let mut idx = Index::new();
+        idx.index_path(&dir);
+        assert!(!idx.chunks.is_empty());
+        for c in &idx.chunks {
+            assert!(c.term_freq.is_empty(), "term strings retained after index");
+            assert_eq!(c.term_ids.len(), c.term_tf.len());
+            assert!(!c.term_ids.is_empty());
+        }
+        let hits = idx.search_hits("TCP congestion slow start");
+        assert!(!hits.is_empty());
+        assert!(hits[0].coverage > 0.0);
+        // reindex after a change: reused chunks (already interned)
+        // plus new chunks must rebuild postings correctly
+        std::fs::write(dir.join("databases.md"),
+            "# Indexing\nB-tree indexes speed up database queries and range scans \
+             over large tables with logarithmic lookup cost per key.\n").unwrap();
+        idx.index_path(&dir);
+        assert!(idx.chunks.iter().all(|c| c.term_freq.is_empty()));
+        assert!(!idx.search_hits("B-tree database queries").is_empty());
+        assert!(!idx.search_hits("TCP congestion").is_empty());
+    }
+
+    #[test]
     fn incremental_reindex_reuses_unchanged() {
         let dir = sample_dir("incr");
         let mut idx = Index::new();
@@ -3440,7 +3735,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("index.fm7");
-        let mut w = BinWriter { buf: Vec::new() };
+        let mut w = BinWriter::new();
         w.buf.extend_from_slice(b"FM7IDX01");
         w.str_list(&["/tmp".to_string()]);
         w.u32(1);
@@ -3547,7 +3842,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("index.fm8");
-        let mut w = BinWriter { buf: Vec::new() };
+        let mut w = BinWriter::new();
         w.buf.extend_from_slice(b"FM8IDX01");
         w.str_list(&["/tmp".to_string()]);
         w.u32(0); // skipped

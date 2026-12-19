@@ -5,6 +5,8 @@ One Rust workspace, **established libraries allowed where they improve usability
 ```
 crates/foldmark-core   the engine: extraction, chunking, masking, index,
                        retrieval, goal packages, sessions, audit, persistence
+crates/foldmark-embed  optional neural packs: dependency-free BERT runtime
+                       (MiniLM / multilingual), pack registry and stores
 crates/foldmark        desktop binary: CLI + local daemon/UI + MCP server
 crates/foldmark-wasm   the same core compiled to WebAssembly (manual C ABI,
                        no wasm-bindgen) for Android and the browser
@@ -22,7 +24,8 @@ android/               one-file Java shell + build-apk.sh (no Gradle)
 - **Extraction** is hand-written and dependency-free: text/Markdown/code
   with symbol headings, HTML, email, PDF FlateDecode text, DOCX/ODT,
   XLSX/ODS, PPTX/ODP, EPUB (own DEFLATE inflater), CSV/TSV, structured
-  data, image metadata, optional local Tesseract OCR (`FOLDMARK_OCR=1`).
+  data, image metadata, and local Tesseract OCR when installed
+  (auto-detected; `FOLDMARK_OCR=0` disables, `=1` forces the attempt).
 - **Chunking** is heading- and code-symbol-aware so citations can name a
   section and a line.
 - **Masking** runs before packaging: API keys, tokens, password-like
@@ -31,11 +34,12 @@ android/               one-file Java shell + build-apk.sh (no Gradle)
 - **Retrieval** is hybrid and offline: BM25 over inverted postings with
   dense score arrays (no hashing in the hot loop), light stemming,
   `snake_case`/`camelCase` splitting, synonym/concept expansion through a
-  precomputed concept map, a 128-dimension hashed concept vector
+  precomputed concept map, a 256-dimension hashed concept vector
   (synonym + trigram features), phrase bonus, freshness and source-quality
   nudges, and pinned-source boost. Full scoring runs only for the top
   candidates; human-readable `why` reasons are built only for returned
-  hits. That is how search stays around 0.2 ms while explaining itself.
+  hits, so search stays fast while explaining itself (timings:
+  documentation/benchmarks.md).
 - **Goal packages** select evidence under a hard token budget with MMR
   diversification (concept-vector cosine, maintained incrementally),
   exact-duplicate removal, a per-source diversity cap, pin/exclude, and
@@ -45,24 +49,34 @@ android/               one-file Java shell + build-apk.sh (no Gradle)
   excludes chunk content hashes already sent.
 - **Audit** appends one JSON line per package to the local audit log.
   Content is never logged.
-- **Persistence** is a compact binary index (`index.fm8`), written to a
-  temp file and renamed, so a crash cannot corrupt it. A 6.0 JSON index
-  is migrated read-only as a fallback.
+- **Persistence** is a compact binary index (`index.fm9`), written to a
+  temp file and renamed, so a crash cannot corrupt it. Older indexes
+  (`index.fm8`/`index.fm7`, and the 6.0 JSON index) are migrated
+  read-only as a fallback.
 
-## Why zero dependencies?
+## Dependencies: allowed, currently none external
 
-The binary stays small (~1 MB desktop, ~320 KB of WebAssembly, 180 KB
-APK), builds anywhere Rust builds, starts instantly, and has no supply
-chain to audit. The cost is hand-written parsers; the honest limits are
-listed in the README.
+The 9.0 policy allows established libraries where they improve
+usability, but the current workspace still has **zero external crates**
+(path dependencies between Foldmark's own crates only). The binary
+stays small (~3.9 MB desktop in 10.1 including the exact BPE tables;
+the Android APK is about 2.3 MB — see android.md), builds anywhere
+Rust builds, starts instantly, and has no supply chain to audit. The
+cost is hand-written parsers; the honest limits are listed in the
+README.
 
-## 9.0 surfaces: the invisible layer
+## Surfaces: the invisible layer
 
 One engine, many doors: desktop app, website/demo, VS Code, browser
-skeleton + bookmarklet, Obsidian plugin skeleton + vault workflow,
+extension + bookmarklet, Obsidian plugin + vault workflow,
 Android share sheet/widget, CLI, MCP, local HTTP API. Integrations are
-thin clients; no retrieval logic is duplicated. Proof receipts and
-model token profiles (with safety margins) are surface contracts:
-engines report `tokens_saved`/`masked`/`engine` when they can, clients
-display or honestly label absence. Smart/Pro model packs are optional
-separate downloads listed in the packs ledger, never bundled into Core.
+thin clients of the engine where they can be; the honest exception is
+the small local keyword rankers in the browser popup, the website demo
+and the desktop UI's dropped-files mode, which duplicate a simplified
+ranking (and estimate tokens roughly) when no daemon is running —
+those modes are labelled as local/simplified where they appear. Proof
+receipts and model token profiles (with safety margins) are surface
+contracts: the engine reports `saved_tokens`/`masked_count`/
+`margin_pct`/`engine`, and clients display or honestly label absence.
+MiniLM / multilingual model packs are optional separate downloads
+listed in the packs ledger, never bundled into Core.

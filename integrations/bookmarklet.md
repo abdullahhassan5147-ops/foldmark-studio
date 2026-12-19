@@ -2,7 +2,7 @@
 
 Capture a web page (or just the part you selected) as Markdown that Foldmark
 can index alongside your own files — so a goal package can cite it later.
-9.0 update: falls back to the page's meta description when nothing is
+Update: falls back to the page's meta description when nothing is
 selected, and stamps an estimated token count in the header. Still
 clipboard-only, still no login scraping: it reads only what you selected
 (or the public meta description) on the page you are looking at.
@@ -27,7 +27,7 @@ javascript:%28function%20%28%29%20%7B%0A%20%20var%20sel%20%3D%20String%28window.
 
    - Source: https://example.com/article
    - Captured: 2026-12-18
-   - Captured with: Foldmark bookmarklet 9.0
+   - Captured with: Foldmark bookmarklet 10.1
    - Estimated tokens: ~42 (estimate)
 
    <your selected text>
@@ -74,7 +74,7 @@ The bookmark above is exactly this, URL-encoded — audit it before trusting it:
 ' +
     '- Captured: ' + new Date().toISOString().slice(0, 10) + '
 ' +
-    '- Captured with: Foldmark bookmarklet 9.0
+    '- Captured with: Foldmark bookmarklet 10.1
 ' +
     '- Estimated tokens: ~' + est + ' (estimate)
 

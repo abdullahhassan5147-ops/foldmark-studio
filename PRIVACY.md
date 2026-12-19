@@ -33,7 +33,8 @@ the person installing or operating it.**
    offline forever without them.
 4. **Shared vaults** are files you export and hand to people yourself.
    Passphrase-encrypted vaults are private; integrity-signed-only vaults
-   are labelled not private. Roles are policy, not DRM.
+   are labelled not private. Role labels are advisory policy recorded
+   in the manifest — not enforced access control, and not DRM.
 
 ## Updates
 
@@ -44,7 +45,7 @@ fetch, and be documented here before it ships.
 
 ## Browser extension / integrations
 
-The browser extension skeleton requests minimal permissions
+The browser extension requests minimal permissions
 (`activeTab`, `scripting`, `storage`, `clipboardWrite`) and host access
 to `127.0.0.1` only. It does not scrape behind logins and uploads
 nothing. VS Code/Obsidian doors are local clients of the same engine.

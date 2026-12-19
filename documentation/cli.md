@@ -9,8 +9,17 @@ foldmark serve [--port 8765] [--root FOLDER]
                                     Local daemon + UI at http://127.0.0.1:8765
 foldmark mcp                        MCP server over stdio (for AI agents)
 foldmark bench <folder>             Honest speed numbers
+foldmark eval                       Built-in 302-question eval (self-authored set; see EVAL.md)
 foldmark eval <folder> <queries>    Golden-question retrieval check
 foldmark audit [--limit N]          What context was given to which tool
+foldmark convert <file>             Faithful Markdown extraction
+foldmark optimize <file>            Smaller representation + preservation report
+foldmark tokens <file|->            Token count (exact BPE for GPT profiles)
+foldmark doctor                     Health checks
+foldmark pack status|install|test   Optional neural packs (pinned-hash verified)
+foldmark vault export|inspect|import  Shared vault bundles
+foldmark support add|list|export    Local private support queue (nothing sent)
+foldmark image <file>               Vision-token estimates + resize plan
 foldmark sessions                   Agent sessions and delta state
 foldmark version                    Print version (--version, -V also work)
 foldmark help                       This list (--help, -h also work)
@@ -20,16 +29,17 @@ foldmark help                       This list (--help, -h also work)
 
 | Option | Meaning |
 |---|---|
-| `--budget N` | Token budget, default 8000. A hard ceiling; counts are estimates and labelled as such. |
+| `--budget N` | Token budget, default 8000. A hard ceiling; GPT profiles exact BPE; other profiles calibrated estimators, labelled. |
 | `--model NAME` | Recorded in the package header (default `any`). |
+| `--model-profile P` | generic\|gpt-o200k\|gpt-cl100k\|claude\|gemini\|llama (margins 15/0/0/12/10/12%). |
 | `--session ID` | Delta mode: only material not already sent in that session. |
 | `--new-session` | Start a session; its id is printed to stderr. |
-| `--pin CHUNK_ID` | Force-include a chunk (repeatable). Chunk ids come from `foldmark goal ... --json` (the `chunk_id` field) and the local API. Note: `search` itself has no `--json` flag; extra words are part of the query. |
+| `--pin CHUNK_ID` | Force-include a chunk (repeatable). Chunk ids come from `foldmark goal ... --json` (the `chunk_id` field) and the local API. `search --limit N --json` is supported. |
 | `--exclude CHUNK_ID` | Force-exclude a chunk (repeatable). |
 | `--out FILE` | Write the package to a file instead of stdout. |
 | `--json` | Machine-readable result: package, evidence, omitted, manifest. |
 
-## Notes (verified against 8.0.0; re-verify against 9.0.0)
+## Notes (verified against 10.1.0)
 
 - There is no per-command help: `foldmark goal --help` treats `--help` as
   the goal text, and `foldmark serve --help` starts the server. Use
@@ -62,14 +72,17 @@ is `query<TAB>expected substring`. It reports pass/fail per question
 can gate a release. A sample corpus and queries ship in `sample-corpus/`
 and `documentation/queries.tsv`.
 
-## Token profiles and safety margin (9.0)
+## Token profiles and safety margin
 
-`--model NAME` records the destination; the app/demo model-profile
-selector (any/openai/anthropic/gemini/llama/urdu) additionally withholds
-a hard-budget safety margin (4–12%) from the requested ceiling before
-assembly. Receipts record profile + margin. Measured per-profile error
-rates: BENCHMARKS-9.md / EVAL.md (measured 2026-12-19);
-method in token-accuracy.md.
+`--model NAME` records the destination. The engine's model profiles are
+`gpt-o200k` / `gpt-cl100k` (exact embedded BPE, 0% margin), `gemini`
+(10%), `claude` / `llama` (12%) and `generic` (alias `any`, 15%); the
+estimator profiles withhold that hard-budget safety margin from the
+requested ceiling before assembly, so estimator error eats the margin
+first. There is no separate Urdu profile — Urdu/mixed text uses
+`generic` unless you know the destination model. Receipts record
+profile + margin. Measured per-profile error rates: BENCHMARKS-9.md /
+EVAL.md (measured 2026-12-19); method in token-accuracy.md.
 
 ## Packs, vaults, support, images (10.0)
 
@@ -90,6 +103,9 @@ foldmark image <file> [--model-profile P] [--json] [--write-resized FILE]
 
 Passphrases come from environment variables only, never argv. Without a
 passphrase a vault is integrity-signed only and labelled not private.
+`--role` records an advisory viewer/editor/admin label in the manifest;
+it is not enforced on import or re-export (policy, not DRM — see
+vaults.md).
 `--write-resized` writes a plan sidecar, not pixels (core has no image
 codec) and says so. Budgets below 200 tokens warn explicitly instead of
 silently growing. See vaults.md, private-support.md,

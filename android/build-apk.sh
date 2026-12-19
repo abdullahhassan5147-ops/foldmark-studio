@@ -15,7 +15,7 @@
 #       sdkmanager "platforms;android-34" "build-tools;34.0.0"
 #   - ANDROID_HOME set (or ANDROID_SDK_ROOT), JAVA_HOME optional
 #
-# Output: android/foldmark-studio-10.1.0.apk (versionName 10.1.0, versionCode 1000) (debug-signed; installable by
+# Output: android/foldmark-studio-10.1.0.apk (versionName 10.1.0, versionCode 1010) (debug-signed; installable by
 # sideloading, NOT a Play Store release build).
 set -euo pipefail
 
@@ -43,7 +43,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/assets" "$WORK/classes"
 cp "$ROOT/mobile/index.html" "$WORK/assets/index.html"
 # Stamp 10.1.0 into the APK copy only (never edits mobile/ itself).
-sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 10.1/g; s/Foldmark Studio 9\.0/Foldmark Studio 10.1/g; s/Foldmark Studio 9\.1/Foldmark Studio 10.1/g; s/>8\.0</>10.0</g; s/>9\.0</>10.0</g; s/8\.0\.0/10.1.0/g; s/9\.0\.0/10.1.0/g' \
+sed -i 's/Foldmark Studio 8\.0/Foldmark Studio 10.1/g; s/Foldmark Studio 9\.0/Foldmark Studio 10.1/g; s/Foldmark Studio 9\.1/Foldmark Studio 10.1/g; s/>8\.0</>10.1</g; s/>9\.0</>10.1</g; s/>10\.0</>10.1</g; s/8\.0\.0/10.1.0/g; s/9\.0\.0/10.1.0/g; s/10\.0\.0/10.1.0/g; s/Foldmark Studio 10\.0/Foldmark Studio 10.1/g' \
   "$WORK/assets/index.html"
 python3 - "$WASM" "$WORK/assets/foldmark-wasm.js" <<'PY'
 import base64, sys

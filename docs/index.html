@@ -397,7 +397,7 @@ h1{max-width:21ch}
     
     <section class="onboard" id="onboard" aria-labelledby="onboard-h">
       <h2 id="onboard-h" data-i18n="onboard-h">First cited package in under a minute</h2>
-      <p>10.0 is not another app to open. It is a layer under the tools you already use —
+      <p>10.1 is not another app to open. It is a layer under the tools you already use —
         editor, browser, notes, terminal, phone share sheet — that hands each AI cited,
         token-budgeted context with a receipt proving what was saved. Opening Foldmark
         shows proof, health and control.</p>
@@ -450,8 +450,7 @@ h1{max-width:21ch}
 
     <section id="v101" aria-labelledby="v101-h">
       <h2 id="v101-h" style="font:600 26px/1.2 var(--serif);margin:34px 0 8px" data-i18n="v101-h">10.1 — reliability, and four controls</h2>
-      <p style="color:var(--ink-2);max-width:62ch">10.1 code is on main; the current download below is still
-        10.0.0 until the 10.1.0 release workflow is updated. The theme is reliability and
+      <p style="color:var(--ink-2);max-width:62ch">10.1.0 is the current release; the downloads below are 10.1.0. The theme is reliability and
         real-world performance over new features: preservation you can check, benchmarks that publish
         their failures, and an interface a first-time user can finish without instructions.</p>
       <ol class="steps">
@@ -459,7 +458,7 @@ h1{max-width:21ch}
           choose your AI — ChatGPT, Claude, Gemini, Muse — then Optimize. Mode, budget and session
           fold into an Advanced section. Before/after figures, a token-allocation ledger, and a
           removed-content list with reasons sit on the receipt. Recent projects stay in your browser;
-          Urdu switches the whole interface to right-to-left.</p></li>
+          Urdu switches key interface strings to right-to-left.</p></li>
         <li><h3>Preservation report, unknown stays unknown</h3><p>Protected material — formulas,
           numbers, tables, headings, citations — is counted in the source and in the package, with
           reproducible metrics. If a type is absent from the source, the report says
@@ -468,7 +467,8 @@ h1{max-width:21ch}
           state plainly when a goal barely matches.</p></li>
         <li><h3>Browser extension, approval before insert</h3><p>Select files, state a goal and
           budget, preview the package, then approve inserting it into the chat box on ChatGPT,
-          Gemini, Claude or Muse — or copy it instead. Minimal permissions, nothing inserted
+          Gemini, Claude or Muse — or copy it instead. (Extension is alpha,
+          load-unpacked; per-site verification is 10.2 work.) Minimal permissions, nothing inserted
           without your explicit approval, clipboard fallback always. Full folder ranking still
           needs the local daemon; the extension says so rather than pretending.</p></li>
       </ol>
@@ -554,12 +554,12 @@ h1{max-width:21ch}
     <ol class="steps">
       <li>
         <h3>Install it</h3>
-        <p>On Windows, download <code>Foldmark-Studio-10.0.0-Setup.exe</code> from the
-          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">10.0.0 release page</a>
+        <p>On Windows, download <code>Foldmark-Studio-10.1.0-Setup.exe</code> from the
+          <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0">10.1.0 release page</a>
           and run it. If Windows SmartScreen objects that the publisher is not recognised,
           that is what an unsigned installer looks like — <em>More info</em>, then
           <em>Run anyway</em>, or build from source instead and skip the question entirely.
-          On Android, install <code>foldmark-studio-10.0.0.apk</code> from the same page
+          On Android, install <code>foldmark-studio-10.1.0.apk</code> from the same page
           (Android 8.0 or newer; sideloaded, not the Play Store, and it asks for no
           permissions at all — not even internet).</p>
       </li>
@@ -692,8 +692,8 @@ foldmark mcp</code></pre>
       client over the same local engine; none uploads your files.</p>
     <ul class="doors">
       <li><b>VS Code</b><span>Commands for selection/folder/goal packages, status-bar savings, walkthrough. Alpha, install from source — not on the Marketplace yet.</span></li>
-      <li><b>Browser</b><span>Extension skeleton to clip a page or selection into a vault and package a tab set; plus the no-install bookmarklet. No scraping behind logins.</span></li>
-      <li><b>Obsidian</b><span>Plugin skeleton plus the vault workflow that already works: index the vault, export packages as Markdown notes with backlinks preserved.</span></li>
+      <li><b>Browser</b><span>Extension: select files, goal and budget, preview, approve insert into ChatGPT/Gemini/Claude/Muse or clipboard; plus the no-install bookmarklet. No scraping behind logins, never presses Send.</span></li>
+      <li><b>Obsidian</b><span>Plugin plus the vault workflow that already works: index the vault, export packages as Markdown notes with backlinks preserved.</span></li>
       <li><b>Android</b><span>Share-sheet target (“Share to Foldmark”), file picker, quick-goal widget. Zero permissions, works offline on low-end phones.</span></li>
       <li><b>Terminal &amp; agents</b><span>CLI with <code>--json</code>, and an MCP server so editors and agents ask your files directly — every request in the audit trail.</span></li>
       <li><b>Any AI chat</b><span>Copy the cited package into ChatGPT, Claude, Gemini or a local model. Plain text outlives every vendor.</span></li>
@@ -710,7 +710,7 @@ foldmark mcp</code></pre>
     <table>
       <thead><tr><th>Pack</th><th>Extra download</th><th>Status</th><th>For whom</th></tr></thead>
       <tbody>
-        <tr><td><strong>Core</strong> (default)</td><td>3.47 MB binary; small installer and APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
+        <tr><td><strong>Core</strong> (default)</td><td>~3.9 MB binary; small installer and APK</td><td>Included, offline</td><td>Everyone; low-end Android; airplane mode forever</td></tr>
         <tr><td><strong>MiniLM English</strong></td><td>+23.3 MB pack</td><td>Optional download, not bundled</td><td>Neural paraphrase matching in English</td></tr>
         <tr><td><strong>Multilingual Urdu + English</strong></td><td>+42.5 MB pack</td><td>Optional download, not bundled</td><td>Urdu script + Roman Urdu + English dense retrieval (vocab-pruned); OCR via Tesseract auto-detect (English + Urdu)</td></tr>
       </tbody>
@@ -735,16 +735,15 @@ foldmark mcp</code></pre>
     <table>
       <thead><tr><th>Profile</th><th>For</th><th>Margin withheld</th><th>Measured error</th></tr></thead>
       <tbody>
-        <tr><td><code>any</code> (default)</td><td>Unknown / mixed</td><td>8%</td><td>exact GPT BPE; estimators 2.1–3.3% MAPE</td></tr>
-        <tr><td><code>openai</code></td><td>GPT / o-series</td><td>4%</td><td>see EVAL.md</td></tr>
-        <tr><td><code>anthropic</code></td><td>Claude</td><td>6%</td><td>see EVAL.md</td></tr>
-        <tr><td><code>gemini</code></td><td>Gemini</td><td>6%</td><td>see EVAL.md</td></tr>
-        <tr><td><code>llama</code></td><td>Llama / local</td><td>6%</td><td>see EVAL.md</td></tr>
-        <tr><td><code>urdu</code></td><td>Urdu / multilingual-heavy</td><td>12%</td><td>see EVAL.md</td></tr>
+        <tr><td><code>generic</code> (default)</td><td>Unknown / mixed</td><td>15%</td><td>estimators 2.1–3.3% MAPE held-out</td></tr>
+        <tr><td><code>gpt-o200k</code> / <code>gpt-cl100k</code></td><td>GPT / o-series</td><td>0%</td><td>exact embedded BPE</td></tr>
+        <tr><td><code>claude</code></td><td>Claude</td><td>12%</td><td>2.39% MAPE (approx. reference)</td></tr>
+        <tr><td><code>gemini</code></td><td>Gemini</td><td>10%</td><td>2.11% MAPE (Gemma proxy)</td></tr>
+        <tr><td><code>llama</code></td><td>Llama / local</td><td>12%</td><td>3.31% MAPE</td></tr>
       </tbody>
     </table>
     </div>
-    <p class="dim"><strong>Placeholder, stated plainly:</strong> measured
+    <p class="dim"><strong>Measured, stated plainly:</strong> per-profile
       per-profile error rates (mean absolute % error, p95 undercount,
       over-budget rate, by corpus and language) are filled from
       <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/BENCHMARKS-9.md">BENCHMARKS-9.md</a>
@@ -771,7 +770,7 @@ foldmark mcp</code></pre>
       they are simpler for that and need no index.</p>
     <div class="table-scroll" tabindex="0" aria-label="Comparison table, scrollable">
     <table>
-      <thead><tr><th></th><th>Repomix / Gitingest</th><th>Foldmark 10.0</th></tr></thead>
+      <thead><tr><th></th><th>Repomix / Gitingest</th><th>Foldmark 10.1</th></tr></thead>
       <tbody>
         <tr><td>Unit of work</td><td>Whole repo / folder dump</td><td>One goal, one token budget</td></tr>
         <tr><td>Selection</td><td>Include/exclude patterns</td><td>Ranked passages, pin/exclude, omitted-with-reasons</td></tr>
@@ -783,7 +782,7 @@ foldmark mcp</code></pre>
       </tbody>
     </table>
     </div>
-    <p class="dim">Honest limits: Foldmark's token counts are estimates, its Core ranking is
+    <p class="dim">Honest limits: Foldmark's GPT counts are exact BPE; other profiles are estimates, its Core ranking is
       lexical/concept-based (not a neural model unless you add a pack), and a
       whole-repo dump can beat selection when the task really is global. We would rather
       say that here than have you discover it mid-exam.</p>
@@ -812,16 +811,16 @@ foldmark mcp</code></pre>
     <h2>Honest limits</h2>
     <p>A tool that claims to do everything usually does the important things badly. Foldmark's edges, as they stand:</p>
     <ul>
-      <li><strong>Token counts are estimates.</strong> The budget is enforced firmly against those estimates,
+      <li><strong>GPT counts are exact BPE; other profiles are estimates.</strong> The budget is enforced firmly against those estimates,
         but a given model's own tokenizer may count a little differently. Leave a small margin for tight windows.</li>
       <li><strong>Text is the medium.</strong> Documents, spreadsheets, slides, e-books, email, notes,
         and code index well. Scanned PDFs without a text layer need the optional local OCR
-        (<code>FOLDMARK_OCR=1</code>, desktop only) — still on your machine, never an upload.</li>
+        (<code>FOLDMARK_OCR (auto-detected; =0 disables)</code>, desktop only) — still on your machine, never an upload.</li>
       <li><strong>Ranking is hybrid, not magical.</strong> BM25, stemming, synonym expansion, and an offline
         hashed concept vector — fast, explainable, and private, which is why every inclusion can state
         its reason. It is not a neural embedding model, and it will not infer a connection that shares
         no vocabulary with your goal; pinning exists for exactly that case.</li>
-      <li><strong>It is young.</strong> Version 10.0 is a living local layer, not a finished platform.
+      <li><strong>It is young.</strong> Version 10.1 is a living local layer, not a finished platform.
         Expect rough edges, and expect them to be documented rather than hidden.</li>
     </ul>
   </section>
@@ -829,9 +828,9 @@ foldmark mcp</code></pre>
   <section id="get">
     <span class="sec-no">8.</span>
     <h2>Get it and build it</h2>
-    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">10.1.0 release</a>:
-      <code>Foldmark-Studio-10.0.0-Setup.exe</code> for Windows, or
-      <code>foldmark-studio-10.0.0.apk</code> for Android (8.0 or newer, sideloaded,
+    <p>The quickest route is the <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0">10.1.0 release</a>:
+      <code>Foldmark-Studio-10.1.0-Setup.exe</code> for Windows, or
+      <code>foldmark-studio-10.1.0.apk</code> for Android (8.0 or newer, sideloaded,
       zero permissions). Then follow the <a href="#tutorial">tutorial</a> above, or the
       <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/blob/main/documentation/tutorial.md">full version on GitHub</a>.</p>
     <p>Prefer to build it yourself? Foldmark is a single Rust binary with no external crates to fetch, so building it is short work:</p>
@@ -981,7 +980,7 @@ foldmark serve        <span class="cm"># open http://127.0.0.1:8765</span></code
 
 <footer>
   <div class="wrap">
-    <span>Foldmark Studio 10.0</span>
+    <span>Foldmark Studio 10.1</span>
     <span class="colophon">Set in Georgia and your system sans, on paper that never needed a printer.</span>
     <span class="spacer"></span>
     <span>Built to run locally. <a href="demo.html">Sample demo</a> · <a href="#support">Support</a> · <a href="#complaints">Write to us</a></span>

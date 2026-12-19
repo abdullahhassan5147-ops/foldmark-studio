@@ -1,4 +1,4 @@
-# Foldmark Studio for VS Code — alpha (9.0 surfaces, extension 0.2.0)
+# Foldmark Studio for VS Code — alpha (10.1 surfaces, extension 0.3.0)
 
 > **Alpha, install-from-source only.** This extension is **not** published on
 > the VS Code Marketplace yet. It is a thin, honest skeleton: it shells out to
@@ -24,7 +24,7 @@ usage limits.
 
 Also: a **status-bar item** showing the last proof receipt (tokens saved)
 when the engine reports one, `Ctrl+Alt+F` / `Cmd+Alt+F` to build a package,
-and a **getting-started walkthrough** (tier → index → goal → optional MCP)
+and a **getting-started walkthrough** (packs → index → goal → optional MCP)
 for first-package-in-under-a-minute onboarding.
 
 ## Settings
@@ -32,11 +32,10 @@ for first-package-in-under-a-minute onboarding.
 | Setting | Default | Meaning |
 |---|---|---|
 | `foldmark.binaryPath` | `foldmark` | Path to the binary. The Windows installer can put it on your PATH; otherwise set the full path. |
-| `foldmark.tokenBudget` | `8000` | Hard token budget (counts are estimates, labelled in the package). |
+| `foldmark.tokenBudget` | `8000` | Hard token budget (GPT profiles exact BPE; other profiles calibrated estimators, labelled in the package). |
 | `foldmark.model` | `any` | Target model name recorded in the package header. |
 | `foldmark.indexBeforeBuild` | `true` | Incremental re-index before building (unchanged files are reused). |
 | `foldmark.openPackage` | `false` | Also open the package in an editor tab. |
-| `foldmark.tier` | `core` | Tier preference. Core is included/offline; Smart/Pro packs are optional separate downloads, **not bundled** — selecting them downloads nothing and warns honestly. |
 | `foldmark.showStatusBar` | `true` | Status-bar item with last receipt savings. |
 
 ## Install from source
@@ -46,8 +45,8 @@ from the repo root — see the main README), and Node.js for packaging.
 
 ```sh
 cd integrations/vscode
-npm run package          # produces foldmark-studio-0.2.0.vsix via vsce
-code --install-extension foldmark-studio-0.2.0.vsix
+npm run package          # produces foldmark-studio-0.3.0.vsix via vsce
+code --install-extension foldmark-studio-0.3.0.vsix
 ```
 
 Or develop it live: open this folder in VS Code and press `F5`

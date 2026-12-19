@@ -1,5 +1,20 @@
 # Changelog
 
+## 10.1.0 — 2026-12-19
+
+Reliability and real-world performance; Version 10 era iteration.
+
+- Mathematical PDF extraction preservation 28.8% → 99.95% of symbols on a
+  real 42-page calculus corpus (aggregate metrics only); garbage eliminated.
+- Protected content + reproducible preservation reports (unknown = unknown).
+- Goal pipeline: decomposition, RRF fusion, MMR, parent-child, prerequisites,
+  contradiction flags, explicit insufficient-evidence state.
+- Intelligent compression representation selection; audit fixes with
+  regression tests. Tests 67/67 (60 core + 7 embed; 66/66 at initial 10.1.0 release), eval 302/302 (self-authored set, unchanged from 10.0; not independent — see EVAL.md).
+- Four-control UI, drag-and-drop, before/after ledger, Urdu RTL key strings (mobile English-only);
+  browser extension preview → approval → insert/clipboard, never Send.
+- Benchmarks publish failures (search CLI 112 ms at 1,000 docs; idle CPU 1.2%).
+
 ## 10.0.0 — 2026-12-19
 
 The bound ledger: multilingual dense retrieval, shared vaults, private
@@ -11,8 +26,8 @@ support, images/diagrams, packs-not-tiers redesign.
   labels. Private support queue (redacted, local, nothing sent).
 - `foldmark image` vision-token plans; SVG/Mermaid/DOT/PlantUML indexing;
   PNG/JPEG metadata extraction; representation optimizer widened.
-- Eval 302/302 (+54 hand-written; Urdu language-hint ranking).
-- Bound-ledger UI/website/demo, receipt first, full Urdu RTL, MCP 12 tools,
+- Eval 302/302 (+54 hand-written; Urdu language-hint ranking; self-authored set, not independent labelling).
+- Bound-ledger UI/website/demo, receipt first, Urdu RTL key strings (not full translation; mobile English-only), MCP 12 tools,
   integration commands for vault/pack/support/image.
 - Playtest fixes: diagram indexing, weak-filler omission, tiny-budget
   warning, footer version.

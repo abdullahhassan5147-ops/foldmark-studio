@@ -702,7 +702,7 @@ impl EmbeddingStore {
     /// chunk_id (len+utf8), scale f32, dim int8 bytes. All LE.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut buf = Vec::with_capacity(64 + self.entries.len() * (self.dim + 32));
-        let mut put_str = |buf: &mut Vec<u8>, s: &str| {
+        let put_str = |buf: &mut Vec<u8>, s: &str| {
             buf.extend_from_slice(&(s.len() as u32).to_le_bytes());
             buf.extend_from_slice(s.as_bytes());
         };

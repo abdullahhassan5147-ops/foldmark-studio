@@ -6,7 +6,9 @@ as a number.
 
 ## The honest baseline
 
-- Every count Foldmark shows is an **estimate**, labelled as such.
+- GPT profiles (`gpt-o200k`, `gpt-cl100k`) are **exact** embedded BPE;
+  `claude`/`gemini`/`llama`/`generic` are calibrated **estimators**,
+  labelled as such in every receipt.
 - Different model families tokenize the same text differently. Code,
   numbers, URLs and non-Latin scripts (Urdu especially) tokenize much more
   densely than plain English prose, so a single chars-per-token rule
@@ -19,62 +21,66 @@ as a number.
 ## Model-family token profiles
 
 Pick the profile matching where the package is headed (app goal form,
-demo, or `--model` on the CLI). The receipt records the profile and margin
+demo, or `--model-profile` on the CLI). The receipt records the profile and margin
 actually used.
 
 | Profile | For | Safety margin withheld | Estimator basis |
 |---|---|---:|---|
-| `any` (default) | Unknown / mixed destinations | 8% | Conservative cross-family calibration |
-| `openai` | OpenAI GPT / o-series | 4% | Target: exact o200k_base / cl100k_base counting where the engine implements it; otherwise calibrated estimate + margin. Receipt/engine notes state which. |
-| `anthropic` | Anthropic Claude | 6% | Calibrated toward Claude-family tokenization |
-| `gemini` | Google Gemini | 6% | Calibrated toward Gemini-family tokenization |
-| `llama` | Llama / local models | 6% | Calibrated toward SentencePiece/BPE local models |
-| `urdu` | Urdu / multilingual-heavy text | 12% | Non-Latin scripts tokenize denser; largest margin |
+| `generic` (alias `any`, default) | Unknown / mixed destinations | 15% | Worst-case calibrated estimator |
+| `gpt-o200k` / `gpt-cl100k` | OpenAI GPT / o-series | 0% | Exact embedded o200k_base / cl100k_base BPE |
+| `claude` | Anthropic Claude | 12% | Calibrated estimator (community tokenizer reference, approximate) |
+| `gemini` | Google Gemini | 10% | Calibrated estimator (Gemma-2 proxy, not exact Gemini) |
+| `llama` | Llama / local models | 12% | Calibrated estimator (Llama-3 BPE reference) |
 
 Margins are policy, chosen to cover measured estimator error with room to
 spare; they are not themselves measurements. Example: an 8,000-token
-ceiling with the `any` profile assembles to at most 7,360 estimated
-tokens; the receipt shows "7,360 effective of 8,000 requested".
+ceiling with the `generic` profile withholds a 15% upper-bound margin;
+the receipt shows the effective budget actually used.
 
-## Measured error rates — placeholders, filled from data
+## Measured error rates (2026-12-19, held-out)
 
-> **PLACEHOLDER — to be filled by the coordinator from
-> [BENCHMARKS-9.md](../BENCHMARKS-9.md) and [EVAL.md](../EVAL.md) once the
-> 9.0 measurement runs land. Do not quote numbers from this table until
-> measured 2026-12-19, corpora and failures in EVAL.md.**
-> Surfaces deliberately do not invent error rates.
+> Measured 2026-12-19; method, corpora and failures in
+> [EVAL.md](../EVAL.md) and [BENCHMARKS-9.md](../BENCHMARKS-9.md).
+> Estimator MAPE 2.1–3.3% held-out; exact GPT profiles 0% on fixtures.
 
-| Profile | Corpus / language | Mean abs. % error | p95 undercount % | Packages over true budget | Measured |
-|---|---|---:|---:|---:|---|
-| any/generic | English prose | 15% margin | ~2–3% MAPE (estimator family) | see EVAL.md | held-out 140 samples |
-| any/generic | Code | 15% | 1.7–5.0% | see EVAL.md | held-out |
-| openai (gpt-cl100k/o200k) | English + code + Urdu/math/emoji/CJK | 0% (exact) | 0% on tiktoken fixtures | 0% fixtures | exact embedded BPE |
-| anthropic/claude (approx ref) | English + code | 12% | 2.39% | 12.23% | community tokenizer approx, not Anthropic |
-| gemini (Gemma proxy) | English + code | 10% | 2.11% | 12.46% | proxy, not exact Gemini |
-| llama | English + code | 12% | 3.31% | 15.65% | Llama-3 BPE reference |
-| urdu/mixed | Urdu / Roman Urdu | 15% generic | Roman Urdu 1.3–2.5%, Urdu script up to ~7.8% by profile | see EVAL.md | held-out |
-| any | Tables / CSV / numbers | 15% | 0.3–1.1% | see EVAL.md | held-out |
+Columns are estimator error against the reference count (MAPE = mean
+absolute percentage error), not shares of packages over budget — that
+share has not been measured as a package-level rate, and the margin
+column is policy, not a measurement. Full table: EVAL.md §1.
 
-Methodology for filling this in: frozen, hashed corpora; reference counts
-from each family's official tokenizer where available (or the vendor's
-counting endpoint, named explicitly); report mean absolute percentage
-error, 95th-percentile undercount, and the share of assembled packages
-whose true count would have crossed the requested ceiling with and
-without the margin. Failures and worst cases are published, not trimmed.
+| Profile | Safety margin (policy) | Held-out MAPE | p95 abs. % error | Max abs. % error | Reference |
+|---|---:|---:|---:|---:|---|
+| `gpt-cl100k` / `gpt-o200k` | 0% | 0% (exact) | 0% | 0% | Exact embedded BPE, tiktoken fixtures |
+| `claude` | 12% | 2.39% | 7.00% | 12.23% | Community tokenizer approx, not Anthropic |
+| `gemini` | 10% | 2.11% | 5.21% | 12.46% | Gemma-2 proxy, not exact Gemini |
+| `llama` | 12% | 3.31% | 9.39% | 15.65% | Llama-3 BPE reference |
+| `generic` (incl. Urdu/mixed) | 15% | estimator family ~2–3% | see EVAL.md | see EVAL.md | Worst-case calibrated estimator |
+
+Per-category held-out MAPE highlights (EVAL.md §1): Roman Urdu
+1.3–2.5%, Urdu script up to ~7.8% by profile, code 1.7–5.0%,
+numbers/tables 0.3–1.1%, English 1.8–3.5%. Margins cover held-out p95
+with headroom; the max observed error on individual short texts can
+still exceed the margin, which is why estimator receipts are labelled
+estimates.
+
+Methodology used: 432 samples (~406k chars), held-out split of 140;
+reference counts from each family's tokenizer where available (or the
+named proxy above). Failures and worst cases are published in EVAL.md,
+not trimmed.
 
 ## Benchmark coverage matrix (summary)
 
 Full matrix, corpora hashes and reproduction commands live in
 [BENCHMARKS-9.md](../BENCHMARKS-9.md) / [EVAL.md](../EVAL.md)
 (coordinator-filled; see [benchmarks.md](benchmarks.md) for method).
-Coverage planned/required for 9.0 sign-off:
+Coverage measured for 9.0 sign-off and carried into 10.1:
 
 | Corpus | Recall@budget | Citation precision | Token savings vs dump | Token error by profile | Latency p50/p95 | Masking / safety |
 |---|---|---|---|---|---|---|
 | Student notes (PF, calculus) | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | Code repository | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ secrets |
 | Documents (PDF/DOCX/slides/tables) | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| Mixed Urdu/English notes | ✓ | ✓ | ✓ | ✓ (urdu profile) | ✓ | — |
+| Mixed Urdu/English notes | ✓ | ✓ | ✓ | ✓ (generic profile) | ✓ | — |
 | Adversarial (secrets, injection, duplicates, stale) | ✓ | ✓ | — | — | ✓ | ✓ |
 | Sample corpus (ships in repo) | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 
@@ -90,8 +96,8 @@ Optimize mode may represent a chunk verbatim, as a table/list, or as a
 summary stub — whichever preserves the most information per token.
 Preservation is tested (facts/formulas/tables surviving conversion and
 optimization, calculus material included), and dropped material is
-listed. Measured preservation rates belong in BENCHMARKS-9.md/EVAL.md
-measured, see EVAL.md.
+listed. Measured preservation rates are in BENCHMARKS-9.md / EVAL.md
+and, for the real math-PDF corpus, BENCHMARKS-10.1.md / EVAL-10.1.md.
 
 ## What this does not guarantee
 

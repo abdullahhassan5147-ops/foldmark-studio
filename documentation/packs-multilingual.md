@@ -34,7 +34,11 @@ refuses queries from the other instead of silently mixing vector spaces.
 Evaluated and not shipped: `multilingual-e5-small` (MIT, same body size,
 needs query/passage prefixes; full pack too large) and
 `distiluse-base-multilingual-cased-v2` (Apache-2.0, larger). Licence and
-size facts were checked on Hugging Face on 2026-12-19.
+size facts were checked on Hugging Face on 2026-12-19. Note: `foldmark
+pack list` may still show registry entries for planned models (e.g.
+BGE / multilingual-E5) with legacy internal tier labels — those are
+not shipped, not downloadable, and not tiers you can pick; the two
+packs in the table above are the shipped ones.
 
 ## Measured (2026-12-19, throttled shared VM — label your comparisons)
 

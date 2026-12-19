@@ -32,11 +32,16 @@ Linux/macOS until a Windows CSPRNG path lands. This is stated, not hidden.
 
 ## Roles are policy, not DRM
 
-`viewer` may inspect/search/build goal packages; `editor` may also
-re-export; `admin` may also change roles. Roles travel in the manifest and
-are honoured by Foldmark's own commands and UI. They cannot stop someone
-who has the file from reading it with other tools — no local format can.
-Treat an unencrypted vault like a photocopy.
+The intended policy is: `viewer` may inspect/search/build goal
+packages; `editor` may also re-export; `admin` may also change roles.
+Be clear about what that means today: the role is an **advisory label
+in the manifest, not enforced access control** — Foldmark's commands
+do not currently check the role on import, merge or re-export, and the
+UI offers no role controls. Roles record the exporter's intent for
+people and tools that choose to respect it. They cannot stop someone
+who has the file from reading or re-exporting it, with Foldmark or
+with other tools — no local format can. Treat an unencrypted vault
+like a photocopy, and use a passphrase when the contents are private.
 
 ## Trust
 

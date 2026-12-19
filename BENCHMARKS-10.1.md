@@ -1,4 +1,4 @@
-# Benchmarks — Foldmark 10.1 (measured 2026-12-19, 10.0.0 baseline binary)
+# Benchmarks — Foldmark 10.1 (baseline failure + 10.1 measured results at end)
 
 **Read this first.** The binary measured here reports `foldmark 10.0.0`
 (3,598,608 bytes, Linux release). It is the baseline 10.1 must beat or
@@ -138,3 +138,18 @@ Current evidence remains the EVAL.md proxy (evidence-in-package at
 quality: no blind human/LLM judging has been run. 10.1 does not claim
 otherwise. Closing this needs held-out questions authored by someone who
 did not build the ranker, plus judged answers — listed in ROADMAP.md.
+
+## 10.1 measured results (2026-12-19, 10.1.0 binary)
+
+The baseline failure above was fixed in 10.1 and re-measured on the same
+private 42-page calculus PDF (aggregate counts only): symbol preservation
+**28.8% → 99.95%** (2,103/2,104; ∂/∇, √, ∞, Greek, relations, arrows,
+operators 100%; fractions 7/8), U+FFFD and control characters **0**
+(was 57,729 / 17,931), output 82,580 chars (was inflated 829k).
+Optimize on the same PDF: 37,605 → 36,872 tokens, numeric/equation/math
+retention 100%, negation 99.1%. Tests 67/67 (60 core + 7 embed; 66/66 at initial 10.1.0 release), built-in eval 302/302
+(self-authored questions — see EVAL.md caveat), golden 25/25.
+Daemon regression (2026-12-19): indexing 3,000 docs / 24,000 chunks in
+~1.9 s, RSS ~91 MB; watcher scan 28 ms at adaptive 2–30 s interval
+(was 59 ms every 500 ms). Failures still published: CLI search 112 ms at
+1,000 docs (target <100 ms), idle CPU 1.2% in the earlier measurement.

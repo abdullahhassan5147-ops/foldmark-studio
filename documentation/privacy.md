@@ -16,11 +16,18 @@
   Document content is never logged. `foldmark audit` reads it back.
 - **Reproducible packages.** Each package carries a SHA-256 manifest; the
   same index and goal produce the same package and the same hash.
-- **Complaints are the one outbound path, and they are explicit.** The
-  complaints form opens a public GitHub issue in your browser with a clear
-  warning. Nothing is sent silently. See complaints.md.
-- **Optional packs.** Smart/Pro model packs are separate downloads you
-  explicitly choose; they are not bundled and never download silently.
-  Core works offline forever. Browser/Obsidian/VS Code doors are local
-  clients; the browser skeleton requests no broad host access and does
-  not scrape behind logins.
+- **The only outbound paths are explicit and yours** (same list as
+  PRIVACY.md): (1) you paste/insert a package into an AI chat — that is
+  you sending an excerpt to that service under its terms; (2)
+  complaints/support — the local queue transmits nothing, and choosing
+  to file opens a **public** GitHub issue in your browser with a clear
+  warning first (see complaints.md); (3) optional model packs —
+  separate downloads you explicitly choose and install from a file,
+  never silent, not bundled, Core works offline forever without them;
+  (4) shared vaults — files you export and hand to people yourself
+  (passphrase-encrypted, or integrity-signed only and labelled not
+  private). Nothing is sent silently on any of these paths.
+- **Integrations.** Browser/Obsidian/VS Code doors are local clients;
+  the browser extension requests no broad host access, does not scrape
+  behind logins, and inserts into a chat box only after your explicit
+  approval (it never presses Send).

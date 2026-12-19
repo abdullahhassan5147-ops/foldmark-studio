@@ -11,7 +11,7 @@
 use foldmark_core::json::Value;
 use foldmark_core::tokens::ModelProfile;
 use foldmark_core::{
-    audit_append, audit_read, data_dir, doctor, embed, eval, git_context, media, modes,
+    audit_append, audit_count, audit_read, data_dir, doctor, embed, eval, git_context, media, modes,
     now_secs, support, tokens, vault, AuditEntry, GoalOptions, GoalResult, Index,
     SessionStore, VERSION,
 };
@@ -269,7 +269,7 @@ fn ensure_embeddings(idx: &mut Index) -> bool {
     }
     // Embed in parallel across cores; the pack is read-only.
     let threads = std::thread::available_parallelism()
-        .map(|n| n.get()).unwrap_or(1).min(8);
+        .map(|n| n.get()).unwrap_or(1).min(4); // cap: low-end CPU/RAM, same as indexing
     let mut changed = false;
     if !todo.is_empty() {
         let per = todo.len().div_ceil(threads);
@@ -445,7 +445,7 @@ fn cli_search(args: &[String]) {
 fn cli_status(args: &[String]) {
     let idx = Index::load();
     if has_flag(args, "--json") {
-        let watcher = WatcherState { mode: "cli".into(), last_scan_ms: 0, changed_files: 0 };
+        let watcher = WatcherState { mode: "cli".into(), last_scan_ms: 0, changed_files: 0, cached_status: None };
         println!("{}", status_json(&idx, Instant::now(), &watcher).to_string_compact());
         return;
     }
@@ -986,8 +986,124 @@ fn cli_tokens(args: &[String]) {
 
 // ---------- JSON views shared by API + MCP ----------
 
+/// Resolve a state file the same way core does (current data dir,
+/// then read-only legacy dirs) without loading its contents.
+fn state_file(name: &str) -> PathBuf {
+    let path = data_dir().join(name);
+    if path.exists() || std::env::var_os("FOLDMARK_HOME").is_some() {
+        return path;
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
+    for dir in [".foldmark8", ".foldmark7"] {
+        let candidate = PathBuf::from(&home).join(dir).join(name);
+        if candidate.exists() { return candidate; }
+    }
+    path
+}
+
+/// Count cache keyed by (path, size, mtime): a status refresh is two
+/// stat calls, not a re-read/re-parse. Recomputed only when the file
+/// actually changed.
+type CountCache = Mutex<Option<(PathBuf, u64, u128, usize)>>;
+fn cached_count(cache: &CountCache, name: &str, compute: fn() -> usize) -> usize {
+    let path = state_file(name);
+    let (size, mtime) = std::fs::metadata(&path).map(|m| {
+        (m.len(), m.modified().ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos()).unwrap_or(0))
+    }).unwrap_or((0, 0));
+    if let Ok(guard) = cache.lock() {
+        if let Some((p, sz, mt, n)) = &*guard {
+            if *p == path && *sz == size && *mt == mtime { return *n; }
+        }
+    }
+    let n = compute();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((path, size, mtime, n));
+    }
+    n
+}
+
+fn audit_entries_cached() -> usize {
+    static CACHE: std::sync::OnceLock<CountCache> = std::sync::OnceLock::new();
+    cached_count(CACHE.get_or_init(|| Mutex::new(None)), "audit.jsonl", audit_count)
+}
+
+fn sessions_cached() -> usize {
+    static CACHE: std::sync::OnceLock<CountCache> = std::sync::OnceLock::new();
+    cached_count(CACHE.get_or_init(|| Mutex::new(None)), "sessions.json",
+        || SessionStore::load().sessions.len())
+}
+
+/// Is a smart pack present, without loading it? Exact known size +
+/// 8-byte magic only — status must not read 23-42 MB of weights (the
+/// old status_json called load_pack() via pack_json() on every UI
+/// refresh). Full hash verification happens at install; /api/pack
+/// still reports the actually-loaded pack.
+fn pack_present_light() -> Option<&'static str> {
+    let path = pack_file_path();
+    let size = std::fs::metadata(&path).ok()?.len();
+    let model = if size == embed::bert::MINILM_PACK_BYTES {
+        embed::bert::MINILM_MODEL_ID
+    } else if size == embed::bert::ML_PACK_BYTES {
+        embed::bert::ML_MODEL_ID
+    } else {
+        return None;
+    };
+    let mut magic = [0u8; 8];
+    let mut f = std::fs::File::open(&path).ok()?;
+    use std::io::Read as _;
+    f.read_exact(&mut magic).ok()?;
+    if &magic == b"FMPACK1\n" { Some(model) } else { None }
+}
+
+fn pack_registry_json() -> Value {
+    Value::Arr(embed::registry().iter().map(|m| Value::obj(vec![
+        ("id", Value::s(m.id)),
+        ("name", Value::s(m.name)),
+        ("tier", Value::s(m.tier.label())),
+        ("dim", Value::n(m.dim as f64)),
+        ("params_millions", Value::n(m.params_millions as f64)),
+        ("int8_mb", Value::n(m.int8_mb as f64)),
+        ("license", Value::s(m.license)),
+        ("context_tokens", Value::n(m.context_tokens as f64)),
+        ("languages", Value::s(m.languages)),
+        ("recommended", Value::Bool(m.recommended)),
+        ("manifest_sha256", Value::s(if m.id == embed::bert::MINILM_MODEL_ID {
+            embed::bert::MINILM_PACK_SHA256
+        } else if m.id == embed::bert::ML_MODEL_ID {
+            embed::bert::ML_PACK_SHA256
+        } else { "UNPINNED" })),
+        ("notes", Value::s(m.notes)),
+    ])).collect())
+}
+
+/// pack_json shape, but metadata-only (no weight loading).
+fn pack_json_light() -> Value {
+    let pack = embed::pack_status();
+    let present = pack_present_light();
+    Value::obj(vec![
+        ("runtime_bundled", Value::Bool(pack.runtime_bundled)),
+        ("download_performed", Value::Bool(pack.download_performed)),
+        ("installed", Value::Arr(match present {
+            Some(model) => vec![Value::s(model)],
+            None => Vec::new(),
+        })),
+        ("engine_label", Value::s(match present {
+            Some(model) => format!("core/concept + dense ({model})"),
+            None => pack.engine_label.to_string(),
+        })),
+        ("detail", Value::s(pack.detail)),
+        ("registry", pack_registry_json()),
+    ])
+}
+
+/// Bounded status: counts are cached on file metadata, the pack is
+/// checked by size+magic, nothing is loaded or parsed per refresh.
+/// (Was: SessionStore::load() + audit_read(10000) + load_pack() on
+/// every UI refresh — 1.2-1.7 s with a 100k-line audit log, measured.)
 fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
-    let store = SessionStore::load();
     Value::obj(vec![
         ("version", Value::s(VERSION)),
         ("documents", Value::n(idx.documents.len() as f64)),
@@ -995,11 +1111,11 @@ fn status_json(idx: &Index, started: Instant, watcher: &WatcherState) -> Value {
         ("tokens", Value::n(idx.total_tokens() as f64)),
         ("roots", Value::Arr(idx.roots.iter().cloned().map(Value::s).collect())),
         ("uptime_secs", Value::n(started.elapsed().as_secs() as f64)),
-        ("sessions", Value::n(store.sessions.len() as f64)),
-        ("audit_entries", Value::n(audit_read(10000).len() as f64)),
+        ("sessions", Value::n(sessions_cached() as f64)),
+        ("audit_entries", Value::n(audit_entries_cached() as f64)),
         ("loaded_from", Value::s(if idx.loaded_from.is_empty() { "new".to_string() } else { idx.loaded_from.clone() })),
-        ("engine", Value::s(idx.engine_label(pack_installed()))),
-        ("pack", pack_json()),
+        ("engine", Value::s(idx.engine_label(pack_present_light().is_some()))),
+        ("pack", pack_json_light()),
         ("watcher", Value::obj(vec![
             ("mode", Value::s(watcher.mode.clone())),
             ("last_scan_ms", Value::n(watcher.last_scan_ms as f64)),
@@ -1085,24 +1201,7 @@ fn pack_json() -> Value {
             None => pack.engine_label.to_string(),
         })),
         ("detail", Value::s(pack.detail)),
-        ("registry", Value::Arr(embed::registry().iter().map(|m| Value::obj(vec![
-            ("id", Value::s(m.id)),
-            ("name", Value::s(m.name)),
-            ("tier", Value::s(m.tier.label())),
-            ("dim", Value::n(m.dim as f64)),
-            ("params_millions", Value::n(m.params_millions as f64)),
-            ("int8_mb", Value::n(m.int8_mb as f64)),
-            ("license", Value::s(m.license)),
-            ("context_tokens", Value::n(m.context_tokens as f64)),
-            ("languages", Value::s(m.languages)),
-            ("recommended", Value::Bool(m.recommended)),
-            ("manifest_sha256", Value::s(if m.id == embed::bert::MINILM_MODEL_ID {
-                embed::bert::MINILM_PACK_SHA256
-            } else if m.id == embed::bert::ML_MODEL_ID {
-                embed::bert::ML_PACK_SHA256
-            } else { "UNPINNED" })),
-            ("notes", Value::s(m.notes)),
-        ])).collect())),
+        ("registry", pack_registry_json()),
     ])
 }
 
@@ -1188,6 +1287,9 @@ fn goal_json_value(r: &GoalResult) -> Value {
         ("cancelled", Value::Bool(r.cancelled)),
         ("matched_terms", Value::Arr(r.matched_terms.iter().cloned().map(Value::s).collect())),
         ("receipt", receipt_json(r)),
+        ("preservation", preservation_json(&modes::preservation_report(
+            &r.evidence.iter().map(|e| e.text.as_str()).collect::<Vec<_>>().join("\n"),
+            &r.package_markdown))),
         ("manifest", Value::obj(vec![
             ("sha256", Value::s(r.manifest_sha256.clone())),
             ("created_secs", Value::n(now_secs() as f64)),
@@ -1216,40 +1318,71 @@ struct WatcherState {
     mode: String,
     last_scan_ms: u128,
     changed_files: usize,
+    /// Last computed /api/status body, served while the index mutex
+    /// is held by a long index/goal so refresh never blocks behind it.
+    cached_status: Option<Value>,
 }
 
-fn snapshot_roots(roots: &[String]) -> HashMap<String, (u64, u64)> {
-    // path -> (size, modified_secs); metadata only, no file reads
-    let mut out = HashMap::new();
-    for root in roots {
-        snapshot_path(Path::new(root), &mut out, 0);
+fn path_hash(path: &Path) -> u64 {
+    // FNV-1a over the path string: snapshot keys without storing every
+    // path string in RAM (large trees: this was megabytes of Strings).
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in path.to_string_lossy().as_bytes() {
+        h ^= *b as u64; h = h.wrapping_mul(0x100000001b3);
     }
-    out
+    h
 }
 
-fn snapshot_path(path: &Path, out: &mut HashMap<String, (u64, u64)>, depth: usize) {
-    if depth > 24 { return; }
+type Snapshot = HashMap<u64, (u64, u64)>;
+
+/// Per-root snapshots (root -> path-hash -> (size, modified_secs)).
+/// The watcher honours exactly what the indexer honours — core
+/// SKIP_DIRS, dot-directories and per-root .foldmarkignore — so a
+/// change inside node_modules/.venv/vendor or an ignored file no
+/// longer triggers a reindex of everything. Capped like the indexer
+/// (200k files) so snapshot memory is bounded (~5 MB worst case).
+fn snapshot_roots(roots: &[String]) -> Vec<(String, Snapshot)> {
+    roots.iter().map(|root| {
+        let rules = foldmark_core::IgnoreRules::load(Path::new(root));
+        let mut out = Snapshot::new();
+        snapshot_path(Path::new(root), &rules, &mut out, 0);
+        (root.clone(), out)
+    }).collect()
+}
+
+fn snapshot_path(path: &Path, rules: &foldmark_core::IgnoreRules,
+                 out: &mut Snapshot, depth: usize) {
+    if depth > 32 || out.len() >= 200_000 { return; }
     if path.is_file() {
+        if foldmark_core::extract::kind_of(&path.to_string_lossy()).is_none() { return; }
+        if !rules.is_empty() && rules.ignores(&path.to_string_lossy()) { return; }
         if let Ok(m) = std::fs::metadata(path) {
             let modified = m.modified().ok()
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs()).unwrap_or(0);
-            out.insert(path.to_string_lossy().to_string(), (m.len(), modified));
+            out.insert(path_hash(path), (m.len(), modified));
         }
         return;
     }
     if let Ok(entries) = std::fs::read_dir(path) {
         for entry in entries.flatten() {
             let p = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            if p.is_dir() {
-                if name.starts_with('.') || ["node_modules", "target", "__pycache__"].contains(&name.as_str()) {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            if is_dir {
+                if foldmark_core::SKIP_DIRS.contains(&name.as_ref())
+                    || (name.starts_with('.') && name.len() > 1) {
                     continue;
                 }
-                snapshot_path(&p, out, depth + 1);
+                if !rules.is_empty() && rules.ignores(&p.to_string_lossy()) {
+                    continue;
+                }
+                snapshot_path(&p, rules, out, depth + 1);
             } else {
-                snapshot_path(&p, out, depth + 1);
+                snapshot_path(&p, rules, out, depth + 1);
             }
+            if out.len() >= 200_000 { return; }
         }
     }
 }
@@ -1267,10 +1400,13 @@ fn serve(args: &[String]) {
     }
     let shared = Arc::new(Mutex::new(idx));
     let watcher = Arc::new(Mutex::new(WatcherState {
-        mode: "adaptive (500 ms metadata scan, incremental reindex)".into(),
-        last_scan_ms: 0, changed_files: 0,
+        mode: "adaptive (2-60s metadata scan, cost-bounded, incremental reindex)".into(),
+        last_scan_ms: 0, changed_files: 0, cached_status: None,
     }));
     let started = Instant::now();
+    // Pre-warm the status count caches off-thread so the first UI
+    // refresh doesn't pay the one-time sessions/audit count.
+    std::thread::spawn(|| { let _ = sessions_cached(); let _ = audit_entries_cached(); });
 
     // Living watcher: cheap metadata scans; only changed roots reindex,
     // and reindexing itself reuses unchanged files. Typical change-to-
@@ -1279,40 +1415,64 @@ fn serve(args: &[String]) {
         let shared = Arc::clone(&shared);
         let watcher = Arc::clone(&watcher);
         std::thread::spawn(move || {
-            let mut snapshot: HashMap<String, (u64, u64)> = HashMap::new();
-            let mut first = true;
+            // Empty baseline: first scan diffs against nothing, so
+            // files edited while the daemon was off reindex on startup
+            // (review B2; incremental fast path makes this cheap).
+            let mut snapshot: Vec<(String, Snapshot)> = Vec::new();
+            // Adaptive interval: scanning a large tree every 500 ms burned
+            // double-digit idle CPU on a Latitude (Abdullah 2026-12-19).
+            // Interval = clamp(scan_ms * 20, 2s, 30s) => scan cost <=5%
+            // of one core worst case, typically far less.
+            let mut interval_ms: u64 = 2000;
             loop {
-                std::thread::sleep(Duration::from_millis(500));
-                let roots = { shared.lock().unwrap().roots.clone() };
+                std::thread::sleep(Duration::from_millis(interval_ms));
+                // Never queue behind a long index/goal just to scan:
+                // if the index is busy, skip this round entirely.
+                let roots: Vec<String> = match shared.try_lock() {
+                    Ok(idx) => idx.roots.clone(),
+                    Err(_) => continue,
+                }.into_iter().filter(|r| Path::new(r).exists()).collect();
                 if roots.is_empty() { continue; }
                 let scan_started = Instant::now();
                 let current = snapshot_roots(&roots);
-                let scan_ms = scan_started.elapsed().as_millis();
-                if first {
-                    snapshot = current;
-                    first = false;
-                    if let Ok(mut w) = watcher.lock() { w.last_scan_ms = scan_ms; }
-                    continue;
+                let scan_ms = scan_started.elapsed().as_millis() as u64;
+                interval_ms = (scan_ms.saturating_mul(20)).clamp(2000, 60000);
+                // Diff per root; only roots that actually changed
+                // reindex (previously every root reindexed on any
+                // change, despite the comment claiming otherwise).
+                let mut changed = 0usize;
+                let mut changed_roots: Vec<String> = Vec::new();
+                for (root, cur) in &current {
+                    let prev = snapshot.iter()
+                        .find(|(r, _)| r == root).map(|(_, snap)| snap);
+                    let n = match prev {
+                        Some(prev) => cur.iter()
+                            .filter(|(p, v)| prev.get(*p) != Some(v)).count()
+                            + prev.keys().filter(|p| !cur.contains_key(*p)).count(),
+                        None => cur.len(),
+                    };
+                    if n > 0 {
+                        changed += n;
+                        changed_roots.push(root.clone());
+                    }
                 }
-                let changed: Vec<String> = current.iter()
-                    .filter(|(p, v)| snapshot.get(*p) != Some(v))
-                    .map(|(p, _)| p.clone())
-                    .chain(snapshot.keys().filter(|p| !current.contains_key(*p)).cloned())
-                    .collect();
                 if let Ok(mut w) = watcher.lock() {
-                    w.last_scan_ms = scan_ms;
-                    w.changed_files = changed.len();
+                    w.last_scan_ms = scan_ms as u128;
+                    w.changed_files = changed;
                 }
-                if !changed.is_empty() {
+                if !changed_roots.is_empty() {
                     // debounce: let editors finish writing
                     std::thread::sleep(Duration::from_millis(350));
-                    let mut idx = shared.lock().unwrap();
-                    for root in &roots {
-                        idx.index_path(Path::new(root));
+                    {
+                        let mut idx = shared.lock().unwrap();
+                        for root in &changed_roots {
+                            idx.index_path(Path::new(root));
+                        }
+                        let _ = idx.save();
                     }
-                    let _ = idx.save();
-                    drop(idx);
-                    snapshot = snapshot_roots(&roots);
+                    // Baseline = pre-reindex snapshot: edits made
+                    // during reindex diff on the next scan (B2).
+                    snapshot = current;
                 } else {
                     snapshot = current;
                 }
@@ -1386,9 +1546,39 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             (200, "text/html; charset=utf-8", UI_HTML.to_string())
         }
         ("GET", "/api/status") => {
-            let idx = shared.lock().unwrap();
-            let w = watcher.lock().unwrap().clone();
-            json_ok(status_json(&idx, started, &w))
+            // Never block a refresh behind a long index/goal holding
+            // the index mutex: serve the last computed status (marked
+            // busy) until the lock frees.
+            match shared.try_lock() {
+                Ok(idx) => {
+                    let w = watcher.lock().unwrap().clone();
+                    let status = status_json(&idx, started, &w);
+                    if let Ok(mut w) = watcher.lock() {
+                        w.cached_status = Some(status.clone());
+                    }
+                    json_ok(status)
+                }
+                Err(_) => {
+                    let cached = watcher.lock().ok()
+                        .and_then(|w| w.cached_status.clone());
+                    match cached {
+                        Some(Value::Obj(mut fields)) => {
+                            fields.insert("busy".to_string(), Value::Bool(true));
+                            json_ok(Value::Obj(fields))
+                        }
+                        _ => json_ok(Value::obj(vec![
+                            ("version", Value::s(VERSION)),
+                            ("busy", Value::Bool(true)),
+                            ("documents", Value::n(0.0)),
+                            ("chunks", Value::n(0.0)),
+                            ("tokens", Value::n(0.0)),
+                            ("roots", Value::Arr(Vec::new())),
+                            ("sessions", Value::n(sessions_cached() as f64)),
+                            ("audit_entries", Value::n(audit_entries_cached() as f64)),
+                        ])),
+                    }
+                }
+            }
         }
         ("GET", "/api/documents") => {
             let idx = shared.lock().unwrap();
@@ -1406,7 +1596,8 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             json_ok(doctor_json(&doctor(&idx)))
         }
         ("GET", "/api/audit") => {
-            let limit: usize = query.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
+            let limit: usize = query.get("limit").and_then(|v| v.parse().ok())
+                .unwrap_or(50).min(1000);
             json_ok(audit_json(limit))
         }
         ("GET", "/api/sessions") => {
@@ -1431,6 +1622,10 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             let Some(path) = v.get("path").and_then(|x| x.as_str()) else {
                 return (400, "application/json", "{\"error\":\"path required\"}".into());
             };
+            if !Path::new(path).exists() {
+                return (400, "application/json",
+                    "{\"error\":\"that folder does not exist — check the path and try again\"}".into());
+            }
             let mut idx = shared.lock().unwrap();
             let stats = idx.index_path(Path::new(path));
             let _ = idx.save();
@@ -1457,6 +1652,76 @@ fn route(method: &str, path: &str, query: &HashMap<String, String>, body: &str,
             let profile = v.get("model_profile").and_then(|x| x.as_str())
                 .and_then(ModelProfile::parse);
             let idx = shared.lock().unwrap();
+            let mode = v.get("mode").and_then(|x| x.as_str()).unwrap_or("goal");
+            if mode == "convert" || mode == "optimize" {
+                // Real Convert/Optimize engine over the indexed corpus,
+                // cited by document (audit 2026-12-19: UI modes were
+                // previously Goal with synthetic text).
+                let excluded: std::collections::HashSet<String> =
+                    v.str_list("exclude").into_iter().collect();
+                let mut corpus = String::new();
+                for doc in idx.documents.iter().filter(|d| !excluded.contains(&d.id)) {
+                    corpus.push_str(&format!("\n\n## {} ({})\n", doc.title, doc.path));
+                    for chunk in idx.chunks.iter().filter(|c| c.doc_id == doc.id) {
+                        corpus.push_str(&chunk.text);
+                        corpus.push_str("\n");
+                    }
+                }
+                let prof = profile.unwrap_or(ModelProfile::Generic);
+                if mode == "convert" {
+                    let r = modes::convert_text("indexed-corpus.md", "markdown", &corpus, prof, true);
+                    return json_ok(Value::obj(vec![
+                        ("package", Value::s(r.markdown.clone())),
+                        ("used", Value::n(r.tokens.tokens as f64)),
+                        ("budget", Value::n(budget as f64)),
+                        ("mode", Value::s("convert")),
+                        ("evidence", Value::Arr(vec![])),
+                        ("omitted", Value::Arr(vec![])),
+                        ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+                        ("confidence", Value::n(1.0)),
+                        ("insufficient_evidence", Value::Bool(idx.documents.is_empty())),
+                        ("receipt", Value::obj(vec![
+                            ("saved_tokens", Value::n(0.0)),
+                            ("masked_count", Value::n(r.masked_count as f64)),
+                            ("engine", Value::s("convert engine (indexed corpus)")),
+                            ("model_profile", Value::s(prof.id())),
+                            ("margin_pct", Value::n(prof.margin() * 100.0)),
+                        ])),
+                        ("preservation", preservation_json(
+                            &modes::preservation_report(&corpus, &r.markdown))),
+                    ]));
+                }
+                let opts = modes::OptimizeOptions {
+                    profile: prof, budget: Some(budget), mask: true,
+                    allow_protected_changes: false, low_memory: false, cancel: None,
+                };
+                let r = modes::optimize_text("indexed-corpus.md", "markdown", &corpus, &opts);
+                return json_ok(Value::obj(vec![
+                    ("package", Value::s(r.output.clone())),
+                    ("used", Value::n(r.after.tokens as f64)),
+                    ("budget", Value::n(budget as f64)),
+                    ("mode", Value::s("optimize")),
+                    ("evidence", Value::Arr(vec![])),
+                    ("omitted", Value::Arr(r.omitted_sections.iter().map(|s| Value::obj(vec![
+                        ("citation", Value::s(s.clone())),
+                        ("reason", Value::s("omitted by optimize budget")),
+                        ("tokens", Value::n(0.0)), ("score", Value::n(0.0)),
+                        ("title", Value::s("")), ("chunk_id", Value::s("")),
+                    ])).collect())),
+                    ("warnings", Value::Arr(r.warnings.iter().cloned().map(Value::s).collect())),
+                    ("confidence", Value::n(1.0)),
+                    ("insufficient_evidence", Value::Bool(idx.documents.is_empty())),
+                    ("receipt", Value::obj(vec![
+                        ("saved_tokens", Value::n(
+                            r.before.tokens.saturating_sub(r.after.tokens) as f64)),
+                        ("masked_count", Value::n(r.masked_count as f64)),
+                        ("engine", Value::s("optimize engine (representation selection)")),
+                        ("model_profile", Value::s(prof.id())),
+                        ("margin_pct", Value::n(prof.margin() * 100.0)),
+                    ])),
+                    ("preservation", preservation_json(&r.preservation)),
+                ]));
+            }
             let (result, _sid) = run_goal_profile(&idx, &goal, budget, &model,
                 v.str_list("pin"), v.str_list("exclude"), session_id, "api", profile);
             if path == "/api/export" {
@@ -1659,7 +1924,7 @@ fn mcp() {
                     "foldmark_status" => {
                         let watcher = WatcherState {
                             mode: "mcp (no daemon watcher)".into(),
-                            last_scan_ms: 0, changed_files: 0,
+                            last_scan_ms: 0, changed_files: 0, cached_status: None,
                         };
                         mcp_text(&status_json(&idx, Instant::now(), &watcher).to_string_compact(), false)
                     }

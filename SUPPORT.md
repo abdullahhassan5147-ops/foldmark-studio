@@ -26,10 +26,11 @@ can write to the maintainer's laptop directly. GitHub Issues is the
 reachable inbox; every complaint is then mirrored to the maintainer's
 laptop (`D:\FoldMark\complaints`) by `tools/complaints-sync.py`, checked
 every few hours, verified for whether it is genuine and reproducible, and
-answered on the issue. A private route may be added later if a suitable
-free endpoint is approved; until then, the public warning above stands.
+answered on the issue. The local private support queue (`foldmark support add/list/export`)
+transmits nothing; a hosted private endpoint is designed, not deployed,
+pending maintainer approval. The public warning above stands for GitHub.
 
-## 9.0 specifics that help us help you
+## 10.1 specifics that help us help you
 
 - Which **door** you used: app, CLI, MCP, VS Code, browser extension/
   bookmarklet, Obsidian, or Android share sheet/widget.

@@ -678,13 +678,11 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
               <label class="label" for="model-profile" data-i18n="step-ai">3 · Choose your AI</label>
               <span class="step-note" data-i18n="step-ai-note">Sets the token safety margin.</span></p>
             <select id="model-profile" aria-describedby="profile-note">
-              <option value="any" data-margin="8">Any AI — conservative (8% margin)</option>
-              <option value="openai" data-margin="4">ChatGPT / OpenAI (4% margin)</option>
-              <option value="anthropic" data-margin="6">Claude / Anthropic (6% margin)</option>
-              <option value="gemini" data-margin="6">Gemini / Google (6% margin)</option>
-              <option value="muse" data-margin="8">Muse (8% margin)</option>
-              <option value="llama" data-margin="6">Llama / local models (6% margin)</option>
-              <option value="urdu" data-margin="12">Urdu / multilingual-heavy (12% margin)</option>
+              <option value="generic" data-margin="15">Any AI — conservative (15% margin)</option>
+              <option value="gpt-o200k" data-margin="0">ChatGPT / OpenAI (exact BPE, 0% margin)</option>
+              <option value="claude" data-margin="12">Claude / Anthropic (12% margin)</option>
+              <option value="gemini" data-margin="10">Gemini / Google (10% margin)</option>
+              <option value="llama" data-margin="12">Llama / local models (12% margin)</option>
             </select>
             <p class="note" id="profile-note" aria-live="polite"></p>
           </div>
@@ -697,14 +695,17 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
               <button class="btn" type="submit" id="goal-btn">Optimize</button>
               <span class="note" id="goal-note" aria-live="polite" style="margin:0"></span>
             </div>
-            <div class="progress-wrap" id="progress-wrap" role="status" aria-live="polite">
+            <div class="progress-wrap" id="progress-wrap" role="status" aria-live="polite" aria-busy="false">
               <div class="progress-top">
                 <b id="progress-label">Working…</b>
                 <span class="small" id="progress-detail"></span>
                 <button class="btn quiet small-btn" type="button" id="cancel-btn" data-i18n="cancel">Cancel</button>
               </div>
+              <!-- Indeterminate by default: the daemon reports no percentage,
+                   so no aria-valuenow is exposed. Local ranking, which does
+                   know its counts, sets a real value via setProgress(). -->
               <div class="progress-track" role="progressbar" id="progress-bar"
-                aria-label="Optimize progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress-fill"></i></div>
+                aria-label="Optimize progress" aria-busy="false"><i id="progress-fill"></i></div>
             </div>
           </div>
 
@@ -745,7 +746,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
 
         <div class="receipt" id="receipt" aria-live="polite">
           <h3 data-i18n="proof">Proof receipt</h3>
-          <p class="receipt-sub" data-i18n="receipt-note">Token counts are estimates; savings are versus sending the whole indexed folder.</p>
+          <p class="receipt-sub" data-i18n="receipt-note">GPT counts are exact BPE; other profiles are estimates; savings are versus sending the whole indexed folder.</p>
           <div id="receipt-body"><p class="receipt-absent" data-i18n="receipt-absent">Receipt figures appear here when the engine provides them.</p></div>
         </div>
         <div class="before-after" id="before-after" aria-live="polite"></div>
@@ -910,7 +911,7 @@ html[dir="rtl"] .sec-sub{line-height:2.25}
 <footer>
   <span>Foldmark Studio 10.1 — local first, by design. <a href="#complaints">Write to us</a></span>
   <span class="spacer"></span>
-  <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f6f1e5"></i><i style="background:#211d16"></i><i style="background:#1d5a3d"></i><i style="background:#9c451d"></i> paper · ink · clothbound green · pencil rust · ledger ochre · archive slate</span><span>Token counts are estimates; the budget is enforced against those estimates.</span>
+  <span class="palette" aria-label="Palette: paper, ink, clothbound green, pencil rust"><i style="background:#f6f1e5"></i><i style="background:#211d16"></i><i style="background:#1d5a3d"></i><i style="background:#9c451d"></i> paper · ink · clothbound green · pencil rust · ledger ochre · archive slate</span><span>GPT counts are exact BPE; other profiles are estimates; the budget is enforced against those estimates.</span>
 </footer>
 
 <script>
@@ -994,19 +995,85 @@ function demoGoal(body){
 let demo = false, documents = [], lastPackage = "", lastBody = null;
 const pinned = new Set(), excluded = new Set();
 
+/* Endpoint-appropriate failure copy: what was being attempted, what the
+   daemon itself said (its {"error": ...} body is never discarded), and
+   retry advice that matches the operation — indexing advice must not be
+   handed to search/goal/export users, and vice versa. */
+function apiContext(path){
+  const route = String(path).split("?")[0];
+  const table = {
+    "/api/index":    {action:"index that folder",
+      advice:"check the folder path exists and Foldmark can read it, then try again",
+      timeout:"wait a moment, then press Index again to retry; already-indexed files are reused, so retrying is safe"},
+    "/api/search":   {action:"search the index",
+      advice:"make sure a folder is indexed, then try again — a shorter query can help",
+      timeout:"wait a moment, then search again; a shorter query can help"},
+    "/api/goal":     {action:"prepare that package",
+      advice:"make sure a folder is indexed and the goal and budget are set, then try again",
+      timeout:"wait a moment before pressing the button again — your goal and budget are unchanged, and any previous package above is untouched"},
+    "/api/export":   {action:"export that package",
+      advice:"prepare the package again, then retry the download — or copy the package text instead",
+      timeout:"the previewed package is still on this page: copy it instead, or wait a moment and retry the download"},
+    "/api/image":    {action:"plan that image",
+      advice:"check the image path exists on this computer, then try again",
+      timeout:"wait a moment, then try again; a very large image can take a while to plan"},
+    "/api/support":  {action:"queue that message",
+      advice:"copy the text instead so nothing you wrote is lost",
+      timeout:"copy the text instead so nothing you wrote is lost, or wait a moment and queue it again"},
+    "/api/status":   {action:"read the daemon status",
+      advice:"the daemon may still be starting, or busy with a long index or package — wait a moment and refresh",
+      timeout:"the daemon may be busy with a long index or package — wait a moment and refresh"},
+    "/api/documents":{action:"list the indexed documents",
+      advice:"the daemon may still be starting, or busy with a long index or package — wait a moment and refresh",
+      timeout:"the daemon may be busy with a long index or package — wait a moment and refresh"},
+    "/api/audit":    {action:"read the audit trail",
+      advice:"the daemon may still be starting, or busy with a long index or package — wait a moment and refresh",
+      timeout:"the daemon may be busy with a long index or package — wait a moment and refresh"}
+  };
+  return table[route] || {action:"complete that request",
+    advice:"try again; if it keeps happening, restart `foldmark serve` and retry",
+    timeout:"wait a moment, then try again; if it keeps happening, restart `foldmark serve`"};
+}
+function fmtWait(ms){
+  const secs = Math.round(ms/1000);
+  if(secs < 90) return secs + " second" + (secs === 1 ? "" : "s");
+  const mins = Math.round(secs/60);
+  return mins + " minute" + (mins === 1 ? "" : "s");
+}
 async function api(path, opts){
   opts = opts || {};
+  const ctx = apiContext(path);
   const ctl = new AbortController();
-  const t = setTimeout(()=>ctl.abort(), opts.timeout || 4000);
+  let timedOut = false;
+  const t = setTimeout(()=>{ timedOut = true; ctl.abort(); }, opts.timeout || 4000);
   const ext = opts.signal;
   const onAbort = () => ctl.abort();
   if(ext){ if(ext.aborted) ctl.abort(); else ext.addEventListener("abort", onAbort, {once:true}); }
   try{
-    const init = Object.assign({signal:ctl.signal,headers:{"Content-Type":"application/json"}}, opts);
-    delete init.timeout;
+    const init = Object.assign({headers:{"Content-Type":"application/json"}}, opts);
+    delete init.timeout; delete init.signal;
+    init.signal = ctl.signal; // timeout controller always wins (review B1)
     const r = await fetch(path, init);
-    if(!r.ok) throw new Error("daemon answered " + r.status);
+    if(!r.ok){
+      let detail = "";
+      try{
+        const body = await r.text();
+        try{ const j = JSON.parse(body); detail = j.error || j.message || ""; }
+        catch(e){ detail = body.trim().slice(0, 300); }
+      }catch(e){ /* no readable body; the advice below still stands */ }
+      throw new Error("the local daemon could not " + ctx.action + " (" + r.status + ")" +
+        (detail ? ": " + detail.replace(/\.+$/, "") : "") +
+        (/check|try again/i.test(detail) ? "." : " — " + ctx.advice + "."));
+    }
     return await r.json();
+  } catch(err){
+    if(timedOut) throw new Error("this took longer than " + fmtWait(opts.timeout || 4000) +
+      " and was stopped. The daemon may still be working — " + ctx.timeout + ".");
+    if(err && err.name === "AbortError") throw new Error("__cancelled");
+    if(err && /failed to fetch|networkerror|load failed/i.test(err.message||""))
+      throw new Error("could not reach the local daemon to " + ctx.action +
+        ". Is `foldmark serve` still running? Restart it, then retry.");
+    throw err;
   } finally { clearTimeout(t); if(ext) ext.removeEventListener("abort", onAbort); }
 }
 const post = (path, body, opts) => api(path, Object.assign({method:"POST", body:JSON.stringify(body)}, opts||{}));
@@ -1118,16 +1185,21 @@ $("index-btn").addEventListener("click", async () => {
   const path = $("index-path").value.trim(), note = $("index-note"), btn = $("index-btn");
   if(!path){ note.textContent = "Give me a folder path first."; note.className = "note err"; return; }
   if(demo){ note.textContent = "Preview only — start foldmark serve to index for real."; note.className = "note err"; return; }
-  btn.disabled = true; note.className = "note"; note.textContent = "Indexing…";
+  btn.disabled = true; note.className = "note";
+  const started = Date.now();
+  const tick = () => { note.textContent = "Indexing " + path + "… " +
+    Math.round((Date.now()-started)/1000) + "s elapsed. Large folders can take a minute or more; keep this tab open."; };
+  tick(); const progress = setInterval(tick, 1000);
   try{
-    const r = await post("/api/index", {path});
+    const r = await post("/api/index", {path}, {timeout: 600000});
     note.className = "note ok";
     note.textContent = `Done in ${fmt(r.ms)} ms — ${fmt(r.indexed)} indexed, ${fmt(r.unchanged)} unchanged, ${fmt(r.skipped)} skipped.`;
     saveRecent({goal:"Indexed folder: " + path, source:"folder", path});
     $("index-path").value = "";
     await refresh();
-  }catch(err){ note.className = "note err"; note.textContent = "Could not index that: " + err.message; }
-  finally{ btn.disabled = false; }
+  }catch(err){ note.className = "note err";
+    note.textContent = "Could not index that folder: " + err.message + " Your path is kept above — press Index to retry."; }
+  finally{ clearInterval(progress); btn.disabled = false; }
 });
 
 /* ---------- search ---------- */
@@ -1144,7 +1216,7 @@ $("search-form").addEventListener("submit", async e => {
           heading:"",line:1,snippet:"Sample hit from the preview data — the real search reads your indexed chunks.",
           why:["preview data"]}));
     } else {
-      hits = (await api("/api/search?q=" + encodeURIComponent(q) + "&limit=12")).hits || [];
+      hits = (await api("/api/search?q=" + encodeURIComponent(q) + "&limit=12", {timeout: 30000})).hits || [];
     }
   }catch(err){ note.textContent = "Search failed: " + err.message; return; }
   note.textContent = hits.length ? "" : "No hits. Try fewer, plainer words.";
@@ -1222,7 +1294,7 @@ try{
     document.querySelector(`.modes button[data-mode="${savedMode}"]`).click();
 }catch(e){}
 
-/* Model-family token profiles: token counts are estimates, and every
+/* Model-family token profiles: GPT counts are exact BPE; other profiles are estimates, and every
    tokenizer counts differently (Urdu/multilingual text especially).
    The profile withholds a hard-budget safety margin from the requested
    budget before the package is assembled, so estimator error eats the
@@ -1239,8 +1311,7 @@ function profileNote(){
   const requested = Number(budgetInput.value) || 8000;
   const effective = Math.max(100, Math.floor(requested * (1 - p.margin / 100)));
   $("profile-note").textContent =
-    `${p.label}: ${p.margin}% safety margin withheld — packages are built to ` +
-    `${fmt(effective)} of your ${fmt(requested)}-token ceiling. Counts remain estimates.`;
+    `${p.label}: the engine withholds a ${p.margin}% safety margin inside your ${fmt(requested)}-token ceiling (exact BPE for GPT, calibrated estimator otherwise).`;
   try{ localStorage.setItem("foldmark-model-profile", p.id); }catch(e){}
 }
 $("model-profile").addEventListener("change", profileNote);
@@ -1254,11 +1325,11 @@ let lastProfile = null;
 function goalBody(){
   const p = modelProfile();
   const requested = Number(budgetInput.value) || 8000;
-  const effective = Math.max(100, Math.floor(requested * (1 - p.margin / 100)));
+  const effective = requested; // core enforces the margin once; UI must not pre-reduce
   lastProfile = { ...p, requested_budget: requested, effective_budget: effective };
   return {
     goal: $("goal").value.trim(),
-    budget: effective,
+    budget: requested,
     requested_budget: requested,
     model: p.label,
     model_profile: p.id,
@@ -1430,30 +1501,54 @@ function renderResult(r, opts){
 }
 
 let goalAbort = null, localCancel = false, progressTimer = null;
+let progressDeterminate = false;
 function startProgress(label, detail){
   const wrap = $("progress-wrap"); wrap.classList.add("on");
+  wrap.setAttribute("aria-busy", "true");
+  /* Indeterminate: no aria-valuenow/min/max, so assistive tech announces
+     "busy", not an invented percentage. The fill only echoes elapsed time
+     for sighted users, and the detail line says so in words. */
+  progressDeterminate = false;
+  const bar = $("progress-bar");
+  bar.removeAttribute("aria-valuenow");
+  bar.removeAttribute("aria-valuemin");
+  bar.removeAttribute("aria-valuemax");
+  bar.setAttribute("aria-busy", "true");
   $("progress-label").textContent = label;
   $("progress-detail").textContent = detail;
   const t0 = Date.now();
   clearInterval(progressTimer);
   progressTimer = setInterval(() => {
+    if(progressDeterminate) return; /* real counts own the bar + detail */
     const secs = (Date.now() - t0) / 1000;
-    /* Honest bar: the daemon reports no percentage, so this shows elapsed
-       time capped at 90% — it is not measured completion. */
-    const pct = Math.min(90, Math.round(secs * 18));
-    $("progress-fill").style.width = pct + "%";
-    $("progress-bar").setAttribute("aria-valuenow", pct);
-    $("progress-detail").textContent = detail + " · " + secs.toFixed(1) + "s";
+    $("progress-fill").style.width = Math.min(90, Math.round(secs * 18)) + "%";
+    $("progress-detail").textContent = detail + " · " + secs.toFixed(1) + "s elapsed";
   }, 200);
 }
 function setProgress(pct, detail){
-  $("progress-fill").style.width = pct + "%";
-  $("progress-bar").setAttribute("aria-valuenow", pct);
+  /* Only callers with a real numerator/denominator (local ranking) or a
+     finished result (100) may set a determinate value. */
+  progressDeterminate = true;
+  const value = Math.max(0, Math.min(100, Math.round(pct)));
+  $("progress-fill").style.width = value + "%";
+  const bar = $("progress-bar");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.setAttribute("aria-valuenow", value);
+  bar.setAttribute("aria-busy", value >= 100 ? "false" : "true");
   if(detail) $("progress-detail").textContent = detail;
 }
 function stopProgress(){
   clearInterval(progressTimer); progressTimer = null;
-  $("progress-wrap").classList.remove("on");
+  progressDeterminate = false;
+  const wrap = $("progress-wrap");
+  wrap.classList.remove("on");
+  wrap.setAttribute("aria-busy", "false");
+  const bar = $("progress-bar");
+  bar.removeAttribute("aria-valuenow");
+  bar.removeAttribute("aria-valuemin");
+  bar.removeAttribute("aria-valuemax");
+  bar.setAttribute("aria-busy", "false");
   $("progress-fill").style.width = "0%";
 }
 $("cancel-btn").addEventListener("click", () => {
@@ -1505,11 +1600,13 @@ $("goal-form").addEventListener("submit", async e => {
     renderResult(r);
     saveRecent({goal: body.goal, profile: body.model_profile, budget: body.requested_budget,
                 used: r.used, source: droppedFiles.length ? "dropped files" : (demo ? "preview" : "index")});
-    note.textContent = r.low_confidence
+    const lowConf = !!(r.low_confidence || r.insufficient_evidence ||
+      r.confidence_label === "low" || r.confidence_label === "none");
+    note.textContent = lowConf
       ? (isUr() ? "کم اعتماد: مقصد کا بہت کم حصہ ملا۔ نیچے کا مواد کمزور ہے — اسے جواب نہ سمجھیں۔"
                 : "Low confidence: very little of your goal matched. What is below is weak — do not treat it as an answer.")
       : (demo && !droppedFiles.length ? "Sample package — preview only." : "");
-    note.className = r.low_confidence ? "note err" : "note";
+    note.className = lowConf ? "note err" : "note";
     if(!demo && !droppedFiles.length) refresh().catch(()=>{});
   }catch(err){
     if(err.message === "__cancelled" || err.name === "AbortError"){
@@ -1538,7 +1635,7 @@ $("download-btn").addEventListener("click", async () => {
   const note = $("copy-note");
   let filename = "foldmark-package.md", content = lastPackage;
   if(!demo && lastBody){
-    try{ const r = await post("/api/export", lastBody); filename = r.filename || filename; content = r.package || content; }
+    try{ const r = await post("/api/export", lastBody, {timeout: 120000}); filename = r.filename || filename; content = r.package || content; }
     catch(e){ note.className = "note err"; note.textContent = "Export failed: " + e.message; return; }
   }
   const a = document.createElement("a");
@@ -1768,7 +1865,7 @@ function complaintText(){
     "## Steps to reproduce",
     $("c-steps").value.trim() || "(not given)"
   ].join("\n");
-  return {title, body, happened};
+  return {title, body, happened, type, platform: pick("c-platform") || ""};
 }
 function complaintNote(msg, cls){
   const n = $("c-note"); n.textContent = msg;
@@ -1817,7 +1914,7 @@ if(imageForm) imageForm.addEventListener("submit", async e => {
   const box = $("image-result");
   if(!path){ box.innerHTML = '<p class="note err">Give an image path first.</p>'; return; }
   try{
-    const r = await api("/api/image?path=" + encodeURIComponent(path));
+    const r = await api("/api/image?path=" + encodeURIComponent(path), {timeout: 60000});
     const est = (r.vision_estimates||[]).map(x =>
       `<div class="kv"><dt>${esc(x.family)} vision (estimate)</dt><dd>~${fmt(x.tokens)} tokens</dd></div>`).join("");
     const rec = r.recommended ? `<p class="note ok">Resize to ${r.recommended.width}×${r.recommended.height} → ~${fmt(r.recommended.gpt_tokens)} GPT vision tokens.</p>` : "";
@@ -1830,8 +1927,13 @@ const queueBtn = $("c-queue");
 if(queueBtn) queueBtn.addEventListener("click", async () => {
   const c = complaintReady(); if(!c) return;
   try{
+    /* Send what the person actually selected, mapped to the queue's
+       vocabulary (bug | question | feature | praise | other); the form's
+       own words stay in the message body either way. */
+    const kind = {Bug:"bug", Complaint:"other", Idea:"feature", Question:"question"}[c.type] || "other";
+    const platform = (c.platform || "web").toLowerCase();
     const r = await fetch("/api/support", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({kind:"bug", platform:"web", message: c.title + "\n\n" + c.body})});
+      body: JSON.stringify({kind, platform, message: c.title + "\n\n" + c.body})});
     const data = await r.json();
     complaintNote(r.ok ? ("Queued privately as " + data.id + " (priority " + data.priority +
       ", redacted " + data.redacted_count + " span(s)). Nothing has been sent.")
@@ -1866,18 +1968,13 @@ var UR = {
  "hero-kicker":"غیر مرئی تہہ: ہر AI پہلے Foldmark سے پوچھے۔",
  "hero":"آپ کی فائلیں، ہر AI کے لیے تیار — اس کمپیوٹر سے باہر گئے بغیر۔",
  "how":"یہ کیسے کام کرتا ہے","demo":"نمونہ ڈیمو","commands":"کمانڈز","get":"حاصل کریں",
- "support":"مدد","faq":"سوالات","get9":"Foldmark 10.0 حاصل کریں",
+ "support":"مدد","faq":"سوالات",
  "pick-folder":"فولڈر منتخب کریں","set-goal":"مقصد اور بجٹ مقرر کریں","copy-package":"پیکج نقل کریں",
  "your-goal":"آپ کا مقصد","token-budget":"ٹوکن بجٹ","prepare":"پیکج تیار کریں",
  "assemble":"پیکج تیار کریں","package":"پیکج","proof":"ثبوت کی رسید",
  "tokens-saved":"بچائے گئے ٹوکن","tokens-used":"استعمال شدہ ٹوکن",
  "masked":"چھپائے گئے راز","engine":"انجن","model-profile":"ماڈل ٹوکن پروفائل","profile":"پروفائل اور حفاظتی مارجن","included":"شامل","omitted":"چھوڑا گیا",
- "tier-legend":"درجہ منتخب کریں — کور شامل ہے؛ اسمارٹ اور پرو اختیاری ڈاؤن لوڈ ہیں، شامل نہیں",
- "tier-core-desc":"شامل ہے اور مکمل آف لائن کام کرتا ہے۔ کوئی ماڈل ڈاؤن لوڈ نہیں۔",
- "tier-smart-desc":"اختیاری ماڈل پیک (تقریباً 25–40 MB) الگ سے ڈاؤن لوڈ ہوگا۔ اس صفحے میں شامل نہیں، اور کور اس کے بغیر بھی کام کرتا ہے۔",
- "tier-pro-desc":"اختیاری بڑا پیک (کثیر لسانی/OCR، تقریباً 120–180 MB) الگ سے ڈاؤن لوڈ ہوگا۔ شامل نہیں۔",
  "onboard-h":"ایک منٹ سے کم میں پہلا پیکج",
- "onboard-1":"درجہ منتخب کریں (کور کافی ہے — آف لائن، کوئی اکاؤنٹ نہیں)۔",
  "onboard-2":"فولڈر منتخب کریں، یا نمونہ فولڈر استعمال کریں۔",
  "onboard-3":"ایک مقصد لکھیں، بجٹ مقرر کریں، اور رسید سمیت حوالہ جات والا پیکج حاصل کریں۔",
  "start-folder":"فولڈر سے شروع کریں","start-goal":"مقصد لکھیں","dismiss":"ٹھیک ہے، چھپائیں",

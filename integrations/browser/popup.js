@@ -18,14 +18,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const TARGETS = {
-  chatgpt: { label: "ChatGPT", profile: "openai", margin: 4,
+  chatgpt: { label: "ChatGPT", profile: "gpt-o200k", margin: 0,
              hosts: ["chatgpt.com", "chat.openai.com"] },
-  gemini:  { label: "Gemini", profile: "gemini", margin: 6,
+  gemini:  { label: "Gemini", profile: "gemini", margin: 10,
              hosts: ["gemini.google.com"] },
-  claude:  { label: "Claude", profile: "anthropic", margin: 6,
+  claude:  { label: "Claude", profile: "claude", margin: 12,
              hosts: ["claude.ai"] },
-  muse:    { label: "Muse", profile: "muse", margin: 8, hosts: [] },
-  other:   { label: "your AI chat", profile: "any", margin: 8, hosts: [] },
+  muse:    { label: "Muse", profile: "generic", margin: 15, hosts: [] },
+  other:   { label: "your AI chat", profile: "generic", margin: 15, hosts: [] },
 };
 const TEXT_EXT = /\.(md|markdown|txt|text|csv|tsv|json|jsonl|ya?ml|toml|ini|cfg|log|py|js|mjs|ts|tsx|jsx|rs|go|java|c|h|cpp|hpp|cs|rb|php|sh|html?|css|xml|svg|tex|bib|sql|r|swift|kt|scala|pl|lua|diff|patch)$/i;
 
@@ -259,6 +259,18 @@ function localPackage(goal, budget, target) {
            engine: "browser-local keyword ranker (not the full engine)" };
 }
 
+async function daemonError(r, action, advice) {
+  let detail = "";
+  try {
+    const body = await r.text();
+    try { const j = JSON.parse(body); detail = j.error || j.message || ""; }
+    catch (e) { detail = body.trim().slice(0, 300); }
+  } catch (e) { /* no readable body; the advice still stands */ }
+  return new Error("the local daemon could not " + action + " (" + r.status + ")" +
+    (detail ? ": " + detail.replace(/\.+$/, "") : "") +
+    (/check|try again/i.test(detail) ? "." : " — " + advice + "."));
+}
+
 async function daemonPackage(goal, budget, target) {
   /* Optional permission, requested only now, only for the local daemon. */
   const granted = await api.permissions.request({
@@ -269,7 +281,8 @@ async function daemonPackage(goal, budget, target) {
   let status;
   try {
     const r = await fetch("http://127.0.0.1:8765/api/status");
-    if (!r.ok) throw new Error("daemon answered " + r.status);
+    if (!r.ok) throw await daemonError(r, "report its status",
+      "it may still be starting, or busy with a long index or package — wait a moment and try again");
     status = await r.json();
   } catch (e) {
     throw new Error("local daemon not answering on 127.0.0.1:8765. Start it with " +
@@ -286,9 +299,10 @@ async function daemonPackage(goal, budget, target) {
       session_id: "", pin: [], exclude: [],
     }),
   });
-  if (!r.ok) throw new Error("daemon answered " + r.status + " for /api/goal");
+  if (!r.ok) throw await daemonError(r, "prepare that package",
+    "make sure a folder is indexed and the goal and budget are set, then try again");
   const data = await r.json();
-  const saved = data.receipt?.tokens_saved ?? data.tokens_saved ?? null;
+  const saved = data.receipt?.saved_tokens ?? data.receipt?.tokens_saved ?? data.saved_tokens ?? null;
   return {
     pkg: data.package || "",
     used: data.used || estTokens(data.package || ""),
@@ -296,7 +310,7 @@ async function daemonPackage(goal, budget, target) {
     before: saved != null ? (data.used || 0) + saved : (status.tokens ?? null),
     included: (data.evidence || []).length,
     omitted: (data.omitted || []).length,
-    low: false,
+    low: !!(data.insufficient_evidence || (data.confidence != null && data.confidence < 0.35)),
     engine: "local daemon " + (status.version || "") + " (indexed folder)",
   };
 }
@@ -318,7 +332,7 @@ $("preview").addEventListener("click", async () => {
   note.className = "note"; note.textContent = "Assembling preview…";
   try {
     previewPkg = mode === "daemon"
-      ? await daemonPackage(goal, budget, target)
+      ? await daemonPackage(goal, requested, target)
       : localPackage(goal, budget, target);
     $("preview-text").value = previewPkg.pkg;
     const cut = previewPkg.before

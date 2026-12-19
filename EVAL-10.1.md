@@ -50,3 +50,10 @@ Symbol counting is a floor, not semantic verification.
    quality, unencoded glyph) — never interpolated.
 4. Numbers carry binary version, corpus, seed and machine class. A number
    without those four is not publishable.
+
+## 10.1 result (2026-12-19)
+
+Fixed and re-measured: preservation **99.95%** (2,103/2,104 symbols),
+U+FFFD/control chars 0, fractions 7/8, all other categories 100%.
+The ≥95% bar above is met on this file class; reading order remains
+weaker than poppler and compressed-xref PDFs use fallback + warning.

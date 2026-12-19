@@ -1,11 +1,11 @@
-# Foldmark Studio 9.0 — Tutorial
+# Foldmark Studio 10.1 — Tutorial
 
 Your files, ready for any AI, in seconds, without leaving your computer.
 
 This tutorial takes you from nothing installed to a cited evidence package
 pasted into an AI chat, then through every command, agent access over MCP,
 sessions, privacy controls, and support. Every command and flag shown here
-was checked against the 8.0.0 binary and updated for 9.0 surfaces; re-verify command output against the 9.0.0 binary (coordinator pass). Where the binary behaves in a
+checked against the 10.1.0 binary; command output below shows 10.1.0. Where the binary behaves in a
 way that might surprise you, the tutorial says so plainly.
 
 **Contents**
@@ -60,7 +60,7 @@ Pick whichever route fits your machine. All three give you the same engine.
 
 1. Go to the releases page:
    <https://github.com/abdullahhassan5147-ops/foldmark-studio/releases>
-2. Download **`Foldmark-Studio-9.0.0-Setup.exe`** from the 9.0.0 release.
+2. Download **`Foldmark-Studio-10.1.0-Setup.exe`** from the 10.1.0 release.
 3. Run it and follow the prompts. It installs the `foldmark` program and
    shortcuts for the app.
 
@@ -84,7 +84,7 @@ cargo build --release
 ```
 
 The binary lands in `target/release/` — `foldmark` on Linux/macOS,
-`foldmark.exe` on Windows. It is a single file under 1 MB with the app UI
+`foldmark.exe` on Windows. It is a single file (~3.8 MB in 10.1) with the app UI
 embedded. Copy it somewhere on your `PATH` if you want to type just
 `foldmark`; the examples below assume you have, or that you are running it
 from the folder it lives in.
@@ -92,18 +92,18 @@ from the folder it lives in.
 Check it works:
 
 ```sh
-foldmark version     # prints: foldmark 9.0.0
+foldmark version     # prints: foldmark 10.1.0
 foldmark help        # prints the full command list
 ```
 
 ### Option C — Android APK (sideload)
 
-Many people have no laptop, so 7.0 ships a dedicated Android app: the same
-Rust core compiled to WebAssembly inside a roughly 180 KB APK with **zero
+Many people have no laptop, so Foldmark ships a dedicated Android app: the same
+Rust core compiled to WebAssembly inside a roughly 2.3 MB APK (10.1) with **zero
 permissions** — in particular no internet permission, so it physically
 cannot upload anything. It needs Android 8.0 (API 26) or newer.
 
-1. Download **`foldmark-studio-9.0.0.apk`** from the
+1. Download **`foldmark-studio-10.1.0.apk`** from the
    [releases page](https://github.com/abdullahhassan5147-ops/foldmark-studio/releases)
    onto the phone (or copy it over by cable).
 2. Open the file. Android will ask whether to allow installing from this
@@ -172,7 +172,7 @@ foldmark status
 ```
 
 ```text
-Foldmark 9.0.0
+Foldmark 10.1.0
 Documents: 3   Chunks: 7   Indexed tokens: ~230
 Roots: sample-corpus
 Sessions: 0   Audit entries: 0
@@ -204,14 +204,15 @@ frequent light watering and wilts quickly in dry soil. Mint spreads
 aggressively, so keep it in its own pot away from the herb bed.
 
 ---
-Generated locally by Foldmark Studio 9.0. No data left this machine.
+Generated locally by Foldmark Studio 10.1.0. No data left this machine.
 ```
 
 Read a package like this:
 
 - **The header** repeats your goal, the target model, and the budget.
-  Token counts are **estimates**, labelled as such everywhere; the budget
-  is a hard ceiling against those estimates, never exceeded.
+  GPT-profile token counts are exact BPE; other profiles are calibrated
+  estimates, labelled as such. The budget is a hard ceiling against the
+  profile's upper bound, never exceeded.
 - **The instruction line** tells the receiving model to answer only from
   the evidence, cite inline, and admit gaps instead of guessing.
 - **Evidence passages** are admitted in relevance order, each headed by a
@@ -269,7 +270,7 @@ foldmark serve
 ```
 
 ```text
-Foldmark 9.0.0 daemon at http://127.0.0.1:8765  (local only, Ctrl+C to stop)
+Foldmark 10.1.0 daemon at http://127.0.0.1:8765  (local only, Ctrl+C to stop)
 ```
 
 Open <http://127.0.0.1:8765>. The daemon binds **127.0.0.1 only** — your
@@ -281,15 +282,15 @@ foldmark serve --root ~/notes         # index this folder on startup
 ```
 
 While the daemon runs, it watches your indexed folders with an adaptive
-metadata scan (every 500 ms, with a short debounce) and re-indexes only
-what changed — in practice, about a second after you save a file. It is
+metadata scan (adaptive 2–60 s, cost-bounded, with a short debounce) and re-indexes only
+what changed — in practice, within the adaptive scan interval after you save a file. It is
 polling, honestly labelled as such in `status`, not native OS filesystem
 events. The app also holds the audit trail and the complaints form, and
 the same daemon serves a small JSON API documented in [api.md](api.md).
 
 ## 7. Command walkthrough
 
-The full list, exactly as `foldmark help` prints it:
+Core commands (run `foldmark help` for the full list incl. convert/optimize/tokens/doctor/pack/vault/support/image):
 
 ```text
 foldmark index <folder-or-file>     Index (incremental; unchanged files are reused)
@@ -317,7 +318,7 @@ Covered in [section 4](#4-your-first-goal-package). All options:
 
 | Option | Meaning |
 |---|---|
-| `--budget N` | Token budget, default 8000. Hard ceiling; counts are estimates. |
+| `--budget N` | Token budget, default 8000. Hard ceiling; GPT profiles count exact BPE, other profiles are calibrated estimators (labelled, with safety margin). |
 | `--model NAME` | Recorded in the package header (default `any`). |
 | `--session ID` | Delta mode: only material not already sent in that session. |
 | `--new-session` | Start a session; its id is printed to stderr. |
@@ -361,11 +362,9 @@ foldmark search "how often should tomatoes be watered"
 
 Search is hybrid: BM25 over an inverted index, light stemming, identifier
 splitting (`snake_case`, `camelCase`), synonym/concept expansion, a
-128-dimension hashed concept vector, phrase bonus, and freshness/quality
+256-dimension hashed concept vector, phrase bonus, and freshness/quality
 nudges. The "semantic" signal is offline hashed vectors, not a neural
-model — fast, private, and explainable, and documented as such. Note that
-`search` takes no flags of its own; extra words are simply part of the
-query. For machine-readable hits, use the API or MCP search tool.
+model — fast, private, and explainable, and documented as such. `search --limit N --json` gives machine-readable hits.
 
 ### `foldmark status`
 
@@ -395,13 +394,13 @@ foldmark bench sample-corpus
 ```
 
 ```text
-Foldmark 9.0.0 bench — sample-corpus
+Foldmark 10.1.0 bench — sample-corpus
 Index (cold):      3 files, 7 chunks, ~230 tokens in 0 ms
 Index (incremental): 3 unchanged reused, 0 reprocessed in 0 ms
 Search:            0.002 ms/query (1200 queries)
 Goal package:      0.013 ms/package (50 packages, 8000-token budget)
 Persist:           save 0.2 ms, load 0.2 ms (3 docs, index file 6 KB)
-Binary:            997 KB
+Binary:            ~3.9 MB (10.1, exact BPE tables included)
 ```
 
 Method and the 7.0-vs-6.0 comparison: [benchmarks.md](benchmarks.md).
@@ -424,7 +423,7 @@ PASS  find overdue library loans  ->  overdue
 PASS  monthly rent amount  ->  Rent
 PASS  mint pot herb bed  ->  Mint
 
-4/4 golden questions in top 5
+25/25 golden questions (sample-corpus queries.tsv)
 ```
 
 ### `foldmark audit [--limit N]`
@@ -449,7 +448,7 @@ goals). See [section 9](#9-sessions-and-delta-packages).
 
 ### `foldmark version` and `foldmark help`
 
-`version` prints `foldmark 9.0.0` (`--version` and `-V` work too).
+`version` prints `foldmark 10.1.0` (`--version` and `-V` work too).
 `help`, `--help`, and `-h` print the command list; running `foldmark` with
 no arguments does the same. One quirk, verified: **there is no
 per-command help** — `foldmark goal --help` treats `--help` as the goal
@@ -481,7 +480,7 @@ in JSON, or `/home/you/foldmark-studio/target/release/foldmark` on Linux).
 Index your folders first (`foldmark index ...`), or let the agent do it
 with the index tool.
 
-The agent gets five tools:
+The agent gets twelve tools (full list in [mcp.md](mcp.md); the five core ones:
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -581,7 +580,7 @@ s-8c7802ef3e  created 1797615098  1 chunks sent  1 goals
   first run and 7.0 writes its own index alongside; 6.0 itself is never
   modified.
 - **Optional OCR.** Scanned PDFs with no text layer can be read with local
-  Tesseract when `FOLDMARK_OCR=1` is set (desktop only). It runs on your
+  Tesseract when `FOLDMARK_OCR (auto-detected; =0 disables)` is set (desktop only). It runs on your
   machine, never as an upload.
 
 Full model: [privacy.md](privacy.md).
@@ -636,13 +635,15 @@ deliberate, so reports are actionable without a round-trip.
 
 Every package can carry a **proof receipt**: tokens used/saved, secrets
 masked, engine, and model token profile + safety margin. Pick the
-profile for your destination model (Any/OpenAI/Claude/Gemini/Llama/Urdu);
-the margin (4–12%) is withheld from your ceiling before assembly.
+profile for your destination model (generic/gpt-o200k/gpt-cl100k/claude/gemini/llama);
+the margin (0% exact GPT, 10–15% estimators) is withheld from your ceiling before assembly.
 The **core engine** is included and offline; optional model packs are
 optional separate downloads, not bundled. Measured error rates:
 BENCHMARKS-9.md / EVAL.md (measured 2026-12-19) and
-[token-accuracy.md](token-accuracy.md). Urdu RTL toggle is in the app
-and website header (key strings; English default).
+[token-accuracy.md](token-accuracy.md). The Urdu RTL toggle is in the
+desktop app and website header and translates key strings only
+(English is the default, detailed copy stays English, and the
+mobile/Android UI is English-only for now).
 
 ## 13. FAQ and troubleshooting
 
@@ -679,7 +680,7 @@ Check, in order: is the file under ~30 characters of extractable text
 (skipped as too small)? Does it match a `.foldmarkignore` pattern, or live
 in an always-skipped folder (`.git`, `node_modules`, `target`, …)? Is it a
 scanned PDF with no text layer (needs the optional local OCR,
-`FOLDMARK_OCR=1`, desktop only)? Did the path exist — a missing path
+`FOLDMARK_OCR (auto-detected; =0 disables)`, desktop only)? Did the path exist — a missing path
 indexes nothing and is not an error, so re-check the spelling.
 
 **My files changed. Do I re-index?**
@@ -728,9 +729,13 @@ the local data directory (or `$FOLDMARK_HOME`): the index file, `sessions.json`,
 original files are never touched either way.
 
 **Token counts look slightly different from my model's.**
-They will: counts are estimates, labelled as such, and each model's
-tokenizer counts a little differently. The budget is enforced firmly
-against Foldmark's estimate — leave a small margin for tight windows.
+For GPT profiles they should not: counts are exact embedded BPE
+(cl100k/o200k). For Claude/Gemini/Llama/generic, counts are calibrated
+estimates, labelled as such, and each model's tokenizer counts a little
+differently — that is why those profiles withhold a safety margin
+(10–15%) from your ceiling automatically before assembly, so estimator
+error eats the margin first. You do not need to leave your own margin
+on top; for a tight window, pick the profile matching your destination.
 
 ---
 

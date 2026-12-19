@@ -30,7 +30,7 @@ build. This is the checklist and who must act.
 - Obsidian community plugins: submission PR to obsidian-releases; manifest
   0.2.0.
 - Chrome Web Store / Firefox AMO: developer account (Chrome has a one-time
-  fee); the extension keeps minimal permissions and is labelled a skeleton.
+  fee); the extension keeps minimal permissions and is labelled alpha, load-unpacked.
 
 All fees/accounts are Abdullah's decisions; Muse prepares artefacts and
 copy, and says plainly what is unsigned, sideload-only, or alpha.

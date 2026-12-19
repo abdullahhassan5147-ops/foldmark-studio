@@ -19,10 +19,10 @@ tiers.
   nothing transmitted. Public GitHub route remains, with its warning.
 - **Images & diagrams:** vision-token plans per model (labelled estimates),
   SVG/Mermaid/DOT/PlantUML indexing, image metadata extraction.
-- **Eval 302/302** with the sole failure published; budget proxy 97/100 at
+- **Eval 302/302** (self-authored set, not independent labelling) with failures published; budget proxy 97/100 at
   500 tokens, citations 100% verified.
 - **Bound-ledger redesign:** app/website/demo/mobile, first screen is work,
-  proof receipt before package, full Urdu RTL, dark theme. MCP 12 tools;
+  proof receipt before package, Urdu RTL key strings (detailed copy English; mobile English-only), dark theme. MCP 12 tools;
   VS Code/Obsidian/browser doors updated.
 
 ## Honest limits

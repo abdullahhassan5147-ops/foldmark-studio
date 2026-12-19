@@ -27,7 +27,7 @@ Protocol version `2024-11-05`. Tools:
 | `foldmark_vault_inspect` | `path` (required) | Vault manifest: role, expiry, encryption, injection labels. No decryption. |
 | `foldmark_support_add` | `message` (required) | Queue a complaint privately on this computer (redacted; nothing sent). |
 
-12 tools in 10.0 (7 in 9.1).
+12 tools in 10.1 (12 in 10.0, 7 in 9.1).
 
 Every `foldmark_goal` call is written to the local audit log with time, tool, goal, budget, tokens used,
 chunk count, package hash and session id. Document content is never

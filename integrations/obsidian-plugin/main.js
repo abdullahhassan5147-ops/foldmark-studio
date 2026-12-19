@@ -20,7 +20,7 @@ function parseGoalOutput(stdout) {
         for (const k of ks) { if (src[k] != null) return src[k]; if (j[k] != null) return j[k]; }
         return null;
       };
-      const saved = pick("tokens_saved", "tokens_saved_vs_dump");
+      const saved = pick("saved_tokens", "tokens_saved", "tokens_saved_vs_dump");
       const masked = pick("masked", "masked_count", "secrets_masked");
       const engine = pick("engine", "engine_used", "tier");
       return { packageText: typeof j.package === "string" ? j.package : text,
@@ -171,11 +171,6 @@ class FoldmarkSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName("Token budget")
       .addText((t) => t.setValue(String(this.plugin.settings.tokenBudget))
         .onChange(async (v) => { this.plugin.settings.tokenBudget = Math.max(200, Number(v) || 8000); await save(); }));
-    new Setting(containerEl).setName("Tier preference")
-      .setDesc("Core is included and offline. Smart/Pro packs are optional separate downloads, not bundled.")
-      .addDropdown((d) => d.addOptions({ core: "Core (included)", smart: "Smart (optional pack)", pro: "Pro (optional pack)" })
-        .setValue(this.plugin.settings.tier)
-        .onChange(async (v) => { this.plugin.settings.tier = v; await save(); }));
     new Setting(containerEl).setName("Output folder in vault")
       .addText((t) => t.setValue(this.plugin.settings.outputFolder)
         .onChange(async (v) => { this.plugin.settings.outputFolder = v.trim() || "Foldmark"; await save(); }));

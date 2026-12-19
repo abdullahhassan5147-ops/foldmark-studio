@@ -150,7 +150,7 @@ extraction from real publisher PDFs (ligatures, two-column layout,
 equation images) is not benchmarked here — the fixture is text-layer
 math. That is the next honest gap to close.
 
-## 5. Smart pack (9.1: real MiniLM runtime)
+## 5. MiniLM pack (9.1: real MiniLM runtime; called "smart pack" then)
 
 9.1 bundles a dependency-free BERT encoder (MiniLM-L6-H384) in
 `foldmark-embed::bert`. The model ships as a separate optional pack,
@@ -169,4 +169,7 @@ chunks/run, reported). Dense vectors fuse at the documented
 W_DENSE=0.60 weight; receipts/search reasons label dense matches.
 Without the pack the engine label remains
 `core/concept (BM25 + concept vectors; no neural model)`.
-BGE and multilingual-E5 packs remain planned/unpinned.
+BGE and multilingual-E5 entries remain in the pack registry as
+planned/unpinned only — they are not shipped packs, and there are no
+Smart/Pro tiers: shipped packs are MiniLM and multilingual, listed as
+a ledger (see documentation/packs-multilingual.md).

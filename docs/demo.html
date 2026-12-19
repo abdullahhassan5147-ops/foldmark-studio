@@ -482,12 +482,11 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
           <div>
             <label class="label" for="model-profile" data-i18n="model-profile">Model token profile</label>
               <select id="model-profile" style="margin:8px 0 14px;width:100%;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;padding:9px 11px;min-height:44px;color:var(--ink)" aria-describedby="profile-note">
-                <option value="any" data-margin="8">Any model — conservative (8% margin)</option>
-                <option value="openai" data-margin="4">OpenAI GPT / o-series (4% margin)</option>
-                <option value="anthropic" data-margin="6">Anthropic Claude (6% margin)</option>
-                <option value="gemini" data-margin="6">Google Gemini (6% margin)</option>
-                <option value="llama" data-margin="6">Llama / local models (6% margin)</option>
-                <option value="urdu" data-margin="12">Urdu / multilingual-heavy (12% margin)</option>
+                <option value="generic" data-margin="15">Any model — conservative (15% margin)</option>
+                <option value="gpt-o200k" data-margin="0">OpenAI GPT / o-series (exact BPE, 0% margin)</option>
+                <option value="claude" data-margin="12">Anthropic Claude (12% margin)</option>
+                <option value="gemini" data-margin="10">Google Gemini (10% margin)</option>
+                <option value="llama" data-margin="12">Llama / local models (12% margin)</option>
               </select>
               <p class="note" id="profile-note" aria-live="polite">A safety margin is withheld from your ceiling before assembly, so estimator error eats the margin, not the budget.</p>
               <span class="label" id="budget-presets-label">Try a size</span>
@@ -524,7 +523,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
       <div class="manifest" id="manifest"></div>
         <div class="receipt" id="receipt" aria-live="polite">
           <h3 data-i18n="proof">Proof receipt</h3>
-          <p class="receipt-sub" data-i18n="receipt-note">Token counts are estimates; savings are versus sending the whole indexed folder.</p>
+          <p class="receipt-sub" data-i18n="receipt-note">GPT counts are exact BPE; other profiles are estimates; savings are versus sending the whole indexed folder.</p>
           <div id="receipt-body"><p class="receipt-absent" data-i18n="receipt-absent">Receipt figures appear here when the engine provides them.</p></div>
         </div>
 
@@ -555,7 +554,7 @@ select{text-overflow:ellipsis;padding-inline-end:32px}
     Foldmark. The <a href="index.html#get">installed app</a> runs it on your own files,
     offline, with the full engine: more formats, a living index that notices edits, secret
     masking, sessions that send only what changed, and an audit trail.
-    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.0.0">Download Foldmark Studio 10.1.0 (current release)</a>
+    <a href="https://github.com/abdullahhassan5147-ops/foldmark-studio/releases/tag/v10.1.0">Download Foldmark Studio 10.1.0 (current release)</a>
     when the sample folder stops being enough — it will, quickly, and that is rather the point.</p>
 
   <p class="ornament" aria-hidden="true">§ &nbsp;§ &nbsp;§</p>
@@ -967,7 +966,7 @@ function profileNote(){
   const effective = Math.max(100, Math.floor(requested * (1 - margin / 100)));
   $("profile-note").textContent =
     sel.value + " profile: " + margin + "% safety margin withheld — packages are built to " +
-    fmt(effective) + " of your " + fmt(requested) + "-token ceiling. Counts remain estimates.";
+    fmt(effective) + " of your " + fmt(requested) + "-token ceiling. GPT counts exact; estimators labelled.";
 }
 function syncBudget(from){
   if(from === "range"){ budgetEl.value = range.value; }

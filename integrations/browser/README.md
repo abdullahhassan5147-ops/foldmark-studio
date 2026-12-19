@@ -16,8 +16,11 @@ afterthought.
 
 1. **Add sources** — drop/choose text files (read in the popup only), or clip
    the current selection/page. Or switch to daemon mode (below).
-2. **Goal, AI, budget** — the AI choice sets the token safety margin
-   (ChatGPT 4%, Claude/Gemini 6%, Muse/other 8%). The popup pre-selects
+2. **Goal, AI, budget** — the AI choice sets the popup's own local token
+   safety margin (ChatGPT 4%, Claude/Gemini 6%, Muse/other 8%). These are
+   the extension's local-mode margins, not the engine's model profiles
+   (exact GPT 0%, Gemini 10%, Claude/Llama 12%, generic 15% — see
+   documentation/token-accuracy.md). The popup pre-selects
    ChatGPT/Gemini/Claude when the current tab is one of those sites.
 3. **Preview, then approve** — the package, before/after token figures,
    passages in vs removed (with reasons, inside the package), and a
@@ -30,8 +33,9 @@ afterthought.
 ## Two engines, honestly
 
 - **Local mode** (no daemon): a small keyword ranker in the popup over the
-  text you selected. Token counts are estimates. PDFs/binaries are refused
-  plainly.
+  text you selected. Its token counts are rough local estimates (not the
+  engine's exact GPT BPE or calibrated profiles — use daemon mode for
+  those). PDFs/binaries are refused plainly.
 - **Daemon mode** (full engine): needs `foldmark serve` running on this
   computer (127.0.0.1:8765). Uses your indexed folders with citations,
   secret masking and receipts via `POST /api/goal`. If the daemon is not

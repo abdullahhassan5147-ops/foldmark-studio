@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Foldmark Studio 10.0</title>
+<title>Foldmark Studio 10.1</title>
 <meta name="description" content="Your files, ready for any AI, in seconds, without leaving your phone.">
 <style>
 :root{
@@ -83,7 +83,7 @@ html,body{overflow-x:hidden}*{box-sizing:border-box}img,pre,table{max-width:100%
 </head>
 <body>
 <header>
-  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.0</span>
+  <span class="wordmark"><span class="fold">Fold</span>mark Studio</span><span class="version">10.1</span>
   <div class="tagline">Your files, ready for any AI — without leaving this phone.</div>
 </header>
 
@@ -137,6 +137,7 @@ the token budget you set. Nothing is uploaded. This app has no internet permissi
   <div class="sec-head"><span class="sec-num">3.</span><h2 id="h-package">The package</h2></div>
   <div class="meter" aria-hidden="true"><i id="meter-fill"></i></div>
   <p class="meter-note" id="meter-note"></p>
+  <p class="warn" id="low-confidence" role="alert" hidden></p>
   <div class="actions">
     <button id="copy" type="button">Copy package</button>
     <button id="share" type="button" class="quiet">Share</button>
@@ -263,7 +264,21 @@ $("prepare").addEventListener("click", async () => {
   $("meter-fill").style.width = Math.min(100, 100 * r.used / r.budget) + "%";
   $("meter-note").textContent =
     `~${r.used.toLocaleString()} of ~${r.budget.toLocaleString()} tokens (estimate), ` +
-    `${r.evidence.length} passages, prepared in ${ms} ms on this phone.`;
+    `${r.evidence.length} passages, prepared in ${ms} ms on this phone.` +
+    (r.confidence_label ? ` Confidence: ${r.confidence_label}.` : "");
+  /* The WASM engine reports confidence/confidence_label; surface a weak
+     match plainly instead of presenting the package as a full answer. */
+  const lowConf = r.insufficient_evidence ||
+    r.confidence_label === "low" || r.confidence_label === "none" ||
+    (r.confidence != null && r.confidence < 0.4) || r.evidence.length === 0;
+  const warn = $("low-confidence");
+  warn.hidden = !lowConf;
+  warn.textContent = lowConf
+    ? "Low confidence: very little of your goal matched these files" +
+      (r.confidence != null ? ` (${Math.round(r.confidence * 100)}% of goal terms matched)` : "") +
+      ". What is below is weak — do not treat it as a complete answer. " +
+      "Try different words, or add files that cover the goal."
+    : "";
   $("manifest").textContent = "Package checksum (SHA-256): " + r.manifest.sha256.slice(0, 16) + "…";
   $("evidence").innerHTML = r.evidence.map((e, i) =>
     `<article class="evidence"><div class="cite">${i + 1}. ${escapeHtml(e.citation)}</div>` +
